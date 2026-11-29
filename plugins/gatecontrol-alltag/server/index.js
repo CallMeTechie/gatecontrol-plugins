@@ -14,7 +14,8 @@
 //     GET  /subscriptions/:id/events
 //     POST /test/waste · /test/calendar   a sample reminder to the requesting administrator
 //   app API     (the GateControl app, req.user.app; GateControl ≥ 1.164.0 permissions.app)
-//     GET  /app/events?from=YYYY-MM-DD&to=YYYY-MM-DD   the caller's events and pickups (≤ 62 days)
+//     GET  /app/events?from=YYYY-MM-DD&to=YYYY-MM-DD   the caller's events and pickups (≤ 62 days); 1.6.0: a household
+//                             device (GateControl TV without a person) gets the plans for everyone, never a calendar
 //   portal API  (the identified portal viewer)
 //     GET  /portal/waste      the plans this person sees (read-only, also for device trust)
 //     GET  /portal/calendar   the person's calendars — details only after a real login,
@@ -443,6 +444,11 @@ function eventView(e, cfg, today, lang) {
 async function visiblePlans(gc, userId) {
   return (await store.listPlans(gc)).filter((p) => waste.visibleTo(p, userId));
 }
+/** 1.6.0: a household device (GateControl TV without a person, user.household): the plans for everyone, never a calendar. */
+const household = (user) => !!user && user.household === true;
+async function plansOf(gc, user) {
+  return household(user) ? (await store.listPlans(gc)).filter((p) => p.enabled && p.users == null) : visiblePlans(gc, user.id);
+}
 async function visibleSubs(gc, userId) {
   return (await store.listSubs(gc)).filter((s) => calendar.visibleTo(s, userId));
 }
@@ -450,7 +456,7 @@ async function visibleSubs(gc, userId) {
 /** The viewer's pickups: [{ id, name, days: [{ date, label, rel, fractions }] }] */
 async function portalWaste(gc, user, cfg, lang, now, limit = 5) {
   if (!cfg.wasteEnabled) return [];
-  const plans = await visiblePlans(gc, user.id);
+  const plans = await plansOf(gc, user);
   const up = await waste.upcoming(gc, plans.map((p) => p.id), cfg, now, { days: 60, limit });
   const today = tz.localDate(now, cfg.tz);
   return plans.map((p) => ({
@@ -514,7 +520,8 @@ async function appEvents(gc, user, query, cfg, now) {
   const to = q.to == null || q.to === '' ? tz.addDays(from, 31) : String(q.to);
   if (!DATE_RE.test(from) || !DATE_RE.test(to) || !tz.parseDate(from) || !tz.parseDate(to) || to < from || tz.diffDays(from, to) > APP_MAX_DAYS) throw fail('INVALID');
   const events = [];
-  if (cfg.calendarEnabled) {
+  // a household device: the waste collection only — the calendars are the people's
+  if (cfg.calendarEnabled && !household(user)) {
     const subs = await visibleSubs(gc, user.id);
     const byId = new Map(subs.map((s) => [s.id, s]));
     const startMs = tz.toUtc({ ...tz.parseDate(from) }, cfg.tz);
@@ -536,7 +543,7 @@ async function appEvents(gc, user, query, cfg, now) {
   }
   const waste = [];
   if (cfg.wasteEnabled) {
-    const plans = await visiblePlans(gc, user.id);
+    const plans = await plansOf(gc, user);
     const want = new Map(plans.map((p) => [p.id, p]));
     const byKey = new Map();
     for (const r of await store.datesBetween(gc, null, from, to)) {
@@ -570,10 +577,12 @@ async function tiles(gc, user, lang, cfg, now) {
   for (const p of plans.slice(0, 3)) {
     const next = p.days[0];
     const title = plans.length > 1 ? `${t(lang, 'tile.waste')} · ${p.name}` : t(lang, 'tile.waste');
-    if (!next) { out.push({ section: 'waste', title, value: t(lang, 'tile.waste_none'), icon: ICON_WASTE }); continue; }
-    out.push({ section: 'waste', title, value: `${next.label} · ${next.fractions.map((f) => f.name).join(', ')}`, state: next.rel ? 'on' : null, icon: ICON_WASTE });
+    // 1.6.0: the waste tile also on household devices (GateControl ≥ 1.329.0 shows them only tiles marked so)
+    const hh = household(user) ? { household: true } : {};
+    if (!next) { out.push({ section: 'waste', title, value: t(lang, 'tile.waste_none'), icon: ICON_WASTE, ...hh }); continue; }
+    out.push({ section: 'waste', title, value: `${next.label} · ${next.fractions.map((f) => f.name).join(', ')}`, state: next.rel ? 'on' : null, icon: ICON_WASTE, ...hh });
   }
-  if (cfg.calendarEnabled) {
+  if (cfg.calendarEnabled && !household(user)) {
     const subs = await visibleSubs(gc, user.id);
     if (subs.length) {
       const today = tz.localDate(now, cfg.tz);

@@ -1,4 +1,4 @@
-<!-- version: 1.5.1 -->
+<!-- version: 1.6.0 -->
 # Alltag
 
 ## Was das Plugin kann
@@ -72,6 +72,10 @@ Bei Fehlern fragt das Plugin seltener (Kalender bis alle 6 Stunden, Abfallkalend
 
 **Keine Erinnerung gekommen.**
 Hast du das Thema „Müllabfuhr“ bzw. „Termine“ in den Mitteilungs-Einstellungen abgeschaltet? Bist du beim Plan bzw. Kalender als Person gewählt? „Test-Erinnerung senden“ zeigt, ob Mitteilungen ankommen.
+
+## Neu in 1.6.0
+
+- **Müllabfuhr am Fernseher ohne Anmeldung:** Ab GateControl 1.329.0 gehört der Fernseher niemandem. Er zeigt die Abfuhrtermine der Pläne für alle und erinnert an „morgen Abfall“. Eure Kalender zeigt er nicht.
 
 ## Neu in 1.5.1
 

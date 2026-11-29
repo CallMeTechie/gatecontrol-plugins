@@ -16,7 +16,11 @@ const DEFAULTS = Object.freeze({
   motionGapMin: 5,       // at most one motion push per camera in this many minutes (1–60)
   nukiLogImport: true,   // import keypad / manual operations from the Nuki Web log
   familyChat: true,      // 1.3.0: a ring as a card in the Messenger's family chat (server/chat.js; only when the messenger is there)
+  // 1.12.0: household devices (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0 — server/rights.js household):
+  householdLevel: 'open',  // their right on every lock: 'none' | 'view' | 'lock' | 'open' (the front door without signing in)
+  householdCameras: true,  // they see every camera (Ring and home network) and get the doorbell
 });
+const HOUSEHOLD_LEVELS = Object.freeze(['none', 'view', 'lock', 'open']);
 const HISTORY_DAYS = 90;
 
 function normalise(v) {
@@ -29,6 +33,8 @@ function normalise(v) {
     if (Number.isInteger(v.motionGapMin) && v.motionGapMin >= 1 && v.motionGapMin <= 60) c.motionGapMin = v.motionGapMin;
     if (typeof v.nukiLogImport === 'boolean') c.nukiLogImport = v.nukiLogImport;
     if (typeof v.familyChat === 'boolean') c.familyChat = v.familyChat;
+    if (HOUSEHOLD_LEVELS.includes(v.householdLevel)) c.householdLevel = v.householdLevel;
+    if (typeof v.householdCameras === 'boolean') c.householdCameras = v.householdCameras;
   }
   return c;
 }
@@ -58,8 +64,13 @@ async function update(gc, body) {
   if (b.ring !== undefined) next.ring = bool(b.ring);
   if (b.nukiLogImport !== undefined) next.nukiLogImport = bool(b.nukiLogImport);
   if (b.familyChat !== undefined) next.familyChat = bool(b.familyChat);
+  if (b.householdLevel !== undefined) {
+    if (!HOUSEHOLD_LEVELS.includes(b.householdLevel)) throw fail('invalid', { field: 'householdLevel' });
+    next.householdLevel = b.householdLevel;
+  }
+  if (b.householdCameras !== undefined) next.householdCameras = bool(b.householdCameras);
   await gc.settings.set(KEY, next);
   return next;
 }
 
-module.exports = { KEY, DEFAULTS, HISTORY_DAYS, load, update, normalise };
+module.exports = { KEY, DEFAULTS, HISTORY_DAYS, HOUSEHOLD_LEVELS, load, update, normalise };

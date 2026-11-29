@@ -39,6 +39,9 @@ const val = (v) => (v == null ? null : v === 1 || v === true);
 /** The right "Medien" → { media, source: 'person'|'group'|'default' } */
 async function mediaOf(gc, user) {
   if (!user || !Number.isSafeInteger(user.id)) return { media: false, source: 'default' };
+  // 1.7.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): the house's media — the
+  // sources everyone sees (a source limited to a list of people or groups stays closed, sourceAccess)
+  if (user.household === true && user.app === true) return { media: true, source: 'household' };
   const own = await store.one(gc, "SELECT media FROM rights WHERE kind = 'user' AND principal_id = ?", [user.id]);
   if (own && own.media != null) return { media: val(own.media), source: 'person' };
   const g = await groupsOf(gc, user.id);

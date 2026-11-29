@@ -218,6 +218,8 @@ async function report(gc, req, id, cfg, now) {
 async function route(req, gc, seg, cfg, now = Date.now()) {
   const user = req.user;
   if (!user || !user.app || !Number.isSafeInteger(user.id)) throw fail('forbidden');
+  // 1.7.0: a household device (GateControl TV without a person): its id for the casts of the people (cast.js)
+  await cast.rememberHousehold(gc, user);
   const m = String(req.method || 'GET').toUpperCase();
   const [, a, b, c, d] = seg;
   if (a === 'sources' && !b && m === 'GET') return list(gc, req, cfg, now);

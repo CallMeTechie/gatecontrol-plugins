@@ -1,4 +1,4 @@
-<!-- version: 2.2.4 -->
+<!-- version: 2.3.0 -->
 # Indoor climate
 
 ## What the plugin does
@@ -78,6 +78,10 @@ Its address must be assigned under access targets as “Air conditioner (home ne
 
 **Cloud devices report no malfunction.**
 Notifications only come from devices in the home network that the plugin polls (and from Dreo devices for “unreachable”).
+
+## New in 2.3.0
+
+- **Air conditioning on the TV without signing in:** from GateControl 1.329.0 the TV belongs to nobody. It shows the house's air conditioners as quick actions and switches them on and off.
 
 ## New in 2.2.4
 

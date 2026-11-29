@@ -1,4 +1,4 @@
-<!-- version: 1.11.0 -->
+<!-- version: 1.12.0 -->
 # Door & Camera
 
 ## What the plugin does
@@ -238,6 +238,11 @@ Firefox plays the live picture from GateControl 1.242.0 through the built-in pla
 
 **No clips are recorded.**
 Check the mode under “Recordings”. With “only when nobody is at home” the Family presence must be known. With less than 1 GB free the gateway records nothing.
+
+## New in 1.12.0
+
+- **The TV in the living room belongs to nobody:** from GateControl 1.329.0 a GateControl TV is a household device. Whoever sits in front of it sees the cameras, gets the doorbell and can open the front door — without signing in and without a PIN.
+- Under "Settings" you choose what the TV may do: open every lock, only lock and unlock, only view or no locks, and whether it sees the cameras.
 
 ## New in 1.11.0
 

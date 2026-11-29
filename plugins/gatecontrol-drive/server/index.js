@@ -724,6 +724,26 @@ async function kioskRequest(gc, req, seg, now) {
 }
 
 /**
+ * A household device (since 1.33.0): `GET frame` — only the photos people shared one by one for the frame (frame.js
+ * `household`), as preview-only URLs — and nothing else (403).
+ */
+async function householdRequest(gc, req, seg, now) {
+  const user = req.user;
+  const m = String(req.method || 'GET').toUpperCase();
+  if (!(m === 'GET' && seg.length === 1 && seg[0] === 'frame')) throw fail('forbidden');
+  if (!Number.isSafeInteger(user.id) || user.id <= 0 || user.app !== true) throw fail('forbidden');
+  const [settings, users, lic] = await Promise.all([gc.settings.all(), people.users(gc), people.licence(gc)]);
+  return frame.show(gc, user, {
+    settings, users, licensed: lic.valid, household: true,
+    asPerson: async (uid) => {
+      if (!users.get(uid)) return null;
+      const c = await context(gc, { id: uid, portal: true, loggedIn: true }, 'de', now);
+      return c.licence.valid && c.seat && c.user ? c : null;
+    },
+  });
+}
+
+/**
  * GET frame from an app device (since 1.31.0, the GateControl TV): the frame albums of the areas the person reads —
  * of each only the pictures the person reads too, while the one who switched it on still may (frame.js).
  */
@@ -809,6 +829,8 @@ module.exports = {
         return ok(await admin.route(gc, req, seg, req.user, now));
       }
       if (seg[0] === 'portal' && seg.length > 1) seg = seg.slice(1); // the same routes under portal/…
+      // 1.33.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): the shared photos, nothing else
+      if (req.user && req.user.household === true) return ok(await householdRequest(gc, req, seg, now));
       // a kiosk device (the wall tablet): the photo frame and nothing else
       if (req.user && req.user.kiosk === true) return ok(await kioskRequest(gc, req, seg, now));
       const no = refusal(req.user);

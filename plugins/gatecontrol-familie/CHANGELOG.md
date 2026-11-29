@@ -3,6 +3,11 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.31.0
+
+- **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung ist die Wand der Familie – ohne Mitglied zu sein und auch, wenn das Modul „Wand-Tablet“ aus ist: `me`, `wall`, Termine, Fahrten, Aufgaben, Einkauf lesen; Aufgabe abhaken, Einkauf hinzufügen/abhaken. Nie Ortung, SOS, Orte, Regeln, Notfallkarte, Termine bearbeiten; keine Pushes.
+- `plugin.json` `app.household`: genau diese Pfade.
+
 ## 1.30.0
 
 „Meine Orte“ aus dem Profil für Orts-Erinnerungen und Regeln. Braucht GateControl ≥ 1.298.0 (`gc.places` Version 1,

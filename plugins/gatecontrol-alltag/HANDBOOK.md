@@ -1,4 +1,4 @@
-<!-- version: 1.5.1 -->
+<!-- version: 1.6.0 -->
 # Everyday
 
 ## What the plugin does
@@ -72,6 +72,10 @@ After errors the plugin asks less often (calendars up to every 6 hours, waste ca
 
 **No reminder arrived.**
 Did you switch off the topic “Waste collection” or “Events” in the notification settings? Are you chosen as a person for the plan or calendar? “Send test reminder” shows whether notifications arrive.
+
+## New in 1.6.0
+
+- **Waste collection on the TV without signing in:** from GateControl 1.329.0 the TV belongs to nobody. It shows the pickups of the plans for everyone and reminds of "waste tomorrow". It never shows your calendars.
 
 ## New in 1.5.1
 

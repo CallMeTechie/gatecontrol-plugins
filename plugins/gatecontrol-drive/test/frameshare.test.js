@@ -171,3 +171,51 @@ test('the TV device id is a normal app device: Drive records it like any other',
     assert.equal((await tvOf(c, ANNA, TV)('GET', 'me')).json.me.deviceId, TV);
   });
 });
+
+// 1.33.0 — a household device (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0: user.household, kiosk,
+// not signed in; plugin.json app.household GET frame): only the photos people shared one by one — every person's own
+// frame album, never a whole album switched on in the portal, nothing else of Drive.
+test('GET frame on a household device: only photos shared one by one, nothing else of Drive', async () => {
+  await withHost({ gatecontrol: '1.210.0', settings: { frame_order: 'date', frame_accounts: 'Küche' } }, async (host, c) => {
+    const HH = { id: 90, name: 'Wohnzimmer-TV', role: 'user', portal: true, loggedIn: false, app: true, kiosk: true, household: true };
+    const hh = (m, p, b, q) => c.call(HH, m, p, b, q);
+    const mine = await c.area(ANNA, 'mine');
+    const fam = await c.area(ANNA, 'family');
+    const marcs = await c.area(MARC, 'mine');
+    const own = await pic(c, ANNA, mine, 'Anna.jpg', 1);
+    const famPic = await pic(c, ANNA, fam, 'Familie.jpg', 3);
+    const marcPic = await pic(c, MARC, marcs, 'Marc.jpg', 4);
+    await pic(c, ANNA, mine, 'Nicht.jpg', 2);
+    let r = await hh('GET', 'frame');
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual([r.json.on, r.json.items], [true, []], 'nothing shared yet; frame_accounts is for kiosk accounts');
+    await c.as(ANNA)('POST', 'frame/photos', { ids: [own.id] });
+    await c.as(MARC)('POST', 'frame/photos', { ids: [marcPic.id] });
+    // a family album on the frame in the portal: not on the household device
+    const al = (await c.as(MARC)('POST', 'albums', { name: 'Wand', areaId: fam.id })).json.album;
+    await c.as(ANNA)('POST', `albums/${al.id}/items`, { ids: [famPic.id] });
+    await c.as(MARC)('PATCH', `albums/${al.id}`, { frame: true });
+    r = await hh('GET', 'frame');
+    assert.deepEqual(r.json.items.map((x) => x.takenAt), [4, 1].map((d) => new Date(Date.UTC(2026, 3, d)).toISOString()), 'Marc\'s and Anna\'s shared photos');
+    for (const it of r.json.items) {
+      assert.match(it.url, new RegExp(`^/plugin-media/[0-9a-f]{32}\\.\\d+\\.${HH.id}\\.[A-Za-z0-9_-]{22}/preview\\?size=large$`), 'preview-only');
+      assert.equal((await host.mediaFromUrl(it.url.replace(/\/preview\?size=large$/, ''))).status, 404, 'never the file');
+    }
+    assert.ok(!JSON.stringify(r.json).includes('Anna.jpg'));
+    // taken back: gone from the TV
+    await c.as(MARC)('DELETE', 'frame/photos', { ids: [marcPic.id] });
+    assert.equal((await hh('GET', 'frame')).json.items.length, 1);
+    // nothing else of Drive: refused by the plugin (and by GateControl before it, app.household.api)
+    for (const [m, p] of [['GET', 'me'], ['GET', 'nodes'], ['GET', 'frame/photos'], ['GET', `nodes/${own.id}`], ['POST', 'frame/photos']]) {
+      const x = await hh(m, p, m === 'POST' ? { ids: [own.id] } : null);
+      assert.ok(x.status === 403, `${m} ${p}: ${x.status}`);
+    }
+    host.settings.frame_on = false;
+    assert.deepEqual((await hh('GET', 'frame')).json.items, []);
+  });
+});
+
+test('plugin.json (1.33.0): app.household — only GET frame', () => {
+  const m = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'plugin.json'), 'utf8'));
+  assert.deepEqual(m.app, { household: { api: [['GET', 'frame']] } });
+});

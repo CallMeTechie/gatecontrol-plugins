@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # GateDrop
 
 ## What the plugin does
@@ -77,6 +77,10 @@ Send again later. Blocked files are never passed on.
 
 **A send says “Removed by the admin”.**
 An administrator deleted its files on the server.
+
+## New in 1.8.0
+
+- **Files to the TV:** from GateControl 1.329.0 the TV belongs to nobody. Everyone can send it photos, PDFs and texts; it shows them but never sends anything itself.
 
 ## New in 1.7.0
 

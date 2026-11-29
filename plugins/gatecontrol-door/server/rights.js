@@ -16,7 +16,12 @@
 // Administrators get no lock rights automatically: they set their own rights
 // like anyone. The Ring mode is the exception — administrators may always
 // switch it (it is a setting of the house, like the plugin's own settings). Kiosk devices and portal viewers recognised only by device trust
-// may look (view) but never act. Every action is checked here again on the
+// may look (view) but never act.
+//
+// 1.12.0: household devices (a GateControl TV that belongs to nobody — GateControl ≥ 1.329.0, user.household, the
+// household account's id): no rows of their own; the settings give them one right on every lock (householdLevel,
+// default 'open' — the front door without signing in) and every camera (householdCameras). Their id is remembered
+// (rememberHousehold) the first time one asks, so the doorbell's people include them; they act like a person. Every action is checked here again on the
 // server, wherever it comes from (app, portal, notification, automation).
 
 const store = require('./store');
@@ -33,6 +38,8 @@ const atLeast = (level, min) => !!level && (LEVELS[level] || 0) >= LEVELS[min];
 /** May this viewer act at all (not just look)? Kiosk devices and device-trust portal viewers may not. */
 function canAct(user) {
   if (!user || !Number.isSafeInteger(user.id)) return false;
+  // a household device acts with the household's right (householdLevel; 'view' or 'none' still refuses)
+  if (user.household === true && user.app === true) return true;
   if (user.kiosk === true) return false;
   if (user.automation === true) return true;
   // 1.3.0: a person's tap in another plugin (the Messenger's chat card) — GateControl's interactive run
@@ -99,7 +106,39 @@ async function load(gc) {
     if (!homeCams.has(c.user_id)) homeCams.set(c.user_id, new Set());
     homeCams.get(c.user_id).add(c.camera_id);
   }
+  await household(gc, { levels, cams, homeCams });
   return { levels, prefs, modes, cams, homeCams };
+}
+
+const HOUSEHOLD_KEY = 'household.userId';
+
+/** A household device asked (user.household): keep its id (the household account's) for rights and pushes. */
+async function rememberHousehold(gc, user) {
+  if (!user || user.household !== true || !Number.isSafeInteger(user.id) || user.id <= 0) return;
+  try {
+    if ((await gc.storage.get(HOUSEHOLD_KEY)) !== user.id) await gc.storage.set(HOUSEHOLD_KEY, user.id);
+  } catch { /* best-effort */ }
+}
+
+/** The household's rights from the settings, as rows of its id (none before a household device ever asked). */
+async function household(gc, r) {
+  let id = null;
+  try { id = await gc.storage.get(HOUSEHOLD_KEY); } catch { id = null; }
+  if (!Number.isSafeInteger(id) || id <= 0) return;
+  const cfg = await require('./config').load(gc);
+  // 'none' with the cameras on: 'view' (a camera linked to a lock follows the lock's right)
+  const level = cfg.householdLevel !== 'none' ? cfg.householdLevel : (cfg.householdCameras ? 'view' : null);
+  if (level) {
+    const m = new Map();
+    for (const l of await store.all(gc, 'SELECT id FROM locks')) m.set(l.id, level);
+    if (m.size) r.levels.set(id, m);
+  }
+  if (cfg.householdCameras) {
+    r.cams.set(id, new Set((await store.all(gc, 'SELECT id FROM cameras')).map((c) => c.id)));
+    let home = [];
+    try { home = gc.cameras && typeof gc.cameras.list === 'function' ? await gc.cameras.list() : []; } catch { home = []; }
+    if (Array.isArray(home) && home.length) r.homeCams.set(id, new Set(home.map((c) => c.id)));
+  }
 }
 
 /** Does this user see the camera (a cameras row)? Linked: a right on its lock; unlinked: its own list (1.5.0). */
@@ -151,4 +190,4 @@ function hasAny(r, userId) {
   return (!!m && m.size > 0) || (!!c && c.size > 0) || (!!h && h.size > 0);
 }
 
-module.exports = { LEVELS, ACTIONS, NEEDS, atLeast, canAct, parseWindow, windowAllows, load, levelOf, prefsOf, usersWith, hasAny, mayMode, seesCamera, cameraViewers };
+module.exports = { LEVELS, ACTIONS, NEEDS, HOUSEHOLD_KEY, rememberHousehold, atLeast, canAct, parseWindow, windowAllows, load, levelOf, prefsOf, usersWith, hasAny, mayMode, seesCamera, cameraViewers };

@@ -2,6 +2,11 @@
 
 Müllabfuhr und Kalender des Haushalts als GateControl-Plugin.
 
+## 1.6.0
+
+- **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung bekommt von `app/events` nur die Abfuhrpläne für alle – nie einen Kalender, nie einen Plan einzelner Personen; seine Abfall-Kachel ist `household: true` markiert.
+- `plugin.json` `app.household`: `GET app/events`, Push `waste` (Abfall morgen).
+
 ## 1.5.1
 
 - **Weniger Schreibvorgänge:** findet die Erinnerungsprüfung (jede Minute) nichts Neues, wird ihr Stand höchstens alle 10 Minuten gespeichert (kv.set) – vorher bei jeder Prüfung, weil er die Uhrzeit der Prüfung trug. Was gesendet wurde, wird sofort gespeichert.

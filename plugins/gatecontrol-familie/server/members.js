@@ -123,6 +123,19 @@ function rowToMember(r, u, today) {
 }
 
 /**
+ * 1.31.0: a household device (GateControl TV without a person, user.household) as a wall member of its own — never in
+ * the family's lists, no birthday, no locating, no stars (server/wall.js decides what it may call).
+ */
+function householdMember(user) {
+  const name = String((user && user.name) || '').trim() || 'TV';
+  return {
+    userId: user.id, name, gcRole: 'user', avatarUrl: null, color: null, colorHex: null, initials: 'TV',
+    role: 'wall', household: true, birthdate: null, birthday: null, birthdaySource: 'family', storedBirthdate: null,
+    birthdateFromProfile: false, age: null, adult: false, locateMode: 'off', starGoal: 0, createdAt: null,
+  };
+}
+
+/**
  * The family as of `today`: { users: Map(id → user), list: [member], byId: Map(id → member),
  * walls: Map(id → wall member), all: [member + wall] }. Wall tablets are not in list / byId.
  * `viewer` (1.26.0): whose request it is — the parents' birthdays from the profile as that person may see them.
@@ -301,5 +314,5 @@ async function ageHints(gc, fam, cfg, now, pushes) {
 
 module.exports = {
   ROLES, LOCATE_MODES, PALETTE, ADULT_AGE, CONFIRM_AGE, age, initialsOf, face, faceOf, usersById, load, parents, children, locateRefusal, effectiveMode, ageHint, canDrive,
-  meView, memberView, add, update, remove, ageHints,
+  meView, memberView, add, update, remove, ageHints, householdMember,
 };

@@ -4,7 +4,7 @@
     "de": "GateDrop",
     "en": "GateDrop"
   },
-  "version": "1.7.0",
+  "version": "1.8.0",
   "publisher": "CallMeTechie",
   "description": {
     "de": "Teilen wie Quick Share – über den eigenen GateControl-Server: Dateien (bis 2 GB je Datei), Text und Links an Personen (als Nachricht im Messenger), an die eigenen Geräte (Android, Windows – im gemeinsamen WLAN direkt, sonst über den Server; Android TV über den Server), in NAS-Ordner (Synology-Plugin), ins eigene Drive (Drive-Plugin) oder als zeitlich begrenzter Link für Externe mit PIN. Empfangenes bleibt auf dem Server, bis es abgeholt ist – wie lange, legt der Admin fest (Standard 7 Tage); die Übersicht zeigt alle Sendungen ohne ihre Inhalte.",
@@ -74,6 +74,23 @@
         "en": "GateDrop"
       },
       "icon": "M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+    }
+  },
+  "app": {
+    "household": {
+      "api": [
+        ["GET", "device"],
+        ["GET", "pending"],
+        ["GET", "inbox"],
+        ["GET", "items/*"],
+        ["GET", "transfers/*"],
+        ["PUT", "presence"],
+        ["POST", "presence"],
+        ["POST", "transfers/*/result"],
+        ["POST", "sends/*/opened"]
+      ],
+      "media": true,
+      "pushDevices": ["received"]
     }
   },
   "license": {

@@ -15,6 +15,11 @@
       <label class="check"><input type="checkbox" id="dr-s-nlog"> {{t:set.nuki_log}}</label>
       <label class="check"><input type="checkbox" id="dr-s-chat"> {{t:set.family_chat}}</label>
       <p class="dr-hint" id="dr-s-chat-hint">{{t:set.family_chat_hint}}</p>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="dr-s-hh">{{t:set.household_level}}</label><select class="form-select" id="dr-s-hh"><option value="open">{{t:set.household_open}}</option><option value="lock">{{t:set.household_lock}}</option><option value="view">{{t:set.household_view}}</option><option value="none">{{t:set.household_none}}</option></select></div>
+      </div>
+      <label class="check"><input type="checkbox" id="dr-s-hhcam"> {{t:set.household_cameras}}</label>
+      <p class="dr-hint">{{t:set.household_hint}}</p>
       <div class="dr-actions" style="margin-top:12px"><button class="btn btn-primary" type="submit">{{t:common.save}}</button></div>
     </form>
   </section>

@@ -119,6 +119,8 @@ async function background(gc, now) {
 function qaViewer(user) {
   if (!user || !Number.isSafeInteger(user.id)) return null;
   if (user.automation === true) return 'automation';
+  // 1.12.0: a household device (GateControl TV, GateControl ≥ 1.329.0) — like an app with the household's right
+  if (user.household === true && user.app === true) return 'app';
   if (user.interactive === true && user.kiosk !== true) return 'interactive';
   if (user.app === true && user.loggedIn !== false && user.kiosk !== true) return 'app';
   return null;
@@ -187,6 +189,7 @@ function lockToggle(lang, lock, shown, device, named) {
 async function quickActionsFor(gc, user, lang) {
   const kind = qaViewer(user);
   if (!kind) return [];
+  await rights.rememberHousehold(gc, user);
   const r = await rights.load(gc);
   // Ring mode per location the person may switch: the toggle Zuhause ⇄ Abwesend (with targets, so a
   // rule sets a fixed mode) and the button "Inaktiv"
@@ -228,7 +231,10 @@ async function quickActionsFor(gc, user, lang) {
       out.push(action);
     }
   }
-  return [...out.slice(0, QA_MAX - ringModes.length), ...ringModes];
+  // 1.12.0: for a household device the locks are marked household: true (GateControl ≥ 1.329.0 shows it only those);
+  // Ring modes stay with the people who may switch them
+  const hh = user.household === true;
+  return [...out.slice(0, QA_MAX - ringModes.length).map((a) => (hh ? { ...a, household: true } : a)), ...ringModes];
 }
 
 /**
@@ -338,6 +344,7 @@ module.exports = {
         if (!req.user || req.user.portal || req.user.app || req.user.automation || req.user.role !== 'admin') return errorResponse({ code: 'forbidden' }, lang);
         return { status: 200, json: { ok: true, ...(await admin.route(req, gc, seg, cfg, now, t)) } };
       }
+      await rights.rememberHousehold(gc, req.user);
       return { status: 200, json: { ok: true, ...(await api.route(req, gc, seg, cfg, now, t)) } };
     } catch (e) {
       if (!isKnown(e)) gc.log.warn('request failed', req && req.method, String((req && req.path) || '').split('/').slice(0, 3).join('/'), (e && (e.code || e.message)) || 'error');

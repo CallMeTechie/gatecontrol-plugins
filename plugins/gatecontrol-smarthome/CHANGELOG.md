@@ -3,6 +3,11 @@
 Phoscon/deCONZ-Integration als GateControl-Plugin – bisher fest in GateControl eingebaut; seit 1.7.0 auch Shelly und
 Tasmota über ein GateControl-Gateway.
 
+## 1.22.0
+
+- **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung bekommt alle eingeschalteten Geräte des Hauses (Lichter, Steckdosen, Gruppen, Szenen, Rollläden) als Schnellaktionen, `household: true` markiert, und darf sie schalten – ohne Zuweisung. Thermostate und Logikketten bleiben den Personen.
+- `plugin.json` `app.household: {}` (nur Schnellaktionen).
+
 ## 1.21.0
 
 - **Tuya Stufe 1 – WLAN-Geräte lokal** (freigegebener Entwurf „Tuya lokal“, Fragen 60–69 jeweils Variante a). Steckdosen/Leisten (`cz`, `pc`), Schalter (`kg`, `tdq`), Lampen und LED-Streifen (`dj`, `dd`, `fwd`, `dc`, `xdd`) über das GateControl-Gateway, ohne Tuya-Cloud im Betrieb.

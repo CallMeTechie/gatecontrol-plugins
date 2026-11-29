@@ -628,10 +628,13 @@ function sceneGroupKey(r) {
  * Every resource is its own device (r:<id>); a scene belongs to its group's
  * device when the viewer has that group, else it is a device of its own.
  */
+/** 1.22.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): the house's devices, all of them. */
+const isHousehold = (user) => !!user && user.household === true && user.app === true;
+
 async function quickActionsFor(gc, user, lang) {
-  if (!user || !Number.isInteger(user.id) || user.loggedIn === false) return [];
+  if (!user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return [];
   // thermostats are set in the portal (a target temperature is no switch)
-  const owned = await ownedResources(gc, user.id);
+  const owned = isHousehold(user) ? (await store.listResources(gc)).filter((r) => r.enabled) : await ownedResources(gc, user.id);
   const devices = owned.filter((r) => r.kind !== 'sensor' && r.kind !== 'switch' && r.kind !== 'thermostat');
   // since 1.13.0: sensors on batteries (Shelly H&T, deCONZ, zigbee2mqtt, Bluetooth) as cards with their battery, last
   const sensors = owned.filter((r) => r.kind === 'sensor' && battery.of(r.state));
@@ -679,13 +682,14 @@ async function runQuickActionFor(gc, user, lang, id, control, value, target) {
     return { ok: r.ok, message: r.message };
   }
   const m = typeof id === 'string' ? QA_ID_RE.exec(id) : null;
-  if (!m || !user || !Number.isInteger(user.id) || user.loggedIn === false) return { ok: false, message: t(lang, 'qa.unknown') };
+  if (!m || !user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return { ok: false, message: t(lang, 'qa.unknown') };
   if ((m[1] === 'cover') !== (m[3] !== undefined)) return { ok: false, message: t(lang, 'qa.unknown') };
   const rid = Number(m[2]);
   let r = null;
   let ctx = null;
   try {
-    if (!(await store.canAccess(gc, rid, user.id))) throw fail('SMARTHOME_NOT_OWNER');
+    const hhOk = isHousehold(user) && !!((await gc.db.get('SELECT enabled FROM resources WHERE id = ?', [rid])).row || {}).enabled;
+    if (!hhOk && !(await store.canAccess(gc, rid, user.id))) throw fail('SMARTHOME_NOT_OWNER');
     r = await store.getResource(gc, rid);
     if (!r || !r.enabled || r.kind !== m[1]) throw fail('SMARTHOME_RESOURCE_NOT_FOUND');
     ctx = await badgeCtx(gc);
@@ -1131,7 +1135,9 @@ module.exports = {
 
   /** Quick actions of the apps: the viewer's own lights, plugs and groups (toggles, dimmable ones with a widget) and scenes (buttons), at most 16. */
   async quickActions({ user, lang }, gc) {
-    return quickActionsFor(gc, user, lang);
+    const list = await quickActionsFor(gc, user, lang);
+    // 1.22.0: marked for a household device (GateControl ≥ 1.329.0 shows it only those)
+    return isHousehold(user) ? list.map((a) => ({ ...a, household: true })) : list;
   },
 
   /**

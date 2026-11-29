@@ -294,9 +294,12 @@ function controlPatch(control, value, d) {
  * disabled devices left out), each its own device (ac:<id>) with its widget —
  * cached state only, no device round trip.
  */
+/** 2.3.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): every device of the house. */
+const isHousehold = (user) => !!user && user.household === true && user.app === true;
+
 async function quickActionsFor(gc, user, lang) {
-  if (!user || !Number.isInteger(user.id) || user.loggedIn === false) return [];
-  const devices = (await ownedDevices(gc, user.id)).filter((d) => d.enabled).slice(0, QA_MAX);
+  if (!user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return [];
+  const devices = (isHousehold(user) ? await store.listDevices(gc) : await ownedDevices(gc, user.id)).filter((d) => d.enabled).slice(0, QA_MAX);
   const states = await Promise.all(devices.map((d) => service.recentState(gc, d, QA_FRESH_MS).catch(() => service.cachedState(gc, d))));
   return devices.map((d, i) => {
     const st = states[i];
@@ -321,11 +324,11 @@ async function quickActionsFor(gc, user, lang) {
  */
 async function runQuickActionFor(gc, user, lang, id, control, value, target) {
   const m = typeof id === 'string' ? QA_ID_RE.exec(id) : null;
-  if (!m || !user || !Number.isInteger(user.id) || user.loggedIn === false) return { ok: false, message: t(lang, 'qa.unknown') };
+  if (!m || !user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return { ok: false, message: t(lang, 'qa.unknown') };
   const did = Number(m[1]);
   let d = null;
   try {
-    if (!(await store.isOwner(gc, did, user.id))) throw fail('MIDEA_NOT_OWNER');
+    if (!isHousehold(user) && !(await store.isOwner(gc, did, user.id))) throw fail('MIDEA_NOT_OWNER');
     d = await store.getDevice(gc, did);
     if (!d || !d.enabled) throw fail('MIDEA_DEVICE_NOT_FOUND');
     if (control !== undefined) {
@@ -555,7 +558,9 @@ module.exports = {
 
   /** Quick actions of the apps: power on/off per air conditioner of the viewer, each with a widget, at most 16. */
   async quickActions({ user, lang }, gc) {
-    return quickActionsFor(gc, user, lang);
+    const list = await quickActionsFor(gc, user, lang);
+    // 2.3.0: marked for a household device (GateControl ≥ 1.329.0 shows it only those)
+    return isHousehold(user) ? list.map((a) => ({ ...a, household: true })) : list;
   },
 
   /**
