@@ -3,6 +3,13 @@
 Phoscon/deCONZ-Integration als GateControl-Plugin – bisher fest in GateControl eingebaut; seit 1.7.0 auch Shelly und
 Tasmota über ein GateControl-Gateway.
 
+## 1.23.0
+
+- **Haushaltsgeräte: Heizung und Logikketten (GateControl ≥ 1.329.0).** Ein GateControl TV ohne Anmeldung bekommt jetzt auch alle Heizungsräume (Karte mit Ist-Wert, Soll-Stepper, Presets; Boost / „Zurück zum Plan“ daneben) und alle eingeschalteten Logikketten mit „Von Hand (App)“ als Schnellaktionen – ohne Zuweisung bzw. Freigabe, `household: true` markiert. In den Räumen gelten die Grenzen einer zugewiesenen Person (Obergrenze des Raums, Boost nur ohne Obergrenze, kein Betrieb, kein „Plan heute aussetzen“, kein „Heizung abwesend“).
+- **Reihenfolge beim Haushaltsgerät:** zuerst die Geräte wie in 1.22.0 (Lichter, Steckdosen, Gruppen, dann Rollläden, Szenen, Batterie-Sensoren), danach die Räume (höchstens 8) und zuletzt die Ketten (höchstens 8) – nur im Rest der 16 Schnellaktionen, damit die Geräte nicht verdrängt werden. Passt neben einer Raumkarte Boost / „Zurück zum Plan“ nicht mehr, kommt die Karte allein. Bei persönlicher Anmeldung bleibt alles wie bisher (Ketten, Räume, dann Geräte).
+- **Client-API für die Apps** (`permissions.app`, neu): nur `GET portal/heating`, `POST portal/heating/rooms/:id`, `GET portal/chains`, `POST portal/chains/:id/run`; alles andere antwortet den Apps 404. `app.household.api` gibt genau diese vier Routen für Haushaltsgeräte frei; das Plugin prüft selbst (alle Räume mit den Grenzen einer zugewiesenen Person, alle Ketten mit „Von Hand (App)“).
+- Das Update fragt einmal nach Zustimmung (neue Berechtigung `app`).
+
 ## 1.22.0
 
 - **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung bekommt alle eingeschalteten Geräte des Hauses (Lichter, Steckdosen, Gruppen, Szenen, Rollläden) als Schnellaktionen, `household: true` markiert, und darf sie schalten – ohne Zuweisung. Thermostate und Logikketten bleiben den Personen.

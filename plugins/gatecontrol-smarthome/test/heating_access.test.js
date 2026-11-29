@@ -258,3 +258,47 @@ describe('Heizung: the day bar of the card (timelineOf)', () => {
     assert.deepEqual(tl.segments[0], { from: 0, to: 2.5, color: C.night, label: 'Night' }, 'the shortest neighbours became one');
   });
 });
+
+// 1.23.0: a household device (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0) gets every room — with the
+// limits of an assigned person (the room's upper limit, no mode, no "Heizung abwesend") — after the house's devices.
+describe('Heizung: household device', () => {
+  const HH = { id: 90, name: 'Wohnzimmer-TV', role: 'user', portal: true, loggedIn: false, app: true, kiosk: true, household: true };
+  const LAMP = (n) => ({ ...base, id: `z2m:00158d00060606${String(n).padStart(2, '0')}`, ieee: `00:15:8d:00:06:06:06:${String(n).padStart(2, '0')}`, name: `Lampe ${String(n).padStart(2, '0')}`,
+    model: 'LED1545G12', vendor: 'IKEA', kind: 'light', caps: {}, values: { on: false }, seenAt: new Date().toISOString() });
+
+  it('every room as quick actions, without an owner, with the limits of an assigned person; the API the same', () => withRooms([TRV(1), TRV(2)], async (host, { set, sent }) => {
+    await set('Heizkörper 1', 'Wohnzimmer', [ADA.id]);
+    await set('Heizkörper 2', 'Bad');
+    const wz = await roomId(host, 'Wohnzimmer');
+    const bad = await roomId(host, 'Bad');
+    await asAdmin(host, 'PUT', `/heating/rooms/${bad}`, { max_setpoint: 22 });
+    const qa = await host.quickActions(HH);
+    assert.ok(qa.every((a) => a.household === true));
+    assert.ok(qa.some((a) => a.id === `heat:${wz}`) && qa.some((a) => a.id === `heat:${bad}`), 'every room, also one nobody is assigned to');
+    assert.ok(!qa.some((a) => a.id === 'heat:away'), 'never "Heizung abwesend"');
+    let r = await host.runQuickAction(HH, `heat:${bad}`, 'de', { control: 'sp', value: 21.5 });
+    assert.deepEqual([r.status, r.body.ok], [200, true], JSON.stringify(r));
+    assert.deepEqual(sent.splice(0), [['02', { setpoint: 21.5 }]]);
+    r = await host.runQuickAction(HH, `heat:${bad}`, 'de', { control: 'sp', value: 25 });
+    assert.equal(r.body.ok, false, 'the upper limit of the room holds');
+    assert.deepEqual(await heating.runQuickAction(host.gc, HH, 'de', 'heat:away', undefined, undefined, 'on'), { ok: false, message: 'Diese Aktion gibt es nicht mehr.' });
+    // the API (app.household.api): every room, no plans, no mode
+    const ov = await host.request({ method: 'GET', path: '/portal/heating', user: HH });
+    assert.deepEqual([ov.status, ov.json.rooms.map((x) => x.id).sort(), ov.json.plans, ov.json.admin], [200, [wz, bad].sort(), [], false]);
+    r = await host.request({ method: 'POST', path: `/portal/heating/rooms/${wz}`, body: { action: 'preset', preset: 'eco' }, user: HH });
+    assert.deepEqual([r.status, r.json.ok], [200, true]);
+    assert.equal((await host.request({ method: 'POST', path: `/portal/heating/rooms/${wz}`, body: { action: 'mode', mode: 'off' }, user: HH })).status, 403);
+    assert.equal((await host.request({ method: 'POST', path: `/portal/heating/rooms/${bad}`, body: { action: 'setpoint', setpoint: 25 }, user: HH })).status >= 400, true);
+    // a person stays as before: Ada only her room
+    assert.deepEqual((await host.quickActions(ADA)).filter((a) => /^heat:\d+$/.test(a.id)).map((a) => a.id), [`heat:${wz}`]);
+  }));
+
+  it('the house\'s devices are not pushed out: the rooms only get what is left of the 16', () => withRooms([TRV(1), TRV(2), ...Array.from({ length: 15 }, (_, i) => LAMP(i + 1))], async (host, { set }) => {
+    await set('Heizkörper 1', 'Wohnzimmer');
+    await set('Heizkörper 2', 'Bad');
+    const qa = await host.quickActions(HH);
+    assert.equal(qa.length, 16);
+    assert.deepEqual(qa.slice(0, 15).map((a) => a.title), Array.from({ length: 15 }, (_, i) => `Lampe ${String(i + 1).padStart(2, '0')}`), 'the lights first, as in 1.22.0');
+    assert.match(qa[15].id, /^heat:\d+$/, 'one card in the last place (Boost beside it does not fit)');
+  }));
+});

@@ -289,3 +289,30 @@ test('Einrichtungshilfe on the server: "Tasten als Taster melden" goes to the ga
   p = await run({ name: 'Licht Bad', candidate: { ip: '192.168.1.64', family: 'tasmota' }, buttons: 'yes' });
   assert.equal('buttons' in p, false, 'only true counts');
 }));
+
+// 1.23.0: a household device (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0) starts every chain with
+// "Von Hand (App)" — released or not, like its devices — after the house's devices; the API (app.household.api) the same.
+test('household device: every chain with "Von Hand (App)", after the devices, without a release', () => withEdge({}, async (host, calls, state) => {
+  const HH = { id: 90, name: 'Wohnzimmer-TV', role: 'user', portal: true, loggedIn: false, app: true, kiosk: true, household: true };
+  const h = await house(host);
+  state.test = (p) => (p.run && p.by === 'app' ? { started: true, result: 'started', at: new Date().toISOString() } : { at: new Date().toISOString() });
+  const gute = (await post(host, 'Gute Nacht', BASE([{ kind: 'manual' }], [{ kind: 'action', resourceId: h.id('Flurlicht'), set: { on: false } }]), { quick_users: [ADA.id] })).json.rule;
+  const kino = (await post(host, 'Kino', BASE([{ kind: 'manual' }], [{ kind: 'action', resourceId: h.id('Flurlicht'), set: { bri: 10 } }]))).json.rule;
+  await post(host, 'Morgens', BASE([{ kind: 'time', at: '07:00' }], [{ kind: 'action', resourceId: h.id('Flurlicht'), set: { on: true } }]));
+  const qa = await host.quickActions(HH);
+  const chainAt = qa.findIndex((a) => a.id.startsWith('chain:'));
+  assert.ok(chainAt > 0 && qa.slice(0, chainAt).every((a) => !a.id.startsWith('chain:')) && qa.slice(chainAt).every((a) => a.id.startsWith('chain:')), 'the chains after the devices');
+  assert.deepEqual(qa.filter((a) => a.id.startsWith('chain:')).map((a) => [a.id, a.household]), [[`chain:${gute.id}`, true], [`chain:${kino.id}`, true]], 'every manual chain, none other');
+  let run = await host.runQuickAction(HH, `chain:${kino.id}`);
+  assert.deepEqual([run.status, run.body.ok, run.body.message], [200, true, '„Kino“ gestartet']);
+  assert.deepEqual(calls.filter((c) => c.method === 'test').pop().params, { id: kino.id, run: true, by: 'app' });
+  // the API
+  const pc = await host.request({ method: 'GET', path: '/portal/chains', user: HH });
+  assert.deepEqual(pc.json.chains.map((c) => c.id), [gute.id, kino.id]);
+  run = await host.request({ method: 'POST', path: `/portal/chains/${gute.id}/run`, user: HH });
+  assert.deepEqual([run.status, run.json.ok, run.json.result], [200, true, 'started']);
+  // switched off: gone; a person stays as before (Ada: only what was released for her)
+  await admin(host, 'POST', `/rules/${kino.id}/enabled`, { enabled: false });
+  assert.equal((await host.request({ method: 'POST', path: `/portal/chains/${kino.id}/run`, user: HH })).status, 404);
+  assert.deepEqual((await host.quickActions(ADA)).filter((a) => a.id.startsWith('chain:')).map((a) => a.id), [`chain:${gute.id}`]);
+}));

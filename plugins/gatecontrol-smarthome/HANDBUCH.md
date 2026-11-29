@@ -1,4 +1,4 @@
-<!-- version: 1.22.0 -->
+<!-- version: 1.23.0 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -324,6 +324,11 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.23.0
+
+- **Heizung und Logikketten am Fernseher ohne Anmeldung:** Ab GateControl 1.329.0 zeigt der Fernseher auch alle Heizungsräume und alle Logikketten mit „Von Hand (App)“ – nach den Geräten des Hauses, soweit unter den 16 Schnellaktionen noch Platz ist. In den Räumen gelten die Grenzen einer zugewiesenen Person (z. B. die Obergrenze des Raums).
+- Das Update fragt einmal nach Zustimmung (Zugriff der Apps auf Heizung und Ketten).
 
 ## Neu in 1.22.0
 

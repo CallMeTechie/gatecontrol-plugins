@@ -1,4 +1,4 @@
-<!-- version: 1.22.0 -->
+<!-- version: 1.23.0 -->
 # Smart Home
 
 ## What the plugin does
@@ -324,6 +324,11 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.23.0
+
+- **Heating and logic chains on the TV without signing in:** from GateControl 1.329.0 the TV also shows every heating room and every logic chain with “By hand (app)” – after the house's devices, as far as there is room among the 16 quick actions. In the rooms the limits of an assigned person apply (e.g. the room's upper limit).
+- The update asks once for consent (the apps' access to heating and chains).
 
 ## New in 1.22.0
 
