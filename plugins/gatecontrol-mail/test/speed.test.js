@@ -34,7 +34,7 @@ const SCREENS_MAX = 75;
 const INDEXES = {
   screens: ['messages_list', 'messages_att', 'messages_thread', 'messages_unread', 'messages_user', 'bodies_bytes', 'attachments_message', 'filing_user'],
   background: ['messages_body_state', 'messages_unfiled', 'messages_user', 'bodies_bytes', 'attachments_message'],
-  items: ['ai_results_at', 'messages_flagged', 'todo_done_message'],
+  items: ['messages_flagged', 'todo_done_message', 'todo_taken_message'], // 1.19.0: the AI results by the to-dos taken over
 };
 
 /** Nothing in the recording reads a large table as a whole or costs a quarter of the unit (the slowest: a twentieth);
@@ -146,19 +146,25 @@ test(`großes Postfach (${N} Mails, drei Konten): keine Anweisung liest eine gro
 
   // 1.11.0: the items of „Notizen & Aufgaben“ (server/notizen.js) — 600 flagged mails, 2000 AI results — on their indexes
   await db.run('UPDATE messages SET flagged = 1 WHERE id % 50 = 0');
+  const notizen = require('../server/notizen');
   await db.exec('BEGIN');
   for (const m of (await db.query('SELECT id FROM messages WHERE id % 15 = 0 LIMIT 2000')).rows) {
     await db.run('INSERT INTO ai_results (message_id, summary, todos_json, replies_json, at) VALUES (?, NULL, ?, \'[]\', ?)', [m.id, JSON.stringify([{ kind: 'task', text: `Aufgabe ${m.id}` }]), Date.now() - (m.id % 40) * 86400000]);
+    // 1.19.0: only the to-dos taken over go — every fifth (a third of them from before the update, auto)
+    if (m.id % 75 === 0) {
+      await db.run('INSERT INTO todo_taken (id, user_id, message_id, auto, at) VALUES (?, (SELECT user_id FROM messages WHERE id = ?), ?, ?, ?)',
+        [`todo:${m.id}:${notizen.keyOf({ kind: 'task', text: `Aufgabe ${m.id}` })}`, m.id, m.id, m.id % 225 === 0 ? 1 : 0, Date.now() - (m.id % 40) * 86400000]);
+    }
   }
   await db.exec('COMMIT');
-  const notizen = require('../server/notizen');
   let items = null;
   const rec2 = await cost.record(async () => { items = await notizen.collect(host.gc, Date.now()); });
   cheap(rec2, 'the items', INDEXES.items);
   assert.ok(items.filter((x) => x.id.startsWith('flag:')).length >= 200 && items.some((x) => x.id.startsWith('todo:')));
   assert.match(await plan(db, `SELECT m.id FROM messages m JOIN folders f ON f.id = m.folder_id WHERE m.user_id = ? AND m.flagged = 1 ORDER BY m.date DESC LIMIT ?`, [ANNA.id, 200]), /messages_flagged/);
-  assert.match(await plan(db, `SELECT r.message_id FROM ai_results r JOIN messages m ON m.id = r.message_id JOIN folders f ON f.id = m.folder_id
-    WHERE r.at >= ? AND r.todos_json <> '[]' ORDER BY r.at DESC LIMIT ?`, [0, 2000]), /ai_results_at/);
+  assert.equal(items.filter((x) => x.id.startsWith('todo:')).length, (await db.query('SELECT COUNT(*) AS n FROM todo_taken WHERE auto = 0 OR at >= ?', [Date.now() - 30 * 86400000])).rows[0].n, 'only the to-dos taken over');
+  assert.doesNotMatch(await plan(db, `SELECT r.message_id FROM ai_results r JOIN messages m ON m.id = r.message_id JOIN folders f ON f.id = m.folder_id
+    WHERE r.message_id IN (SELECT message_id FROM todo_taken WHERE auto = 0 OR at >= ?) AND r.todos_json <> '[]' ORDER BY r.at DESC LIMIT ?`, [0, 2000]), /SCAN r\b/);
 }));
 
 test('„mit Anhang“ und Relevant/Sonstige in der Unterhaltungsansicht: die Unterhaltung bleibt, mit ihrer neuesten passenden Mail', () => withMail({}, async (host, c) => {

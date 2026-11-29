@@ -6,8 +6,12 @@
 //                          subtitle: „Zu tun aus „<subject>““, due: its date (and time, in the person's time zone),
 //                          meta: { type: question | deadline | event | amount | task, amount?: „84,20 €“ },
 //                          done: ticked off (table todo_done), open: message/<messageId> }
-//                          — of mails the AI read within the last TODO_DAYS days (not in the trash or junk); key: a short
-//                          hash of the to-do's kind and text, so a new AI run that finds the same keeps the tick
+//                          — 1.19.0: only the to-dos the person took over in the mail („Als Aufgabe übernehmen“, table
+//                          todo_taken; before, every to-do of every mail the AI read went here unasked — advertising too).
+//                          Those made automatically before 1.19.0 stay (todo_taken.auto = 1, adoptLegacy) for TODO_DAYS
+//                          days after the AI read the mail, as before; the taken ones until done (not in the trash or
+//                          junk); key: a short hash of the to-do's kind and text, so a new AI run that finds the same
+//                          keeps the tick and the taking over
 //   a flagged mail       { id: 'flag:<messageId>', kind: 'task', title: the subject, subtitle: the sender, important: true,
 //                          meta: { type: 'flagged', flagged: true } } — the newest FLAGGED_MAX per person; ticked off =
 //                          the flag cleared (on the server too, like „Markierung entfernen“), kept a day as done so the
@@ -129,13 +133,15 @@ async function collect(gc, now) {
   }
   const base = (a) => ({ area: a.kind === 'business' ? 'work' : 'private', users: [a.user_id], group: accountGroup(a) });
 
-  // „Zu tun“ of the AI
+  // „Zu tun“ of the AI — 1.19.0: only what the person took over (todo_taken; auto: made before 1.19.0, TODO_DAYS days)
   const rows = await store.all(gc, `SELECT r.message_id, r.todos_json, r.at, m.user_id, m.account_id, m.subject, f.role FROM ai_results r
     JOIN messages m ON m.id = r.message_id JOIN folders f ON f.id = m.folder_id
-    WHERE r.at >= ? AND r.todos_json <> '[]' ORDER BY r.at DESC LIMIT ?`, [now - TODO_DAYS * DAY, TODO_MAX]);
+    WHERE r.message_id IN (SELECT message_id FROM todo_taken WHERE auto = 0 OR at >= ?) AND r.todos_json <> '[]' ORDER BY r.at DESC LIMIT ?`, [now - TODO_DAYS * DAY, TODO_MAX]);
   const done = new Map();
+  const taken = new Set();
   for (const part of store.chunks(rows.map((r) => r.message_id))) {
     for (const d of await store.all(gc, `SELECT id, at FROM todo_done WHERE message_id IN (${store.marks(part.length)})`, part)) done.set(d.id, d.at);
+    for (const d of await store.all(gc, `SELECT id FROM todo_taken WHERE message_id IN (${store.marks(part.length)}) AND (auto = 0 OR at >= ?)`, [...part, now - TODO_DAYS * DAY])) taken.add(d.id);
   }
   for (const r of rows) {
     const a = accounts.get(r.account_id);
@@ -148,6 +154,7 @@ async function collect(gc, now) {
       if (seen.has(key)) continue;
       seen.add(key);
       const id = `todo:${r.message_id}:${key}`;
+      if (!taken.has(id)) continue; // a suggestion in the mail only
       const at = done.get(id);
       // ticked off more than a day ago: not „zu tun“ any more
       if (at != null && now - at >= DAY) continue;
@@ -283,6 +290,39 @@ async function setTodo(gc, userId, messageId, key, done, now) {
   } else await store.run(gc, 'DELETE FROM todo_done WHERE id = ?', [id]);
 }
 
+/** 1.19.0: a to-do of the AI taken over as a task (or out again) in Mail: by message, key and person. */
+async function setTaken(gc, userId, messageId, key, on, now) {
+  const id = `todo:${messageId}:${key}`;
+  if (on) await store.run(gc, 'INSERT INTO todo_taken (id, user_id, message_id, auto, at) VALUES (?, ?, ?, 0, ?) ON CONFLICT(id) DO UPDATE SET auto = 0, at = excluded.at', [id, userId, messageId, now]);
+  else await store.run(gc, 'DELETE FROM todo_taken WHERE id = ?', [id]);
+}
+
+/** The keys of a message's to-dos that are taken over as tasks → Set. */
+async function takenKeys(gc, messageId) {
+  const rows = await store.all(gc, 'SELECT id FROM todo_taken WHERE message_id = ?', [messageId]);
+  return new Set(rows.map((r) => r.id.split(':')[2]));
+}
+
+/**
+ * 1.19.0 (migrations/017_todo_taken.sql): the to-dos that went to the overview automatically before the update stay
+ * there — each one entered as taken over with auto = 1 and the time the AI read the mail (so they leave after TODO_DAYS
+ * days as before). Once, on start; nothing is removed.
+ */
+async function adoptLegacy(gc) {
+  const rows = await store.all(gc, 'SELECT l.message_id, l.user_id, r.todos_json, r.at FROM todo_legacy l JOIN ai_results r ON r.message_id = l.message_id');
+  for (const r of rows) {
+    await store.tx(gc, async () => {
+      for (const td of parse(r.todos_json, [])) {
+        if (!td || !KINDS.includes(td.kind) || typeof td.text !== 'string' || !td.text.trim()) continue;
+        await store.run(gc, 'INSERT INTO todo_taken (id, user_id, message_id, auto, at) VALUES (?, ?, ?, 1, ?) ON CONFLICT(id) DO NOTHING', [`todo:${r.message_id}:${keyOf(td)}`, r.user_id, r.message_id, r.at]);
+      }
+      await store.run(gc, 'DELETE FROM todo_legacy WHERE message_id = ?', [r.message_id]);
+    });
+  }
+  await store.run(gc, 'DELETE FROM todo_legacy');
+  return rows.length;
+}
+
 /** The keys of a message's to-dos that are ticked off → Set. */
 async function doneKeys(gc, messageId) {
   const rows = await store.all(gc, "SELECT id FROM todo_done WHERE message_id = ? AND id LIKE 'todo:%'", [messageId]);
@@ -306,12 +346,16 @@ async function complete(gc, user, item, done, now) {
   return { ok: true };
 }
 
-/** Retention: ticks of mails that are gone, flags cleared more than a day ago. */
+/** Retention: ticks of mails that are gone, flags cleared more than a day ago; to-dos taken over that are over (1.19.0). */
 async function purge(gc, now) {
   await store.run(gc, 'DELETE FROM todo_done WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = todo_done.message_id)');
+  await store.run(gc, 'DELETE FROM todo_taken WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = todo_taken.message_id)');
+  // 1.19.0: what the overview no longer shows — made before the update and past TODO_DAYS, done for TODO_DAYS days
+  await store.run(gc, 'DELETE FROM todo_taken WHERE auto = 1 AND at < ?', [now - TODO_DAYS * DAY]);
+  await store.run(gc, 'DELETE FROM todo_taken WHERE id IN (SELECT id FROM todo_done WHERE at < ?)', [now - TODO_DAYS * DAY]);
   await store.run(gc, "DELETE FROM todo_done WHERE id LIKE 'flag:%' AND at < ?", [now - DAY]);
 }
 
 const source = todohub.create({ plugin: PLUGIN, collect, complete, tx: (gc, fn) => store.tx(gc, fn), intervalMs: 60000 });
 
-module.exports = { source, collect, complete, purge, keyOf, setTodo, doneKeys, TODO_DAYS, FLAGGED_MAX, EVENT_DAYS, takesEvents, hubAsked, resetHub, itemsOfEvent };
+module.exports = { source, collect, complete, purge, keyOf, setTodo, doneKeys, setTaken, takenKeys, adoptLegacy, TODO_DAYS, FLAGGED_MAX, EVENT_DAYS, takesEvents, hubAsked, resetHub, itemsOfEvent };

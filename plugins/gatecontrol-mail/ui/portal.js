@@ -988,6 +988,12 @@
     acts.push(btn(td.done ? T('p.todo_reopen') : T('p.todo_done'), function () {
       api('POST', 'ai/' + m.id + '/todo/' + i, { action: td.done ? 'open' : 'done' }).then(function () { closeDialog(); if (changed) changed(); }, function (e) { err.textContent = errText(e); });
     }, { icon: td.done ? null : 'check' }));
+    // 1.19.0: a to-do is a suggestion — into „Notizen & Aufgaben“ only with this button (or out again)
+    if (has('todoTasks')) {
+      acts.push(btn(td.taken ? T('p.todo_untake') : T('p.todo_take'), function () {
+        api('POST', 'ai/' + m.id + '/todo/' + i, { action: td.taken ? 'untask' : 'task' }).then(function () { closeDialog(); if (!td.taken) toast(T('p.todo_taken')); if (changed) changed(); }, function (e) { err.textContent = errText(e); });
+      }, { icon: td.taken ? null : 'check' }));
+    }
     if (has('familyCalendar') && td.date) {
       acts.push(btn(T('p.to_family_calendar'), function () {
         api('POST', 'ai/' + m.id + '/todo/' + i, { action: 'family_calendar' }).then(function (r) { closeDialog(); toast(T('p.saved_in', { where: r.where })); }, function (e) { err.textContent = errText(e); });

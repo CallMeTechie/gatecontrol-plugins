@@ -3,6 +3,8 @@
 // AI for mail (GateControl's AI service, gc.ai ≥ 1.214.0 — provider, keys and the monthly budget are the
 // administrator's): "Kurz gesagt" (a summary — none for short mail < 600 characters), "Zu tun" (questions, deadlines,
 // dates, amounts, tasks), reply suggestions; the sorting into Relevant / Sonstige for unclear mail (classify.js).
+// 1.19.0: a to-do is a suggestion — it goes to „Notizen & Aufgaben“ only when the person takes it over
+// (POST ai/<id>/todo/<n> { action: 'task' }); advertising and newsletters give none (classify.promo / promoText).
 // The text goes first; the pictures of a mail only when it has no text and GateControl lets pictures go to the AI.
 // Off: the administrator's switches (ai.bar, ai.sort; ai.blockBusiness for business accounts), the account's own switch,
 // or a GateControl without AI.
@@ -47,6 +49,7 @@ const INSTRUCTIONS = [
   '(work out "next Tuesday" from "Today"), time HH:MM, else null.',
   'replies: up to 3 short reply suggestions the reader could send as they are; label: 2-4 words; text: the whole reply.',
   'No replies to newsletters or automatic mail.',
+  'No todos from advertising, newsletters or offers: no discount codes, coupons, sales or "only until" deadlines of a shop.',
 ].join('\n');
 
 const SCHEMA = {
@@ -85,13 +88,15 @@ async function ctxOf(gc, userId, messageId) {
 
 /**
  * 1.11.0: every to-do with its `key` (a short hash of kind and text — the same in „Notizen & Aufgaben“) and `done`
- * (ticked off here or there, table todo_done — notizen.js).
+ * (ticked off here or there, table todo_done — notizen.js). 1.19.0: `taken` — taken over as a task (only then is it in
+ * „Notizen & Aufgaben“; table todo_taken).
  */
 async function withDone(gc, messageId, v) {
   if (!v || !Array.isArray(v.todos) || !v.todos.length) return v;
   const notizen = require('./notizen');
   const keys = await notizen.doneKeys(gc, messageId);
-  v.todos = v.todos.map((td) => { const key = notizen.keyOf(td); return { ...td, key, done: keys.has(key) }; });
+  const taken = await notizen.takenKeys(gc, messageId);
+  v.todos = v.todos.map((td) => { const key = notizen.keyOf(td); return { ...td, key, done: keys.has(key), taken: taken.has(key) }; });
   return v;
 }
 
@@ -179,6 +184,9 @@ async function runNow(gc, userId, messageId) {
     ...(typeof x.amount === 'number' && Number.isFinite(x.amount) ? { amount: Math.round(x.amount * 100) / 100 } : {}),
     ...(typeof x.currency === 'string' && /^[A-Za-z]{3}$/.test(x.currency) ? { currency: x.currency.toUpperCase() } : {}),
   }));
+  // 1.19.0: no to-dos from advertising and newsletters — the mail's headers, its tab, its subject, the to-do's words
+  if (classify.promo(m)) todos.length = 0;
+  for (let i = todos.length - 1; i >= 0; i--) if (classify.promoText(todos[i].text)) todos.splice(i, 1);
   const replies = (Array.isArray(d.replies) ? d.replies : []).filter((x) => x && typeof x.label === 'string' && typeof x.text === 'string' && x.text.trim()).slice(0, 3)
     .map((x) => ({ label: clip(x.label.trim(), 40), text: clip(x.text.trim(), 1500) }));
   const summary = text.length >= SHORT && typeof d.summary === 'string' && d.summary.trim() ? clip(d.summary.trim(), 400) : null;
@@ -191,17 +199,19 @@ async function runNow(gc, userId, messageId) {
 /**
  * POST ai/<messageId>/todo/<index> { action: 'family_calendar' } → { where }
  * 1.11.0: { action: 'done' | 'open' } → { todo } — ticked off (or open again), the same as in „Notizen & Aufgaben“.
+ * 1.19.0: { action: 'task' | 'untask' } → { todo } — taken over as a task into „Notizen & Aufgaben“ (or out again).
  */
 async function todo(gc, userId, lang, messageId, index, b) {
   const { m } = await ctxOf(gc, userId, messageId);
-  if (b && (b.action === 'done' || b.action === 'open')) {
+  if (b && ['done', 'open', 'task', 'untask'].includes(b.action)) {
     const r = await store.one(gc, 'SELECT * FROM ai_results WHERE message_id = ?', [m.id]);
     const list = r ? parse(r.todos_json, []) : [];
     const i = Number(index);
     const item = Number.isInteger(i) && i >= 0 ? list[i] : null;
     if (!item) throw fail('not_found');
     const notizen = require('./notizen');
-    await notizen.setTodo(gc, userId, m.id, notizen.keyOf(item), b.action === 'done', Date.now());
+    if (b.action === 'task' || b.action === 'untask') await notizen.setTaken(gc, userId, m.id, notizen.keyOf(item), b.action === 'task', Date.now());
+    else await notizen.setTodo(gc, userId, m.id, notizen.keyOf(item), b.action === 'done', Date.now());
     notizen.source.soon(gc);
     return { todo: (await withDone(gc, m.id, { todos: [item] })).todos[0] };
   }

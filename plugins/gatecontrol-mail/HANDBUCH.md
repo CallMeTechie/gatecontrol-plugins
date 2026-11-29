@@ -1,4 +1,4 @@
-<!-- version: 1.18.0 -->
+<!-- version: 1.19.0 -->
 # Mail
 
 ## Was das Plugin kann
@@ -62,7 +62,7 @@ Die Zugangsdaten werden verschlüsselt gespeichert. Die erste Synchronisierung h
 - **Lesen:** Bilder erst nach „Bilder laden“. Anhänge mit **„In Drive speichern“** (mit Vorschlag für den Ordner) oder „Alle in Drive speichern“.
 - **Schreiben:** „Senden“ geht nach 10 Sekunden raus – bis dahin „Rückgängig“. „Später senden“ plant die Mail. Ist der Server nicht erreichbar, versucht Mail es dreimal; danach kommt die Mitteilung „Eine Mail konnte nicht gesendet werden“.
 - **KI:** „Kurz gesagt“ fasst zusammen, „Zu tun“ findet Aufgaben, dazu Antwortvorschläge. Einen Punkt aus „Zu tun“ antippen › **„Erledigt“** hakt ihn ab (durchgestrichen), „Wieder offen“ nimmt das zurück.
-- **„Notizen & Aufgaben“** (wenn installiert): die Punkte aus „Zu tun“ und deine markierten Mails stehen dort in „Mein Tag“ bzw. bei den Aufgaben – Mails geschäftlicher Konten unter „Arbeit“. Dort abhaken erledigt den Punkt in Mail bzw. entfernt die Markierung der Mail; antippen öffnet die Mail.
+- **„Notizen & Aufgaben“** (wenn installiert): Punkte aus „Zu tun“ sind nur Vorschläge – erst **„Als Aufgabe übernehmen“** (Punkt antippen) trägt sie dort ein; deine markierten Mails stehen dort immer. Beides erscheint in „Mein Tag“ bzw. bei den Aufgaben – Mails geschäftlicher Konten unter „Arbeit“. Dort abhaken erledigt den Punkt in Mail bzw. entfernt die Markierung der Mail; antippen öffnet die Mail.
 
 ### Kalender und Kontakte
 
@@ -110,6 +110,13 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.19.0
+
+- **Keine Aufgaben mehr ungefragt aus Mails:** Bisher landete alles, was die KI in einer geöffneten Mail als „Zu tun“ fand, automatisch in „Notizen & Aufgaben“ – auch Fristen aus Werbung. Jetzt bleibt „Zu tun“ ein Vorschlag in der Mail. Punkt antippen › **„Als Aufgabe übernehmen“** trägt ihn ein, „Aus den Aufgaben nehmen“ nimmt ihn wieder heraus.
+- **Werbung und Newsletter:** Mails mit Abmelde-Link (List-Unsubscribe), Verteiler-Mails, Mails, die die KI oder du nach „Sonstige“ sortiert hast, und Mails mit typischen Rabatt-, Gutschein- oder Sale-Betreffs bekommen keine „Zu tun“-Vorschläge mehr. Einzelne Rabatt- oder Gutschein-Punkte fallen auch bei anderen Mails weg.
+- **Was schon eingetragen war, bleibt:** Aufgaben, die vor dem Update automatisch aus Mails angelegt wurden, verschwinden nicht von selbst. Du kannst sie dort abhaken oder in der Mail „Aus den Aufgaben nehmen“; nach 30 Tagen verschwinden sie wie bisher.
+- Für Administratoren: keine neue Zustimmung, keine neue Einstellung.
 
 ## Neu in 1.18.0
 

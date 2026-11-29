@@ -549,8 +549,11 @@ Mail is a source of the plugin „Notizen & Aufgaben“ (`gatecontrol-notizen`, 
   as done for that). Refusals `not_found`, `forbidden`, `read_only`, `invalid`.
 
 Items: `todo:<messageId>:<key>` (`kind: 'task'`, `title` the to-do, `subtitle` „Zu tun aus „<subject>““, `due` its date —
-with the time in the person's time zone —, `meta.type` its kind, `meta.amount` for an amount) of the AI's results of
-the last 30 days, and `flag:<messageId>` (a flagged mail: the subject, the sender, `important: true`, `meta.flagged:
+with the time in the person's time zone —, `meta.type` its kind, `meta.amount` for an amount) — since 1.19.0 only the
+to-dos the person took over in the mail (`POST ai/<id>/todo/<i> { action: 'task' | 'untask' }`, table `todo_taken`;
+the AI's to-dos are suggestions, `GET ai/<id>` names `taken` per to-do, feature `todoTasks` while the hub is there;
+advertising and newsletters give none); those made automatically before 1.19.0 stay 30 days after the AI read the
+mail (`todo_taken.auto = 1`) — and `flag:<messageId>` (a flagged mail: the subject, the sender, `important: true`, `meta.flagged:
 true`; the newest 200 per person) — never from the trash or junk. `users` = the account's owner, `area: 'work'` for an
 account of kind business, `group` = `account:<id>` (its name or address), `open.route` = `message/<id>`. Changes go to
 the hub with `gatecontrol-notizen:todo_changed` (only the difference to what it got, table `todo_sent`; at most once a
