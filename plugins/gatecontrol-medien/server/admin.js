@@ -254,6 +254,10 @@ async function route(req, gc, seg, cfg, now = Date.now()) {
   if (a === 'devices' && x && y === 'revoke' && m === 'POST') {
     const sid = b.sourceId ? [String(b.sourceId)] : null;
     const t = await devices.revoke(gc, String(x), { sourceIds: sid, reason: 'admin', always: true }, now);
+    // a household TV (1.8.0): the sign-in of a person signed in there goes as well
+    for (const r of await devices.slotsOf(gc, String(x))) {
+      if (!sid || sid.includes(r.source_id)) for (const id of await devices.revoke(gc, r.device_id, { sourceIds: [r.source_id], reason: 'admin' }, now)) if (!t.includes(id)) t.push(id);
+    }
     await changed(gc);
     return { revoked: t };
   }

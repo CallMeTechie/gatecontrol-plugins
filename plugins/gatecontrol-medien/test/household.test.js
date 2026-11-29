@@ -66,7 +66,6 @@ test('cast: every person casts to the household TV, the TV answers only the devi
 
 test('plugin.json (1.7.0): app.household — the app API v1 and media_signal', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
-  assert.equal(m.version, '1.7.0');
   const api = m.app.household.api.map(([x, p]) => `${x} ${p}`);
   for (const want of ['GET v1/sources', 'POST v1/jellyfin/pair', 'POST v1/cast/*/message', 'GET v1/cast/targets']) assert.ok(api.includes(want), want);
   assert.deepEqual(m.app.household.pushDevices, ['media_signal'], 'only to the TV a cast names');

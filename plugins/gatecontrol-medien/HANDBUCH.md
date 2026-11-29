@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # Medien – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -151,6 +151,14 @@ Der Jellyfin-Schlüssel verlässt den Server nie. Das Protokoll nennt Personen, 
 - **„durch den Tunnel nicht erreichbar“** im Reiter Geräte: Stimmt die HTTPS-Adresse für unterwegs der Quelle (die Domain der Route)? Ist die Route an, das Gateway online, und lässt die DSM-Firewall das Gateway zu (8096, 5006)?
 - **Ein Handy ist verloren**: in GateControl entfernen (Jellyfin ist sofort bzw. nach höchstens 5 Minuten zu). Das NAS-Passwort lässt sich von einem Gerät, das nicht mehr online kommt, nicht zurückholen: Passwort in DSM ändern und unter Quellen ersetzen.
 - **Lizenz**: Ohne eigene Lizenz für Medien blenden die Apps Medien aus. Eine GateControl-Lifetime-Lizenz zählt hier nicht.
+
+## Neu in 1.8.0
+
+- **Eigene Filme, wenn du am Fernseher angemeldet bist:** Meldest du dich am Haushalts-Fernseher an (ab GateControl 1.330.0), zeigt Medien dort deinen Jellyfin-Benutzer – deine Bibliotheken, „Weiterschauen“ und dein Fortschritt. Der Fernseher meldet sich dafür mit einer eigenen Anmeldung bei Jellyfin an; die des Haushalts bleibt.
+- **Nach dem Abmelden** (auch automatisch) ist sofort wieder „Fernseher (Haushalt)“ dran. Deine Jellyfin-Anmeldung am Fernseher wird dabei gelöscht, spätestens nach 4½ Stunden.
+- **Ohne Jellyfin-Benutzer** (oder ohne das Recht „Medien“) bleibt der Fernseher beim Haushalt und sagt das kurz.
+- NAS-Freigaben, „Auf TV abspielen“ und GateDrop bleiben beim Haushalt. Der Reiter „Geräte“ zeigt eine Anmeldung am Fernseher mit „(am Fernseher angemeldet)“.
+- Behoben: Die Jellyfin-Anmeldung des Haushalts-Fernsehers wurde alle 5 Minuten gelöscht; „Medien zurücksetzen“ in der App schlug fehl.
 
 ## Neu in 1.7.0
 

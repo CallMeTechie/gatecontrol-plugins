@@ -143,6 +143,19 @@ Plugin mit `user.device.id` gibt), `null` bei einer Anfrage ohne Gerätebindung.
 gilt, und nennt sich selbst als `to` für Antworten an das Handy – ohne die erste stille Mitteilung abzuwarten. Sie steht
 nicht in der Kurzantwort `unchanged` (gleiches `rev` → gleiche `deviceId`).
 
+**Person am Haushalts-TV (ab 1.8.0, GateControl ≥ 1.330.0):** Fragt ein Haushalts-TV mit der Sitzung einer angemeldeten
+Person (`X-GC-Session`, das Plugin sieht `user.shared: true`), gilt für jede Jellyfin-Quelle:
+
+- Die Person sieht die Quelle und ist mit einem Jellyfin-Benutzer verknüpft → `"personal": true`, `user` = ihr Benutzer,
+  `device.id` eine **eigene** Jellyfin-DeviceId für diese Person an diesem TV (`device.name` „GateControl · Wohnzimmer-TV · Mila“).
+  Die App meldet sich damit wie oben neu an (Schritte 1–5); die Anmeldung des Haushalts bleibt in Jellyfin bestehen.
+- Sonst der Eintrag des Haushalts (gleiche `device.id`, `user`, `paired` wie ohne Person) mit
+  `"personProblem": "no_mapping" | "no_access"` – die App bleibt beim Haushalt und zeigt einen kurzen Hinweis.
+
+Freigaben (`kind: "share"`, `secret`, `checked`) sind die des Haushalts. Fragt der TV wieder ohne Person, löscht das Plugin
+die Jellyfin-Anmeldung der Person an diesem TV sofort (ohne Signal); die App verwirft deren Zugang selbst. `rev` ist mit und
+ohne Person verschieden.
+
 ### GET v1/sources/{id}/secret
 
 `{ ok, v: 1, user, password, rev }` einer Freigabe – nur für ein Gerät (Gerätebindung) einer aktiven Person mit Recht

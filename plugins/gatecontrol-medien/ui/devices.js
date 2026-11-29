@@ -25,7 +25,7 @@
     var body = el('tbody');
     var lost = [];
     list.forEach(function (d) {
-      var jf = d.jellyfin.length ? d.jellyfin.map(function (j) { return T('dev.jf_as', { user: j.user || '?', source: j.source }) + (j.state === 'paired' ? '' : ' ' + T('dev.jf_pending')); }).join(', ') : (d.removed ? '–' : (d.media ? T('dev.jf_none') : T('dev.no_right')));
+      var jf = d.jellyfin.length ? d.jellyfin.map(function (j) { return T('dev.jf_as', { user: j.user || '?', source: j.source }) + (j.person ? ' ' + T('dev.jf_person') : '') + (j.state === 'paired' ? '' : ' ' + T('dev.jf_pending')); }).join(', ') : (d.removed ? '–' : (d.media ? T('dev.jf_none') : T('dev.no_right')));
       var nas = d.shares.length ? d.shares.map(function (x) { return T('dev.nas_got', { source: x.source, when: P.when(x.at) }) + (x.current ? '' : ' ' + T('dev.nas_old')) + (x.smb === true ? ' · ' + T('dev.smb_ok') : (x.smb === false ? ' · ' + T('dev.smb_bad', { problem: x.smbProblem || '' }) : '')); }).join('; ') : '–';
       var way = d.reports.filter(function (r) { return !r.ok; }).map(function (r) { return T('dev.way_bad.' + r.way, { problem: r.problem || '' }); }).join('; ') || (d.via ? T('dev.via.' + d.via) : '–');
       if (d.removed && d.shares.length) lost.push(d);

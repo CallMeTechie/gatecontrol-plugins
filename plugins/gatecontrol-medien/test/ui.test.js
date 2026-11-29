@@ -35,7 +35,7 @@ test('text keys: the same in de and en, and every key the pages use exists', () 
 });
 
 test('manifest: own licence, app tab, the three settings tabs, a signal topic, transcode', () => {
-  assert.equal(manifest.version, '1.7.0');
+  assert.equal(manifest.version, '1.8.0');
   assert.deepEqual(manifest.ui.pages.map((p) => p.id), ['overview', 'convert', 'sources', 'people', 'devices']);
   assert.deepEqual(manifest.license, { required: true });
   assert.deepEqual(manifest.ui.settingsPages, ['sources', 'people', 'devices']);

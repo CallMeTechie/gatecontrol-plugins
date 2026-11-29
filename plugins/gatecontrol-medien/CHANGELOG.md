@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0
+
+- **Person am Haushalts-TV (GateControl ≥ 1.330.0, „Am TV anmelden“):** Fragt der TV mit einer angemeldeten Person (`user.shared`), wechselt Jellyfin zu ihr – ihr Jellyfin-Benutzer mit Bibliotheken, „Weiterschauen“ und Fortschritt – über eine eigene Anmeldung an diesem TV (Paarung `<tv>~<person>` mit eigener Jellyfin-DeviceId); die Anmeldung des Haushalts bleibt unberührt.
+- Ohne Zuordnung, ohne Recht „Medien“ oder ohne die Quelle bleibt der Eintrag der des Haushalts, mit `personProblem: no_mapping | no_access` (die App zeigt einen kurzen Hinweis).
+- App-API `v1/sources`: `personal: true` am Jellyfin-Eintrag der Person; `pair`/`paired`/`DELETE jellyfin/device` wirken auf die Anmeldung der Person. NAS-Freigaben (`secret`, `checked`), Cast und „Weiterschauen auf …“ bleiben beim Haushalt (Cast an eigene Geräte der Person geht).
+- Ende der Personen-Anmeldung: sobald der TV wieder als Haushalt fragt (abgemeldet, auch automatisch) – das Jellyfin-Gerät wird gelöscht, kein Signal; im Abgleich nach 4½ Stunden; bei entzogenem Recht/geänderter Zuordnung (Signal an den TV als Haushaltsgerät); mit dem TV (`devicesChanged`, „Abmelden“ im Reiter Geräte).
+- Reiter Geräte: „(am Fernseher angemeldet)“ neben der Anmeldung des Haushalts.
+- **Behoben:** Der Abgleich alle 5 Minuten kannte das Haushaltskonto nicht (es fehlt in `gc.users.list`) und löschte die Jellyfin-Anmeldung jedes Haushalts-TV als „Gerät entfernt“. `DELETE v1/jellyfin/device` („Medien zurücksetzen“) brach mit einem internen Fehler ab, sobald eine Anmeldung bestand.
+
 ## 1.7.0
 
 - **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung hat das Recht „Medien“ für die Quellen, die alle sehen (eine Quelle nur für ausgewählte Personen bleibt zu), und eine eigene Jellyfin-Anmeldung: Auf der Seite „Personen“ erscheint „Fernseher (Haushalt)“, sobald ein TV gefragt hat, und wird wie eine Person mit einem Jellyfin-Benutzer verknüpft.
