@@ -21,7 +21,8 @@
 // 1.12.0: household devices (a GateControl TV that belongs to nobody — GateControl ≥ 1.329.0, user.household, the
 // household account's id): no rows of their own; the settings give them one right on every lock (householdLevel,
 // default 'open' — the front door without signing in) and every camera (householdCameras). Their id is remembered
-// (rememberHousehold) the first time one asks, so the doorbell's people include them; they act like a person. Every action is checked here again on the
+// (rememberHousehold) the first time one asks, so the doorbell's people include them; they act like a person.
+// 1.13.0: the administrator may choose the locks one by one (householdLocks); the others the TV only sees. Every action is checked here again on the
 // server, wherever it comes from (app, portal, notification, automation).
 
 const store = require('./store');
@@ -127,12 +128,17 @@ async function household(gc, r) {
   if (!Number.isSafeInteger(id) || id <= 0) return;
   const cfg = await require('./config').load(gc);
   // 'none' with the cameras on: 'view' (a camera linked to a lock follows the lock's right)
-  const level = cfg.householdLevel !== 'none' ? cfg.householdLevel : (cfg.householdCameras ? 'view' : null);
-  if (level) {
-    const m = new Map();
-    for (const l of await store.all(gc, 'SELECT id FROM locks')) m.set(l.id, level);
-    if (m.size) r.levels.set(id, m);
+  const seen = cfg.householdCameras ? 'view' : null;
+  const level = cfg.householdLevel !== 'none' ? cfg.householdLevel : seen;
+  // 1.13.0: the level only on the locks chosen one by one (householdLocks; null: every lock); the others stay visible
+  // while the cameras are on (their linked cameras unchanged) and can never be worked from the TV
+  const only = Array.isArray(cfg.householdLocks) ? new Set(cfg.householdLocks) : null;
+  const m = new Map();
+  for (const l of await store.all(gc, 'SELECT id FROM locks')) {
+    const lv = !only || only.has(l.id) ? level : seen;
+    if (lv) m.set(l.id, lv);
   }
+  if (m.size) r.levels.set(id, m);
   if (cfg.householdCameras) {
     r.cams.set(id, new Set((await store.all(gc, 'SELECT id FROM cameras')).map((c) => c.id)));
     let home = [];

@@ -2402,6 +2402,7 @@
               h('span', { class: 'dp-name', text: a.name, attrs: { title: a.name } }),
               h('span', { class: 'dp-meta', text: P('p.photos_n', a.count) + (area ? ' · ' + area.label : '') }),
               a.frame ? h('span', { class: 'dp-frame-badge' }, [icon('frame', 12), h('span', { text: T('p.frame_on') })]) : null,
+              a.household ? h('span', { class: 'dp-frame-badge' }, [icon('frame', 12), h('span', { text: T('p.household_on') })]) : null,
             ]),
           ]),
         ]);
@@ -2460,9 +2461,11 @@
     var area = areaOf(a.areaId);
     main.appendChild(h('div', { class: 'dp-album-head' }, [
       h('div', { class: 'dp-album-tx' }, [h('h2', { class: 'dp-h2', text: a.name }), h('span', { class: 'dp-meta', text: P('p.photos_n', a.count) + (area ? ' · ' + area.label : '') }),
-        a.frame ? h('span', { class: 'dp-frame-badge' }, [icon('frame', 12), h('span', { text: T('p.frame_on') })]) : null]),
+        a.frame ? h('span', { class: 'dp-frame-badge' }, [icon('frame', 12), h('span', { text: T('p.frame_on') })]) : null,
+        a.household ? h('span', { class: 'dp-frame-badge' }, [icon('frame', 12), h('span', { text: T('p.household_on') })]) : null]),
       h('div', { class: 'dp-actions' }, [
         a.canFrame ? btn(a.frame ? T('p.frame_stop') : T('p.frame_start'), function () { setFrame(a, !a.frame); }, { icon: 'frame' }) : null,
+        a.canHousehold ? btn(a.household ? T('p.household_stop') : T('p.household_start'), function () { setHousehold(a, !a.household); }, { icon: 'frame' }) : null,
         a.canEdit ? btn(T('p.rename'), function () { askName(T('p.rename'), a.name, T('p.save'), function (name) { return api('PATCH', 'albums/' + a.id, { name: name }).then(function () { openAlbum(a.id); }); }); }, { icon: 'edit' }) : null,
         a.canEdit ? btn(T('p.album_delete'), function () {
           confirmDialog(T('p.album_delete'), T('p.album_delete_text', { name: a.name }), T('p.album_delete'), function () {
@@ -2488,6 +2491,13 @@
     var go = function () { return api('PATCH', 'albums/' + a.id, { frame: on }).then(function () { toast(T(on ? 'p.frame_started' : 'p.frame_stopped')); openAlbum(a.id); }); };
     if (!on) { go().catch(fail); return; }
     confirmDialog(T('p.frame_start'), T('p.frame_text'), T('p.frame_start'), go);
+  }
+
+  /** 1.34.0: a family album on the TV without signing in (household devices) — shared and taken back like the frame. */
+  function setHousehold(a, on) {
+    var go = function () { return api('PATCH', 'albums/' + a.id, { household: on }).then(function () { toast(T(on ? 'p.household_started' : 'p.household_stopped')); openAlbum(a.id); }); };
+    if (!on) { go().catch(fail); return; }
+    confirmDialog(T('p.household_start'), T('p.household_text'), T('p.household_start'), go);
   }
 
   // ── storage (since 1.7.0) ────────────────────────────────

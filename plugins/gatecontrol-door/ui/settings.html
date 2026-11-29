@@ -18,6 +18,11 @@
       <div class="form-row">
         <div class="form-group"><label class="form-label" for="dr-s-hh">{{t:set.household_level}}</label><select class="form-select" id="dr-s-hh"><option value="open">{{t:set.household_open}}</option><option value="lock">{{t:set.household_lock}}</option><option value="view">{{t:set.household_view}}</option><option value="none">{{t:set.household_none}}</option></select></div>
       </div>
+      <div class="form-group" id="dr-s-hhlocks-box" hidden>
+        <span class="form-label">{{t:set.household_locks}}</span>
+        <div id="dr-s-hhlocks" role="group" aria-label="{{t:set.household_locks}}"></div>
+        <p class="dr-hint" id="dr-s-hhlocks-hint">{{t:set.household_locks_hint}}</p>
+      </div>
       <label class="check"><input type="checkbox" id="dr-s-hhcam"> {{t:set.household_cameras}}</label>
       <p class="dr-hint">{{t:set.household_hint}}</p>
       <div class="dr-actions" style="margin-top:12px"><button class="btn btn-primary" type="submit">{{t:common.save}}</button></div>

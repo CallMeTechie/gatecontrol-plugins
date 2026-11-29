@@ -1,4 +1,4 @@
-<!-- version: 1.33.0 -->
+<!-- version: 1.34.0 -->
 # Drive
 
 ## What the plugin does
@@ -146,6 +146,10 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.34.0
+
+- **Family albums on the TV without signing in:** the TV without signing in shows a family album only once someone of the family shares it on purpose — in the portal, in the album, with "Show on the TV without signing in". Every family member can take the share back with "Take off the TV without signing in". If the person who shared it no longer belongs to the family, the album leaves the TV.
 
 ## New in 1.33.0
 

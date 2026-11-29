@@ -295,13 +295,14 @@ async function me(ctx) {
 // vault: vault folders, end-to-end encrypted (vaults/…, nodes and uploads/commit with encrypted / nameCipher / keyVersion, 1.9.0) ·
 // office (1.9.0, only while set up): POST nodes/<id>/office ·
 // timeTravel: nodes/<id>/timetravel · takenAt: uploads/commit { takenAt }, node takenAt · photos: photos, months,
+// householdAlbums: PATCH albums/<id> { household } — a family album on the TV without signing in (1.34.0) ·
 // memories · albums · frame: albums { frame } and the kiosk's photo frame · storage: GET storage, versions/prune (1.7.0) ·
 // links: GET me links, ?drive=<id> in the portal (1.6.0) · guard: ransomware protection, 423 device_locked,
 // guard/incidents/…, uploads/commit { entropy } (1.6.0) ·
 // devices: GET/PUT/DELETE devices (1.5.0) · deleteAfter: DELETE nodes/<id>?after=, PATCH { deleteAt } (1.5.0) ·
 // emptyFiles: uploads/commit { size: 0 } without a mediaId (1.5.0) · wipes: DELETE ?everywhere=1 (1.2.0) ·
 // textSearch: uploads/commit { text } (1.3.0) · previews (1.1.0)
-const FEATURES = ['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles', 'links', 'guard', 'timeTravel', 'takenAt', 'photos', 'albums', 'frame', 'storage', 'vault', 'photosFolder', 'vaultsApart', 'bulk', 'photoClasses', 'photoSearch', 'photoPlaces', 'photoPeople', 'overview', 'scan', 'offline', 'mediaFilter', 'memoryCollections', 'memoryPicks', 'framePhotos'];
+const FEATURES = ['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles', 'links', 'guard', 'timeTravel', 'takenAt', 'photos', 'albums', 'frame', 'storage', 'vault', 'photosFolder', 'vaultsApart', 'bulk', 'photoClasses', 'photoSearch', 'photoPlaces', 'photoPeople', 'overview', 'scan', 'offline', 'mediaFilter', 'memoryCollections', 'memoryPicks', 'framePhotos', 'householdAlbums'];
 
 /**
  * What needs GateControl's AI service or cloud accounts (1.8.0) — only while the host has it and it is allowed (the

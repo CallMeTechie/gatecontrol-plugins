@@ -21,7 +21,7 @@
 //   PATCH  admin/home/cameras/<id> { name?, user?, password?, settings?, push? }   DELETE admin/home/cameras/<id>[?clips=1]
 //   DELETE admin/home/events/<id>            PUT admin/rights/<userId> { homeCameraRights: { <cameraId>: true|false } }
 //   GET    admin/history[?cursor&limit&lockId&kind]          GET admin/events/<id>
-//   GET    admin/settings                    PUT admin/settings { timezone?, notifyLang?, mediaDays?, motionGapMin?, ring?, nukiLogImport?, familyChat? }
+//   GET    admin/settings                    PUT admin/settings { timezone?, notifyLang?, mediaDays?, motionGapMin?, ring?, nukiLogImport?, familyChat?, householdLevel?, householdCameras?, householdLocks? }
 //                                            both answer { config, chat: { api, available, last } } (1.3.0, server/chat.js)
 //                                            1.4.0: last.fallback { to, sent, failed } | null; chat.detect = the doorbell diagnosis
 //                                            { lastDing: { at, seenAt, delayS, source: 'active'|'events', camera, outcome, pushed } | null,
@@ -472,7 +472,9 @@ async function warnings(gc, cfg) {
 }
 
 async function settingsView(gc, config_) {
-  return { config: config_, chat: { ...(await chat.info(gc)), detect: await cameras.diagnosis(gc) }, warnings: await warnings(gc, config_) };
+  // 1.13.0: the locks to choose for household devices (householdLocks)
+  const lockList = (await store.all(gc, 'SELECT id, name FROM locks ORDER BY name, id')).map((l) => ({ id: l.id, name: l.name }));
+  return { config: config_, locks: lockList, chat: { ...(await chat.info(gc)), detect: await cameras.diagnosis(gc) }, warnings: await warnings(gc, config_) };
 }
 
 // ─── route ─────────────────────────────────────

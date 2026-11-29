@@ -2,6 +2,13 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.34.0
+
+- **Familien-Alben am Fernseher ohne Anmeldung (Haushaltsgeräte, GateControl ≥ 1.329.0):** Ein Album im Bereich einer Familie erscheint im Fotorahmen eines GateControl TV ohne Anmeldung nur, wenn jemand mit Zugriff darauf es ausdrücklich für den Haushalt freigibt: `PATCH albums/<id> { household: true }` (Lesen genügt, kein Kind einer Familie), zurücknehmen mit `{ household: false }` – das darf jedes Familienmitglied mit Zugriff. Gespeichert als `albums.household_by` (Migration 027, schreibt keine Zeile: anfangs ist nichts freigegeben).
+- Die Freigabe gilt nur, solange die freigebende Person das Album noch lesen darf. Verliert sie den Zugriff (Familie verlassen, Kind geworden, Bereich archiviert), zeigt der Fernseher nichts mehr davon und die Freigabe wird gelöscht; sie lebt auch nicht wieder auf, wenn der Zugriff zurückkommt. Wie bei jedem Album ohne den Arbeitsordner dieser Person, nur Vorschaubilder, `frame_on` gilt.
+- Ein im Portal für die Wandtablets eingeschaltetes Album (`frame`) und Alben aus „Meine Dateien“ erscheinen weiterhin nicht am Haushaltsgerät; die einzeln freigegebenen Fotos („Für Fotorahmen freigeben“) wie bisher.
+- Album-Antwort zusätzlich `household`, `householdBy`, `canHousehold`; Feature-Wort `householdAlbums`. Im Portal: Knopf „Am Fernseher ohne Anmeldung zeigen“ / „Vom Fernseher ohne Anmeldung nehmen“ im Album und ein Abzeichen.
+
 ## 1.33.0
 
 - **Fotorahmen auf Haushaltsgeräten (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung zeigt im Fotorahmen nur die Fotos, die Personen in der App einzeln „Für Fotorahmen freigeben“ (ihr eigenes Album „Fotorahmen“) – nie ein im Portal eingeschaltetes Album, nie etwas anderes aus Drive. Nur Vorschaubilder, nie die Datei.

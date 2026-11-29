@@ -1,6 +1,8 @@
 /* Admin page "Einstellungen": time zone, notification language, picture retention, motion gap, Ring polling, Nuki log import,
    the doorbell in the family chat (1.3.0), the doorbell diagnosis (1.4.0: last ring seen, last chat result with its reason,
-   how Ring's dings/active answers; 1.5.0: warnings — Ring not polled, a camera nobody sees; 1.12.0: household devices). */
+   how Ring's dings/active answers; 1.5.0: warnings — Ring not polled, a camera nobody sees; 1.12.0: household devices;
+   1.13.0: the locks household devices may work, one by one — sent only once the administrator changed a box, so
+   saving the page leaves "every lock, also new ones" (householdLocks null) as it is). */
 (function () {
   'use strict';
   var D = window.DOOR;
@@ -43,24 +45,49 @@
     });
   }
   function ringOff() { $('#dr-s-ring-off').hidden = $('#dr-s-ring').checked; }
-  function fill(c, ch, w) {
+  var hhDirty = false;
+  /** 1.13.0: a box per lock — ticked: householdLevel applies to it (householdLocks null: every lock). */
+  function hhLocks(c, locks) {
+    hhDirty = false;
+    var only = Array.isArray(c.householdLocks) ? c.householdLocks : null;
+    var box = D.clear($('#dr-s-hhlocks'));
+    (locks || []).forEach(function (l) {
+      var cb = D.el('input', { type: 'checkbox', checked: !only || only.indexOf(l.id) >= 0, 'data-id': String(l.id), on: { change: function () { hhDirty = true; } } });
+      box.appendChild(D.el('label', { class: 'check' }, [cb, l.name]));
+    });
+    $('#dr-s-hhlocks-hint').textContent = T(only ? 'set.household_locks_hint_list' : 'set.household_locks_hint');
+    $('#dr-s-hhlocks-box').dataset.locks = String((locks || []).length);
+    hhShow();
+  }
+  function hhShow() {
+    var lv = $('#dr-s-hh').value;
+    $('#dr-s-hhlocks-box').hidden = $('#dr-s-hhlocks-box').dataset.locks === '0' || lv === 'none' || lv === 'view';
+  }
+  function hhChosen() {
+    return Array.prototype.map.call(document.querySelectorAll('#dr-s-hhlocks input:checked'), function (cb) { return Number(cb.getAttribute('data-id')); });
+  }
+  function fill(c, ch, w, locks) {
     $('#dr-s-tz').value = c.timezone; $('#dr-s-lang').value = c.notifyLang; $('#dr-s-media').value = String(c.mediaDays);
     $('#dr-s-gap').value = String(c.motionGapMin); $('#dr-s-ring').checked = c.ring; $('#dr-s-nlog').checked = c.nukiLogImport;
     $('#dr-s-chat').checked = c.familyChat;
     $('#dr-s-hh').value = c.householdLevel || 'open'; $('#dr-s-hhcam').checked = c.householdCameras !== false;
+    hhLocks(c, locks);
     chatHint(ch);
     diag(ch);
     warns(w);
     ringOff();
   }
   $('#dr-s-ring').addEventListener('change', ringOff);
-  D.api('GET', 'admin/settings').then(function (r) { fill(r.config, r.chat, r.warnings); }).catch(D.warn);
+  $('#dr-s-hh').addEventListener('change', hhShow);
+  D.api('GET', 'admin/settings').then(function (r) { fill(r.config, r.chat, r.warnings, r.locks); }).catch(D.warn);
   $('#dr-set').addEventListener('submit', function (e) {
     e.preventDefault();
-    D.api('PUT', 'admin/settings', {
+    var body = {
       timezone: $('#dr-s-tz').value.trim(), notifyLang: $('#dr-s-lang').value, mediaDays: Number($('#dr-s-media').value),
       motionGapMin: Number($('#dr-s-gap').value), ring: $('#dr-s-ring').checked, nukiLogImport: $('#dr-s-nlog').checked,
       familyChat: $('#dr-s-chat').checked, householdLevel: $('#dr-s-hh').value, householdCameras: $('#dr-s-hhcam').checked,
-    }).then(function (r) { fill(r.config, r.chat, r.warnings); D.toast(T('common.saved')); }).catch(D.warn);
+    };
+    if (hhDirty) body.householdLocks = hhChosen();
+    D.api('PUT', 'admin/settings', body).then(function (r) { fill(r.config, r.chat, r.warnings, r.locks); D.toast(T('common.saved')); }).catch(D.warn);
   });
 })();
