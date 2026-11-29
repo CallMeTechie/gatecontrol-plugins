@@ -2,6 +2,33 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.19.0
+
+Fehlerbehebung: Aus aufgerufenen Werbe-Mails entstanden ungefragt Aufgaben in „Notizen & Aufgaben“ („Mein Tag“), z. B.
+„… -Rabatt (bis zu 15 %) nur noch bis Montag 23:59 nutzen“ mit Herkunft „Mail“.
+
+- **Ursache** (`server/notizen.js` `collect`, seit 1.11.0): Die Apps fragen beim Öffnen einer Mail die KI
+  (`POST ai/<id>`); jedes „Zu tun“ jedes KI-Ergebnisses der letzten 30 Tage ging als Eintrag `todo:<Mail>:<Schlüssel>`
+  an den Hub – ohne Zutun der Person und ohne Blick darauf, ob die Mail Werbung war.
+- **Nur noch Vorschläge** (`server/ai.js`, `server/notizen.js`, Migration `017_todo_taken.sql`): An den Hub geht ein
+  „Zu tun“ nur, wenn die Person es in der Mail übernimmt – `POST ai/<id>/todo/<n> { action: 'task' }` (zurück:
+  `'untask'`), Tabelle `todo_taken`. `GET/POST ai/<id>` nennt je Punkt `taken`. `GET me` nennt `todoTasks`, solange der
+  Hub da ist. Portal: im Dialog eines Punkts „Als Aufgabe übernehmen“ bzw. „Aus den Aufgaben nehmen“. Übernommene Punkte
+  bleiben, bis sie erledigt sind (nicht mehr nur 30 Tage); erledigte gehen nach 30 Tagen aus der Tabelle.
+- **Werbung und Newsletter ohne „Zu tun“** (`server/classify.js` `promo` / `promoText`): kein „Zu tun“ aus Mails mit
+  List-Unsubscribe, List-Id oder Precedence bulk/list, aus Mails, die die KI, die Person oder ihr gelernter Absender nach
+  „Sonstige“ sortiert hat, und aus Mails mit Angebotswörtern im Betreff (Rabatt, Gutschein, Sale, Black Friday,
+  Outlet, „bis zu 15 %“ …). Einzelne Punkte mit solchen Wörtern fallen auch bei anderen Mails weg. Nie wegen einer
+  bloßen Prozentzahl („2 % Skonto“) oder „Angebot“ allein. Die Anweisung an die KI sagt es zusätzlich.
+- **Bestand** (`notizen.adoptLegacy`, beim Start): Was vor dem Update automatisch an den Hub ging, verschwindet nicht
+  ungefragt – jeder Punkt wird als übernommen eingetragen mit `auto = 1` (so erkennbar) und bleibt wie bisher 30 Tage
+  ab dem Lesen der KI. Die Person kann ihn dort abhaken oder in der Mail herausnehmen.
+- Keine neue Berechtigung, keine neue Einstellung, kein neuer Dienst. Die App zeigt den Knopf „Als Aufgabe übernehmen“
+  erst mit einem App-Update; bis dahin übernimmt man im Portal.
+- **Tests:** `test/aufgaben.test.js` (Vorschlag, Übernehmen/Herausnehmen, Werbung, Bestand mit der Migration,
+  Aufbewahrung, Portal-Knopf), `test/notizen.test.js` (übernimmt die Punkte jetzt), `test/speed.test.js` (die Einträge
+  über `todo_taken_message`), `test/integrations.test.js` (`taken`).
+
 ## 1.18.0
 
 „Termin“ in der Schnell-Eingabe von Notizen & Aufgaben (gatecontrol-notizen ≥ 1.9.0): Mail nimmt echte Termine an und

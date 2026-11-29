@@ -27,6 +27,7 @@ const cardmerge = require('./cardmerge');
 const resources = require('./resources');
 const shares = require('./shares');
 const freebusy = require('./freebusy');
+const notizen = require('./notizen');
 const { fail } = require('./util');
 
 // since 1.2.0: the paths of calendars and contacts (403 feature_off when the administrator switched them off)
@@ -96,6 +97,8 @@ async function features(gc, cfg, userId) {
   if (config.msClientId(cfg)) out.push('microsoft');
   if (await drive.hasSeat(gc, userId)) out.push('drive');
   if (await ai.familyCalendar(gc)) out.push('familyCalendar');
+  // 1.19.0: „Als Aufgabe übernehmen“ (POST ai/<id>/todo/<n> { action: 'task' }) — the AI's to-dos are suggestions only
+  if (out.includes('ai') && await notizen.source.available(gc)) out.push('todoTasks');
   if (gc.http && typeof gc.http.fetchImage === 'function') out.push('images');
   // since 1.2.0: calendars and contacts (the administrator), CalDAV/CardDAV of the host, the overlays of Familie / Alltag
   if (cfg.calendar.enabled) out.push('calendar');

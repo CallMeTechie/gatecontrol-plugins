@@ -1,4 +1,4 @@
-<!-- version: 1.18.0 -->
+<!-- version: 1.19.0 -->
 # Mail
 
 ## What the plugin does
@@ -63,7 +63,7 @@ Credentials are stored encrypted. The first sync fetches the newest mail first.
 - **Reading:** pictures only after “Load pictures”. Attachments with **“Save in Drive”** (with a folder suggestion) or “Save all in Drive”.
 - **Writing:** “Send” goes out after 10 seconds – until then “Undo”. “Send later” schedules the mail. When the server is unreachable, Mail tries three times; then the notification “A mail could not be sent” follows.
 - **AI:** “In short” summarises, to-dos lists tasks, plus reply suggestions. Tap a to-do › **“Done”** ticks it off (struck through), “Open again” undoes it.
-- **“Notes & Tasks”** (when installed): the to-dos and your flagged mails show there in “My day” and among the tasks – mails of business accounts under “Work”. Ticking one off there marks the to-do done in Mail or removes the mail's flag; tapping it opens the mail.
+- **“Notes & Tasks”** (when installed): to-dos are suggestions only – **“Take over as a task”** (tap the to-do) adds one there; your flagged mails always show there. Both appear in “My day” and among the tasks – mails of business accounts under “Work”. Ticking one off there marks the to-do done in Mail or removes the mail's flag; tapping it opens the mail.
 
 ### Calendars and contacts
 
@@ -110,6 +110,13 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.19.0
+
+- **No more tasks from mail without asking:** Until now everything the AI found as a to-do in an opened mail went to “Notes & Tasks” on its own – deadlines from advertising too. Now a to-do stays a suggestion in the mail. Tap it › **“Take over as a task”** adds it, “Remove from the tasks” takes it out again.
+- **Advertising and newsletters:** mails with an unsubscribe link (List-Unsubscribe), mailing-list mail, mails the AI or you sorted into “Other” and mails with typical discount, coupon or sale subjects get no to-do suggestions any more. Single discount or coupon to-dos are left out of other mails too.
+- **What was added before stays:** tasks made automatically from mails before the update do not disappear on their own. Tick them off there or use “Remove from the tasks” in the mail; after 30 days they go as before.
+- For administrators: no new consent, no new setting.
 
 ## New in 1.18.0
 

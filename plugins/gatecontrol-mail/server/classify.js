@@ -72,6 +72,30 @@ async function byAi(gc, r) {
   }
 }
 
+// 1.19.0: advertising and newsletters give no „Zu tun“ (ai.js) — words of offers, sales and coupons in a subject or a
+// to-do. Never a bare percentage (an invoice: „2 % Skonto bis …“) or „Angebot“ alone (a craftsman's quote).
+const PROMO_RE = new RegExp([
+  'rabatt', 'gutschein', 'coupon', 'voucher', 'discount', 'promo[- ]?code', 'aktionscode', '\\bsale\\b', 'black[- ]?(friday|week)',
+  'cyber[- ]?(monday|week)', 'sonderangebot', 'schnäppchen', 'versandkostenfrei', 'gratis[- ]versand', 'free shipping',
+  '\\boutlet\\b', 'newsletter', 'bis zu -?\\d+ ?%', '(^|\\s)-\\d+ ?%', '\\d+ ?% (rabatt|off|sparen|reduziert|günstiger|auf alles)', '% off\\b',
+  'jetzt (zugreifen|sparen|shoppen)', 'nur noch (heute|kurz)', '\\bdeals?\\b',
+].join('|'), 'i');
+
+/** Do these words sound like advertising (an offer, a sale, a coupon)? */
+const promoText = (s) => PROMO_RE.test(String(s || ''));
+
+/**
+ * 1.19.0: is message row `m` advertising or a newsletter — no „Zu tun“ from it? List-Unsubscribe, List-Id or Precedence
+ * bulk/list (the row's unsub_json, list_id, bulk), sorted into Sonstige by the AI, the person or what they taught for the
+ * sender, or a subject with words of an offer. Not: Sonstige by the other rules alone (a no-reply sender sends invoices).
+ */
+function promo(m) {
+  if (!m) return false;
+  if (m.bulk === 1 || m.list_id || m.unsub_json) return true;
+  if (m.tab === 'other' && ['ai', 'user', 'learned'].includes(m.tab_by)) return true;
+  return promoText(m.subject);
+}
+
 /** POST messages/tab: the person's correction — kept for the sender (lower case address). */
 async function learn(gc, userId, address, tab, now) {
   const a = String(address || '').toLowerCase();
@@ -80,4 +104,4 @@ async function learn(gc, userId, address, tab, now) {
     [userId, a, tab, now]);
 }
 
-module.exports = { byRules, byAi, learn, NOREPLY_RE };
+module.exports = { byRules, byAi, learn, promo, promoText, NOREPLY_RE };

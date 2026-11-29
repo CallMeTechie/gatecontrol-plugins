@@ -37,11 +37,13 @@ async function setup(host, c, o = {}) {
   const bill = list.find((x) => x.subject === 'Ihre Rechnung Oktober');
   const grill = list.find((x) => x.subject === 'Grillen am Samstag?');
   await c.as(ANNA)('POST', `ai/${bill.id}`);
+  // 1.19.0: a to-do goes to the hub only when taken over in the mail (test/aufgaben.test.js)
+  for (const i of [0, 1]) await c.as(ANNA)('POST', `ai/${bill.id}/todo/${i}`, { action: 'task' });
   return { acc, bill, grill };
 }
 
 test('plugin.json: todo_items and todo_complete (600 an hour), todo_changed of the hub', () => {
-  assert.ok(['1.11.0', '1.12.0', '1.12.1', '1.13.0', '1.13.1', '1.14.0', '1.15.0', '1.15.1', '1.16.0', '1.17.0', '1.17.1', '1.17.2', '1.17.3', '1.18.0'].includes(manifest.version));
+  assert.ok(['1.11.0', '1.12.0', '1.12.1', '1.13.0', '1.13.1', '1.14.0', '1.15.0', '1.15.1', '1.16.0', '1.17.0', '1.17.1', '1.17.2', '1.17.3', '1.18.0', '1.19.0'].includes(manifest.version));
   for (const n of ['todo_items', 'todo_complete']) assert.equal(manifest.services.provides[n].maxPerHour, 600);
   assert.ok(manifest.permissions.services.includes('gatecontrol-notizen:todo_changed'));
 });
