@@ -1066,7 +1066,10 @@ function checkQuickActions(out, gc3171 = false) {
     // GateControl ≥ 1.173.0: verbs and targets only on a toggle (the host gives a button null / false)
     if (kind !== 'toggle' && (a.verbs != null || a.targets != null)) throw hostError('ERR_INVALID', `quick action ${a.id}: verbs/targets only on a toggle`);
     if (a.targets != null && typeof a.targets !== 'boolean') throw hostError('ERR_INVALID', `quick action ${a.id}: targets must be a boolean`);
+    // GateControl ≥ 1.329.0: household: true — also on household devices (a plugin with app.household)
+    if (a.household != null && typeof a.household !== 'boolean') throw hostError('ERR_INVALID', `quick action ${a.id}: household must be a boolean`);
     return {
+      ...(a.household === true ? { household: true } : {}),
       id: a.id, title: qaText(a.title, 40, `${a.id} title`), subtitle: qaText(a.subtitle, 60, `${a.id} subtitle`, true),
       icon: a.icon == null ? null : a.icon, kind, state: kind === 'toggle' && a.state != null ? a.state : null, confirm: a.confirm === true,
       confirmWhen: a.confirmWhen == null ? null : a.confirmWhen, look: checkQuickLook(a.look, `quick action ${a.id}`),
@@ -1075,6 +1078,36 @@ function checkQuickActions(out, gc3171 = false) {
       widget: checkQuickWidget(a.widget, `quick action ${a.id}`, gc3171),
     };
   });
+}
+
+/** plugin.json app.household as GateControl ≥ 1.329.0 reads it → { api: [[method, pattern]], media, push } or null. */
+function householdDecl(manifest) {
+  const h = manifest && manifest.app && manifest.app.household;
+  if (!h || typeof h !== 'object') return null;
+  return { api: Array.isArray(h.api) ? h.api.map(([m, p]) => [String(m).toUpperCase(), p]) : [], media: h.media === true, push: Array.isArray(h.push) ? h.push : [], pushDevices: Array.isArray(h.pushDevices) ? h.pushDevices : [] };
+}
+
+/** Like GateControl's services/household.js apiAllowed: '*' one segment, '**' (last) the rest. */
+function householdApiAllowed(d, method, p) {
+  const m = String(method || 'GET').toUpperCase() === 'HEAD' ? 'GET' : String(method || 'GET').toUpperCase();
+  const segs = String(p || '').split('/').filter((x) => x !== '');
+  if (!segs.length || segs.some((x) => !/^[A-Za-z0-9._:~@-]{1,200}$/.test(x))) return false;
+  return d.api.some(([dm, pattern]) => {
+    if (dm !== m) return false;
+    const ps = pattern.split('/');
+    for (let i = 0; i < ps.length; i++) {
+      if (ps[i] === '**') return i === ps.length - 1 && segs.length > i;
+      if (i >= segs.length || (ps[i] !== '*' && ps[i] !== segs[i])) return false;
+    }
+    return segs.length === ps.length;
+  });
+}
+
+/** What a household device gets of a plugin's quick actions: only household: true, only with app.household. */
+function householdActions(manifest, user, list) {
+  if (!user || user.household !== true) return list;
+  if (!householdDecl(manifest)) return [];
+  return list.filter((a) => a.household === true);
 }
 
 /**
@@ -1227,9 +1260,12 @@ async function createHost(pluginDir, opts = {}) {
   const kv = new Map();
   const settings = { ...settingDefaults(manifest), ...(opts.settings || {}) };
   const secrets = new Set(); // keys stored with gc.settings.setSecret (encrypted on the real host)
-  const allUsers = (opts.users || [DEFAULT_USER]).map((u) => ({ id: u.id, name: u.name, role: u.role, disabled: u.disabled === true, ...userFace(u) }));
+  // GateControl ≥ 1.329.0: opts.household { id, name? } — the household account (owner of the household devices): an
+  // enabled account for gc.devices.list / gc.notify, never in gc.users.list
+  const hhAccount = opts.household && Number.isSafeInteger(opts.household.id) ? { id: opts.household.id, name: opts.household.name || 'Haushalt', role: 'user', system: true } : null;
+  const allUsers = [...(opts.users || [DEFAULT_USER]), ...(hhAccount ? [hhAccount] : [])].map((u) => ({ id: u.id, name: u.name, role: u.role, disabled: u.disabled === true, system: u.system === true, ...userFace(u) }));
   // gc.users lists enabled accounts only (GateControl ≥ 1.168.0: with avatarUrl, color, colorHex, initials)
-  const users = allUsers.filter((u) => !u.disabled).map(({ id, name, role, avatarUrl, color, colorHex, initials }) => ({ id, name, role, avatarUrl, color, colorHex, initials }));
+  const users = allUsers.filter((u) => !u.disabled && !u.system).map(({ id, name, role, avatarUrl, color, colorHex, initials }) => ({ id, name, role, avatarUrl, color, colorHex, initials }));
   const license = { required: !!(manifest.license && manifest.license.required), licensed: true, state: 'valid', expiresAt: null, tier: null, seats: null, ...(opts.license || {}) };
   const licenseRefreshes = [];
   // like GateControl's licensing.info / seatLimits (≥ 1.206.0)
@@ -4363,7 +4399,7 @@ async function createHost(pluginDir, opts = {}) {
     /** quickActions hook: the app's quick actions for this viewer, checked like the host (no hook → []) */
     async quickActions(user, lang = 'de') {
       if (!perms.portal || typeof plugin.quickActions !== 'function') return [];
-      return checkQuickActions(await hook('quickActions', { user: { portal: true, loggedIn: true, app: true, ...user }, lang }), gc3171);
+      return householdActions(manifest, user, checkQuickActions(await hook('quickActions', { user: { portal: true, loggedIn: true, app: true, ...user }, lang }), gc3171));
     },
     /**
      * runQuickAction hook as the host's route runs it: only an id listed for this viewer → { status, body }.
@@ -4379,7 +4415,7 @@ async function createHost(pluginDir, opts = {}) {
         ? { id: user.id, name: user.name, role: user.role, portal: true, loggedIn: true, automation: true, via }
         : { portal: true, loggedIn: true, app: true, ...user };
       if (!perms.portal || typeof plugin.runQuickAction !== 'function' || typeof id !== 'string' || !QA_ID_RE.test(id)) return { status: 404, body: { ok: false, error: 'not_found' } };
-      const listed = checkQuickActions(await hook('quickActions', { user: viewer, lang }), gc3171);
+      const listed = householdActions(manifest, viewer, checkQuickActions(await hook('quickActions', { user: viewer, lang }), gc3171));
       const action = listed.find((a) => a.id === id);
       if (!action) return { status: 404, body: { ok: false, error: 'not_found' } };
       const args = { user: viewer, lang, id, via, automation: auto };
@@ -4527,6 +4563,13 @@ async function createHost(pluginDir, opts = {}) {
     /** req = { method, path, query, body, user, lang } (defaults filled in); returns { status, json | html … } */
     async request(req) {
       const q = { method: 'GET', query: {}, body: null, user: sessionUser(), lang: 'de', ...req };
+      // GateControl ≥ 1.329.0 (services/household.js): a household device (user.household, a GateControl TV that belongs
+      // to nobody) reaches only what plugin.json app.household.api declares — the core answers before the plugin
+      if (q.user && typeof q.user === 'object' && q.user.household === true && q.user.app === true) {
+        const d = householdDecl(manifest);
+        if (!d || !d.api.length) return { status: 404, json: { ok: false, code: 'not_found', reason: 'plugin_unavailable' } };
+        if (!householdApiAllowed(d, q.method, q.path)) return { status: 403, json: { ok: false, code: 'household_not_allowed', error: 'household_not_allowed' } };
+      }
       // like GateControl: the asking device (user.device) only for plugins with permissions.devices
       if (q.user && typeof q.user === 'object' && 'device' in q.user && perms.devices !== true) {
         q.user = { ...q.user };

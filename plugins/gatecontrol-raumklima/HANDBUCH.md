@@ -1,4 +1,4 @@
-<!-- version: 2.2.4 -->
+<!-- version: 2.3.0 -->
 # Raumklima
 
 ## Was das Plugin kann
@@ -78,6 +78,10 @@ Seine Adresse muss unter Zugriffsziele als „Klimagerät (Heimnetz)“ zugewies
 
 **Cloud-Geräte melden keine Störung.**
 Mitteilungen kommen nur von Geräten im Heimnetz, die das Plugin laufend abfragt (und von Dreo-Geräten bei „nicht erreichbar“).
+
+## Neu in 2.3.0
+
+- **Klima am Fernseher ohne Anmeldung:** Ab GateControl 1.329.0 gehört der Fernseher niemandem. Er zeigt die Klimageräte des Hauses als Schnellaktionen und schaltet sie ein und aus.
 
 ## Neu in 2.2.4
 

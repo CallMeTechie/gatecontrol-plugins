@@ -43,7 +43,12 @@ async function changed(gc) {
 }
 
 async function people(gc, cfg) {
-  const users = (await gc.users.list()) || [];
+  const hhId = await require('./cast').householdId(gc);
+  const users = ((await gc.users.list()) || []).map((u) => (u.id === hhId ? { ...u, name: 'Fernseher (Haushalt)', household: true, app: true } : u));
+  // 1.7.0: the household devices (GateControl TVs without a person) as one row of their own, once a TV asked — the
+  // administrator links them with a Jellyfin user („Wohnzimmer“) like a person
+  const hh = hhId;
+  if (hh && !users.some((u) => u.id === hh)) users.push({ id: hh, name: 'Fernseher (Haushalt)', role: 'user', household: true, app: true });
   let groups = [];
   try { if (gc.groups && typeof gc.groups.list === 'function') groups = ((await gc.groups.list()) || []).filter((g) => !g.archived); } catch { groups = []; }
   const all = await sources.list(gc);

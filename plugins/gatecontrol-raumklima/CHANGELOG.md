@@ -3,6 +3,11 @@
 Klimageräte und Heizungen als GateControl-Plugin: Midea-Klimageräte (früher fest in GateControl
 eingebaut, „Klimaanlage“) und seit 1.6.0 Dreo-Heizlüfter und -Klimageräte.
 
+## 2.3.0
+
+- **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung bekommt den Ein/Aus-Schalter jedes eingeschalteten Klimageräts als Schnellaktion (`household: true`), ohne Besitzer.
+- `plugin.json` `app.household: {}` (nur Schnellaktionen).
+
 ## 2.2.4
 
 - **Keine Anmeldungen im Sekundentakt mehr**: Bisher verwarf das Plugin bei *jedem* allgemeinen

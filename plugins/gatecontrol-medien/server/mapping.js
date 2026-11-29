@@ -57,7 +57,9 @@ async function auto(gc, src, people, now = Date.now()) {
 /** By hand: jfUserId (a non-admin user of that server), null = "bewusst ohne", undefined via clear() = back to automatic. */
 async function set(gc, src, userId, jfUserId, now = Date.now()) {
   const uid = posInt(userId);
-  if (!uid || !(await gc.users.get(uid))) throw fail('not_found');
+  // 1.7.0: the household account (GateControl TVs without a person) is no person in gc.users, but may be linked
+  const household = uid && uid === (await require('./cast').householdId(gc));
+  if (!uid || (!household && !(await gc.users.get(uid)))) throw fail('not_found');
   if (jfUserId === null) {
     await store.run(gc, `INSERT INTO mappings (source_id, user_id, jf_user_id, jf_user_name, how, updated_at) VALUES (?, ?, NULL, NULL, 'none', ?)
       ON CONFLICT(source_id, user_id) DO UPDATE SET jf_user_id = NULL, jf_user_name = NULL, how = 'none', updated_at = excluded.updated_at`, [src.id, uid, now]);

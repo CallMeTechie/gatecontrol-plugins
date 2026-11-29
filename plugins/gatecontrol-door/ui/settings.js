@@ -1,6 +1,6 @@
 /* Admin page "Einstellungen": time zone, notification language, picture retention, motion gap, Ring polling, Nuki log import,
    the doorbell in the family chat (1.3.0), the doorbell diagnosis (1.4.0: last ring seen, last chat result with its reason,
-   how Ring's dings/active answers; 1.5.0: warnings — Ring not polled, a camera nobody sees). */
+   how Ring's dings/active answers; 1.5.0: warnings — Ring not polled, a camera nobody sees; 1.12.0: household devices). */
 (function () {
   'use strict';
   var D = window.DOOR;
@@ -47,6 +47,7 @@
     $('#dr-s-tz').value = c.timezone; $('#dr-s-lang').value = c.notifyLang; $('#dr-s-media').value = String(c.mediaDays);
     $('#dr-s-gap').value = String(c.motionGapMin); $('#dr-s-ring').checked = c.ring; $('#dr-s-nlog').checked = c.nukiLogImport;
     $('#dr-s-chat').checked = c.familyChat;
+    $('#dr-s-hh').value = c.householdLevel || 'open'; $('#dr-s-hhcam').checked = c.householdCameras !== false;
     chatHint(ch);
     diag(ch);
     warns(w);
@@ -59,7 +60,7 @@
     D.api('PUT', 'admin/settings', {
       timezone: $('#dr-s-tz').value.trim(), notifyLang: $('#dr-s-lang').value, mediaDays: Number($('#dr-s-media').value),
       motionGapMin: Number($('#dr-s-gap').value), ring: $('#dr-s-ring').checked, nukiLogImport: $('#dr-s-nlog').checked,
-      familyChat: $('#dr-s-chat').checked,
+      familyChat: $('#dr-s-chat').checked, householdLevel: $('#dr-s-hh').value, householdCameras: $('#dr-s-hhcam').checked,
     }).then(function (r) { fill(r.config, r.chat, r.warnings); D.toast(T('common.saved')); }).catch(D.warn);
   });
 })();

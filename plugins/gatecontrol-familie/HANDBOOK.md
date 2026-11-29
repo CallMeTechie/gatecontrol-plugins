@@ -1,5 +1,9 @@
-<!-- version: 1.30.0 -->
+<!-- version: 1.31.0 -->
 # Family
+
+## New in 1.31.0
+
+- **The TV shows the family wall:** from GateControl 1.329.0 the TV belongs to nobody. Without signing in it shows dates, tasks and the shopping list like a wall tablet; ticking off and adding items works. Locating, SOS and the emergency card are not there.
 
 ## New in 1.30.0
 

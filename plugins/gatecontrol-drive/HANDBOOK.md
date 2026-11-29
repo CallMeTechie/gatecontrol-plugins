@@ -1,4 +1,4 @@
-<!-- version: 1.32.0 -->
+<!-- version: 1.33.0 -->
 # Drive
 
 ## What the plugin does
@@ -146,6 +146,10 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.33.0
+
+- **Photo frame on the TV without signing in:** from GateControl 1.329.0 the TV belongs to nobody. Its photo frame only shows photos someone picked in the app with "Share for photo frame". Take a photo out there and it leaves the TV as well. The TV never sees your other files.
 
 ## New in 1.32.0
 

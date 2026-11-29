@@ -8,6 +8,11 @@ bleibt auf dem eigenen Server. Einrichtung, Risiken, Datenschutz und die App-API
 an; das Plugin nutzt die, die auch die Open-Source-Projekte ring-client-api (Homebridge) und
 python-ring-doorbell (Home Assistant) verwenden. Sie kann sich jederzeit ändern oder wegfallen.
 
+## 1.12.0
+
+- **Fernseher ohne Anmeldung (Haushaltsgeräte, GateControl ≥ 1.329.0):** Ein GateControl TV gehört niemandem. Er sieht alle Kameras, bekommt die Klingel und darf alle Schlösser auf-, zusperren und öffnen – ohne Anmeldung und ohne PIN (Einstellungen: „Fernseher ohne Anmeldung“ alle / auf- und zusperren / nur sehen / keine; Kameras an/aus). Seine Schnellaktionen sind `household: true` markiert; im Verlauf steht der Name des Fernsehers.
+- `plugin.json` `app.household`: `GET me`, `POST locks/*/*`, Schnappschüsse, Ereignisse, Heimkameras (Liste, Live, Standbild); Pushes `doorbell` und `kamera`. Verlauf, eigene Push-Einstellungen und Ring-Modus bleiben den Personen.
+
 ## 1.11.0
 
 - **Ein Knopf fürs Schloss in den Apps:** Statt der zwei Schnellaktionen „<Name> zusperren“ und „<Name> aufsperren“

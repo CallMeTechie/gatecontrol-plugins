@@ -43,6 +43,8 @@ async function put(ctx, body) {
 async function openDevices(gc, viewer, users, kiosk) {
   const rows = await store.all(gc, "SELECT device_id, user_id FROM device_access WHERE mode = 'everyone' AND user_id != ? ORDER BY user_id, device_id", [viewer]);
   const byUser = new Map();
+  const hh = await householdId(gc);
+  if (hh && !users.has(hh)) users = new Map([...users, [hh, { id: hh, name: HOUSEHOLD_NAME }]]);
   for (const r of rows) {
     if (!users.has(r.user_id) || kiosk.has(r.user_id)) continue;
     if (!byUser.has(r.user_id)) byUser.set(r.user_id, new Set());
@@ -64,4 +66,24 @@ async function closedForOthers(gc, deviceId, viewer) {
   return !!r && r.user_id !== viewer && r.mode !== 'everyone';
 }
 
-module.exports = { MODES, modeOf, get, put, openDevices, closedForOthers };
+// 1.8.0: household devices (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0): every person may send to
+// them — a household device is open for everyone from its first request on; its owner is the household account.
+const HOUSEHOLD_KEY = 'household.userId';
+const HOUSEHOLD_NAME = 'Haushalt';
+
+async function householdId(gc) {
+  let id = null;
+  try { id = await gc.storage.get(HOUSEHOLD_KEY); } catch { id = null; }
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** A household device asked: remember the household, its device open for everyone. */
+async function household(gc, user, now = Date.now()) {
+  try { if ((await householdId(gc)) !== user.id) await gc.storage.set(HOUSEHOLD_KEY, user.id); } catch { /* best-effort */ }
+  const id = user.device && typeof user.device.id === 'string' ? user.device.id : null;
+  if (!id) return;
+  await store.run(gc, `INSERT INTO device_access (device_id, user_id, mode, at) VALUES (?, ?, 'everyone', ?)
+    ON CONFLICT(device_id) DO UPDATE SET user_id = excluded.user_id, mode = 'everyone', at = excluded.at`, [id, user.id, now]);
+}
+
+module.exports = { MODES, modeOf, get, put, openDevices, closedForOthers, household, householdId, HOUSEHOLD_KEY };

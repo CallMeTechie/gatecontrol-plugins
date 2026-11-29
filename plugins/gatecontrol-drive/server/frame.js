@@ -24,6 +24,10 @@
 // Since 1.31.0 a person's own frame album ("Für Fotorahmen freigeben" in the apps, frameshare.js) keeps its work photos:
 // each was shared on purpose.
 //
+// A household device (since 1.33.0 — a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0, user.household):
+// only the photos people shared one by one in the apps ("Für Fotorahmen freigeben", frameshare.js: their own frame
+// album), each while its person still reads it; frame_on applies, frame_accounts does not. Preview-only URLs.
+//
 // An app device (since 1.31.0, the GateControl TV — `viewer`: the person's context): the same answer, but only frame
 // albums of areas that person reads and of each only the pictures that person reads too (never another one's private
 // photos: another person's own frame album lies in their own files). frame_accounts is about kiosk accounts and does
@@ -69,13 +73,15 @@ async function any(gc) {
  * GET frame for kiosk viewer `user`. `asPerson(uid)` → the context of the person who switched an album on (their
  * rights now), or null (no seat, no licence, gone).
  */
-async function show(gc, user, { settings, users, licensed, asPerson, viewer = null }) {
+async function show(gc, user, { settings, users, licensed, asPerson, viewer = null, household = false }) {
   const s = settingsOf(settings);
   const base = { on: false, ready: true, seconds: s.seconds, order: s.order, items: [] };
-  if (!licensed || !(viewer ? s.on : allowed(s, user, users))) return base;
+  if (!licensed || !(viewer || household ? s.on : allowed(s, user, users))) return base;
   // an app device: only what its person reads (their areas)
   const mineIds = viewer ? new Set((await viewer.visible()).map((x) => x.area.id)) : null;
-  const rows = (await store.all(gc, 'SELECT * FROM albums WHERE frame = 1 AND frame_by IS NOT NULL ORDER BY id'))
+  // a household device (1.33.0): only the photos people shared one by one for the frame (frameshare.js) — the own
+  // frame albums, never a whole album switched on in the portal
+  const rows = (await store.all(gc, `SELECT * FROM albums WHERE frame = 1 AND frame_by IS NOT NULL${household ? ' AND frame_owner IS NOT NULL' : ''} ORDER BY id`))
     .filter((a) => !mineIds || mineIds.has(a.area_id));
   const people = new Map();
   const seen = new Set();

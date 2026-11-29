@@ -68,6 +68,11 @@ const NEWER_KEYS = {
     { path: ['permissions', 'network', 'assignTargets'], check: (v, raw) => (typeof v !== 'boolean' ? 'permissions.network.assignTargets: invalid'
       : (v && !(raw.permissions.network.homeTargets || []).length ? 'permissions.network.assignTargets: needs homeTargets' : null)) },
   ],
+  '1.329.0': [
+    // app.household { api?, media?, push? } (household devices — a GateControl TV that belongs to nobody, GateControl's
+    // services/household.js): an older GateControl ignores the key, the plugin is then simply not on household devices
+    { path: ['app'], check: (v, raw) => householdError(v, raw) },
+  ],
   '1.284.0': [
     // notifyTopics[].signal: silent data pushes to single devices only (gc.remote version 2, the Windows switch) — an older one ignores it
     { path: ['notifyTopics'], present: (v) => Array.isArray(v) && v.some((t) => t && typeof t === 'object' && t.signal !== undefined), check: (v) => notifySignalError(v), replace: (v) => (Array.isArray(v) ? v.map((t) => { if (!t || typeof t !== 'object') return t; const { signal, ...rest } = t; return rest; }) : v) },
@@ -84,6 +89,35 @@ function settingsPagesError(v, raw) {
     if (typeof id !== 'string' || !ids.includes(id) || ids.indexOf(id) === 0 || id === ui.settingsPage) return 'ui.settingsPages: invalid';
   }
   return v.some((id) => RESERVED_TABS.includes(id)) ? 'ui.settingsPages: reserved' : null;
+}
+
+const HOUSEHOLD_SEGMENT_RE = /^[A-Za-z0-9._:~@-]{1,64}$/;
+
+/** plugin.json app (GateControl ≥ 1.329.0, src/services/plugins/manifest.js validateHousehold) → error | null. */
+function householdError(v, raw) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some((k) => k !== 'household')) return 'app: invalid';
+  const h = v.household;
+  if (h == null) return null;
+  if (!h || typeof h !== 'object' || Array.isArray(h) || Object.keys(h).some((k) => !['api', 'media', 'push', 'pushDevices'].includes(k))) return 'app.household: invalid';
+  if (h.api != null) {
+    const pattern = (p) => typeof p === 'string' && p.length >= 1 && p.length <= 200 && p.split('/').length <= 12
+      && p.split('/').every((s, i, all) => s === '*' || (s === '**' && i === all.length - 1) || HOUSEHOLD_SEGMENT_RE.test(s));
+    if (!Array.isArray(h.api) || h.api.length > 64 || !h.api.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string'
+      && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(e[0].toUpperCase()) && pattern(e[1]))) return 'app.household.api: invalid';
+    if (h.api.length && !(raw.permissions && raw.permissions.app === true)) return 'app.household.api: needs permissions.app';
+  }
+  if (h.media != null) {
+    if (typeof h.media !== 'boolean') return 'app.household.media: invalid';
+    if (h.media && !raw.media) return 'app.household.media: needs media';
+  }
+  const topics = new Set((Array.isArray(raw.notifyTopics) ? raw.notifyTopics : []).map((t) => t && t.id));
+  for (const key of ['push', 'pushDevices']) {
+    if (h[key] == null) continue;
+    if (!Array.isArray(h[key]) || h[key].length > 32 || !h[key].every((x) => typeof x === 'string')) return `app.household.${key}: invalid`;
+    const unknown = h[key].find((x) => !topics.has(x));
+    if (unknown) return `app.household.${key}: unknown topic ` + unknown.slice(0, 40);
+  }
+  return null;
 }
 
 function notifyEmailError(v) {
@@ -209,4 +243,4 @@ if (require.main === module) {
   if (bad) process.exit(1);
 }
 
-module.exports = { validatePlugin, withoutNewerKeys, NEWER_KEYS };
+module.exports = { validatePlugin, withoutNewerKeys, householdError, NEWER_KEYS };

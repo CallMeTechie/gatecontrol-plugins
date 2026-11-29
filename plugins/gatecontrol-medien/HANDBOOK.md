@@ -1,4 +1,4 @@
-<!-- version: 1.6.0 -->
+<!-- version: 1.7.0 -->
 # Media – Manual
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -151,6 +151,11 @@ The Jellyfin key never leaves the server. The log names people, devices and sour
 - **“unreachable through the tunnel”** on the tab Devices: is the source's HTTPS address for away (the route's domain) right? Is the route on, the gateway online, and does the DSM firewall allow the gateway (8096, 5006)?
 - **A phone is lost**: remove it in GateControl (Jellyfin closes at once or within 5 minutes). The NAS password cannot be taken back from a device that never comes online again: change it in DSM and replace it under Sources.
 - **Licence**: without a licence of its own for Media the apps hide Media. A GateControl Lifetime licence does not count here.
+
+## New in 1.7.0
+
+- **Films on the TV without signing in:** from GateControl 1.329.0 the TV belongs to nobody. It sees the media everyone sees. For Jellyfin the administrator links the row "Fernseher (Haushalt)" on the page "People" with a Jellyfin user (e.g. "Living room"); the TV then signs in there again.
+- "Play on TV" works from every phone; only the phone that started the playback controls it.
 
 ## New in 1.6.0 {#neu-1-6-0}
 

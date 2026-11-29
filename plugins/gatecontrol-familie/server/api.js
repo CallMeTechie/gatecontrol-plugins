@@ -42,7 +42,9 @@
 // place reminders or the emergency card — and change nothing (403
 // login_required). A kiosk device (req.user.kiosk, GateControl ≥ 1.165.0 —
 // a paired wall tablet) counts as signed in. A wall tablet (role 'wall') only
-// gets what server/wall.js allows (403 forbidden otherwise).
+// gets what server/wall.js allows (403 forbidden otherwise). 1.31.0: a household
+// device (req.user.household, a GateControl TV that belongs to nobody) is such a
+// wall — without being a member, also while the module wall is off.
 //
 // Member objects (1.3.0, GateControl ≥ 1.168.0) — me and members of GET me,
 // GET presence, overview.presence.members, the wall's members — carry the
@@ -388,13 +390,15 @@ async function route(req, gc, seg, cfg, now) {
   const today = tz.localDate(now, cfg.tz);
   // 1.26.0: the parents' birthdays from the profile as this person may see them
   const fam = await members.load(gc, today, { viewer: user.id });
-  const m = fam.byId.get(user.id) || fam.walls.get(user.id);
+  // 1.31.0: a household device (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0) is the family's wall —
+  // exactly the wall's rights (server/wall.js allowed), also while the module „Wand-Tablet“ is off
+  const m = fam.byId.get(user.id) || fam.walls.get(user.id) || (user.household === true && user.app === true ? members.householdMember(user) : null);
   if (!m) throw fail('not_member');
   const method = String(req.method || 'GET').toUpperCase();
   const write = method !== 'GET';
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
   const r = { req, cfg, now, today, fam, me: m, user, body, query: req.query || {}, trustOnly: trustOnly(user), pushes: [], runs: [], placeStatus: [], after: [], lang: req.lang === 'en' ? 'en' : 'de' };
-  if (m.role === 'wall') wall.guard(r, method, seg);
+  if (m.household === true) { if (!wall.allowed(method, seg)) throw fail('forbidden'); } else if (m.role === 'wall') wall.guard(r, method, seg);
   const handler = dispatch(gc, r, seg, method);
   if (write && r.trustOnly) throw fail('login_required');
   const out = write && !handler.readOnly ? await store.tx(gc, handler) : await handler();

@@ -2,6 +2,11 @@
 
 Teilen wie Quick Share – über den eigenen GateControl-Server.
 
+## 1.8.0
+
+- **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung ist ab seiner ersten Anfrage „für alle offen“: Jede Person schickt ihm Dateien über den Server (`peopleDevices`, Besitzer das Haushaltskonto). Er empfängt nur (`device`, `presence`, `pending`, `inbox`, `items/*`, `transfers/*`, `sends/*/opened`), sendet nie und sieht keine Personen.
+- `plugin.json` `app.household`: diese Pfade, `media: true` (die an ihn gesendeten Dateien), `pushDevices` `received`.
+
 ## 1.7.0
 
 - **GateControl TV als Empfänger:** Die TV-App ist ein GateDrop-Gerät. `GET targets` listet sie unter `devices` bzw.

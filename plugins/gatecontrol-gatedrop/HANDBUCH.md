@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # GateDrop
 
 ## Was das Plugin kann
@@ -77,6 +77,10 @@ Sende später noch einmal. Gesperrte Dateien gibt GateDrop nicht weiter.
 
 **Eine Sendung heißt „Vom Admin entfernt“.**
 Ein Administrator hat ihre Dateien auf dem Server gelöscht.
+
+## Neu in 1.8.0
+
+- **Dateien an den Fernseher:** Ab GateControl 1.329.0 gehört der Fernseher niemandem. Alle können ihm Fotos, PDFs und Texte schicken; er zeigt sie, schickt selbst aber nichts.
 
 ## Neu in 1.7.0
 

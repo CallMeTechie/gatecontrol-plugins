@@ -60,6 +60,19 @@ function refusal(user) {
   return null;
 }
 
+const isHousehold = (user) => !!user && user.household === true && user.app === true && Number.isSafeInteger(user.id) && user.id > 0;
+
+/** What a household device may call: receive only (its device, presence, what waits, its inbox, files, transfers). */
+function householdRoute(m, seg) {
+  const [a, , c] = seg;
+  const n = seg.length;
+  if (m === 'GET') return (n === 1 && ['device', 'pending', 'inbox'].includes(a)) || (n === 2 && (a === 'items' || a === 'transfers'));
+  if (m === 'PUT' || m === 'POST') {
+    return (n === 1 && a === 'presence') || (n === 3 && a === 'transfers' && c === 'result') || (n === 3 && a === 'sends' && c === 'opened');
+  }
+  return false;
+}
+
 async function context(gc, user, lang, now) {
   const users = await people.users(gc);
   const u = users.get(user.id);
@@ -191,14 +204,21 @@ module.exports = {
         return await adminRoute(gc, req, seg, now);
       }
       if (seg[0] === 'portal' && seg.length > 1) seg = seg.slice(1); // the same routes under portal/…
-      const no = refusal(req.user);
+      // 1.8.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0) only receives: open for
+      // everyone (people send to it like to a device opened for them), never sends, no people, no links
+      const hh = isHousehold(req.user);
+      if (hh) {
+        if (!householdRoute(String(req.method || 'GET').toUpperCase(), seg)) throw fail('forbidden');
+        await access.household(gc, req.user, now);
+      }
+      const no = hh ? null : refusal(req.user);
       if (no) {
         if (req.user && req.user.kiosk === true && Number.isSafeInteger(req.user.id)) await people.markKiosk(gc, req.user.id, now);
         throw fail(no);
       }
       const ctx = await context(gc, req.user, lang, now);
-      if (!ctx.users.has(ctx.viewer)) throw fail('forbidden');
-      await people.touch(gc, req.user, lang, now);
+      if (!hh && !ctx.users.has(ctx.viewer)) throw fail('forbidden');
+      if (!hh) await people.touch(gc, req.user, lang, now);
       if (ctx.deviceId) await seen.mark(gc, ctx.deviceId, ctx.viewer, now);
       return await route(ctx, req, seg);
     } catch (e) {
@@ -226,7 +246,8 @@ module.exports = {
    * a file not (yet) part of a send: its uploader.
    */
   async mediaAccess({ user, mediaId, owner } = {}, gc) {
-    if (!user || !Number.isSafeInteger(user.id) || user.kiosk === true) return false;
+    // 1.8.0: a household device (kiosk: true as well) reads what was sent to it
+    if (!user || !Number.isSafeInteger(user.id) || (user.kiosk === true && !isHousehold(user))) return false;
     const now = Date.now();
     const known = await store.one(gc, 'SELECT 1 AS x FROM items WHERE media_id = ?', [mediaId]);
     if (!known) return owner != null && owner === user.id;

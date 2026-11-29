@@ -1,4 +1,4 @@
-<!-- version: 1.6.0 -->
+<!-- version: 1.7.0 -->
 # Medien – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -151,6 +151,11 @@ Der Jellyfin-Schlüssel verlässt den Server nie. Das Protokoll nennt Personen, 
 - **„durch den Tunnel nicht erreichbar“** im Reiter Geräte: Stimmt die HTTPS-Adresse für unterwegs der Quelle (die Domain der Route)? Ist die Route an, das Gateway online, und lässt die DSM-Firewall das Gateway zu (8096, 5006)?
 - **Ein Handy ist verloren**: in GateControl entfernen (Jellyfin ist sofort bzw. nach höchstens 5 Minuten zu). Das NAS-Passwort lässt sich von einem Gerät, das nicht mehr online kommt, nicht zurückholen: Passwort in DSM ändern und unter Quellen ersetzen.
 - **Lizenz**: Ohne eigene Lizenz für Medien blenden die Apps Medien aus. Eine GateControl-Lifetime-Lizenz zählt hier nicht.
+
+## Neu in 1.7.0
+
+- **Filme am Fernseher ohne Anmeldung:** Ab GateControl 1.329.0 gehört der Fernseher niemandem. Er sieht die Medien, die alle sehen. Für Jellyfin verknüpft der Admin auf der Seite „Personen“ die Zeile „Fernseher (Haushalt)“ mit einem Jellyfin-Benutzer (z. B. „Wohnzimmer“); danach meldet sich der Fernseher dort neu an.
+- „Auf TV abspielen“ geht von jedem Handy aus; nur das Handy, das die Wiedergabe gestartet hat, steuert sie.
 
 ## Neu in 1.6.0 {#neu-1-6-0}
 

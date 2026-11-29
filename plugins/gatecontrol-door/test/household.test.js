@@ -1,0 +1,67 @@
+'use strict';
+
+// 1.12.0 — household devices (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0: user.household,
+// kiosk: true, loggedIn: false): the household's right on every lock and every camera from the settings
+// (householdLevel default 'open' — the front door without signing in, householdCameras default on), the quick
+// actions marked household: true, the doorbell to the household, and plugin.json app.household.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { withDoor, app, kiosk, ANNA } = require('./helpers');
+
+const HH = { id: 90, name: 'Wohnzimmer-TV', role: 'user', portal: true, loggedIn: false, app: true, kiosk: true, household: true };
+
+test('a household device opens the front door without signing in (default) and sees the locks', () => withDoor({}, async (host, { call, lockId, openerId, bridge }) => {
+  const me = (await call(HH, 'GET', '/me')).json;
+  assert.equal(me.me.canAct, true);
+  assert.deepEqual(me.locks.map((l) => l.id).sort(), [lockId, openerId].sort());
+  for (const a of ['unlock', 'lock', 'open']) {
+    const r = await call(HH, 'POST', `/locks/${lockId}/${a}`);
+    assert.equal(r.status, 200, `${a}: ${JSON.stringify(r.json)}`);
+  }
+  assert.equal(bridge.requests.filter((r) => r.path === '/lockAction').length, 3);
+  // the history names the device
+  const h = (await call(app(ANNA), 'GET', '/history')).json.items;
+  assert.ok(h.some((x) => x.userName === 'Wohnzimmer-TV'));
+  // a kiosk device of a person still only looks
+  assert.equal((await call(kiosk(ANNA), 'POST', `/locks/${lockId}/unlock`)).json.code, 'read_only');
+}));
+
+test('householdLevel and householdCameras: lock only, view only, nothing', () => withDoor({}, async (host, { call, admin, lockId }) => {
+  await call(HH, 'GET', '/me'); // remembered
+  assert.equal((await admin('PUT', 'settings', { householdLevel: 'lock' })).status, 200);
+  assert.equal((await call(HH, 'POST', `/locks/${lockId}/unlock`)).status, 200);
+  assert.equal((await call(HH, 'POST', `/locks/${lockId}/open`)).json.code, 'no_right');
+  await admin('PUT', 'settings', { householdLevel: 'view' });
+  assert.equal((await call(HH, 'POST', `/locks/${lockId}/unlock`)).json.code, 'no_right');
+  assert.ok((await call(HH, 'GET', '/me')).json.locks.length > 0, 'view: the locks are shown');
+  await admin('PUT', 'settings', { householdLevel: 'none', householdCameras: false });
+  assert.deepEqual((await call(HH, 'GET', '/me')).json.locks, []);
+  assert.equal((await call(HH, 'POST', `/locks/${lockId}/unlock`)).status, 404);
+  assert.equal((await admin('PUT', 'settings', { householdLevel: 'everything' })).status, 400);
+  const s = (await admin('GET', 'settings')).json.config;
+  assert.deepEqual([s.householdLevel, s.householdCameras], ['none', false]);
+}));
+
+test('quick actions for a household device: the locks, marked household: true', () => withDoor({}, async (host, { lockId }) => {
+  const list = await host.quickActions(HH);
+  assert.ok(list.length > 0);
+  assert.ok(list.every((a) => a.household === true));
+  assert.ok(list.some((a) => a.id === `${lockId}:toggle`));
+  const r = await host.runQuickAction(HH, `${lockId}:toggle`, 'de', { state: 'off' });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.body.ok, true, JSON.stringify(r));
+  // a person's phone gets the same actions without the mark
+  assert.ok((await host.quickActions(app(ANNA))).every((a) => !('household' in a)));
+}));
+
+test('plugin.json: app.household — the door, the cameras, the doorbell; nothing personal', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
+  assert.equal(m.version, '1.12.0');
+  const api = m.app.household.api.map(([meth, p]) => `${meth} ${p}`);
+  for (const want of ['GET me', 'POST locks/*/*', 'GET cameras/home', 'GET cameras/home/*/live', 'GET cameras/home/*/still', 'GET events/*']) assert.ok(api.includes(want), want);
+  for (const never of ['GET history', 'PUT cameras/*/prefs', 'PUT cameras/home/*/prefs', 'POST modes/*/*']) assert.ok(!api.includes(never), never);
+  assert.deepEqual(m.app.household.push, ['doorbell', 'kamera']);
+});

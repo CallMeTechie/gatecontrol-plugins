@@ -1,4 +1,4 @@
-<!-- version: 1.21.0 -->
+<!-- version: 1.22.0 -->
 # Smart Home
 
 ## What the plugin does
@@ -324,6 +324,10 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.22.0
+
+- **Lights and covers on the TV without signing in:** from GateControl 1.329.0 the TV belongs to nobody. It shows the house's devices as quick actions and switches them — no assignment needed.
 
 ## New in 1.21.0
 

@@ -55,6 +55,31 @@ async function own(gc, user) {
   return list;
 }
 
+// 1.7.0: household devices (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0) — every person may cast to
+// them; the TV answers (cast.state) the device that started the session. Their owner is the household account, whose
+// id the plugin learns from the first request of such a TV (HOUSEHOLD_KEY).
+const HOUSEHOLD_KEY = 'household.userId';
+const SESSION_MS = 12 * 3600 * 1000;
+const isHousehold = (user) => !!user && user.household === true && user.app === true;
+
+async function rememberHousehold(gc, user) {
+  if (!isHousehold(user) || !Number.isSafeInteger(user.id)) return;
+  try { if ((await gc.storage.get(HOUSEHOLD_KEY)) !== user.id) await gc.storage.set(HOUSEHOLD_KEY, user.id); } catch { /* best-effort */ }
+}
+
+async function householdId(gc) {
+  let id = null;
+  try { id = await gc.storage.get(HOUSEHOLD_KEY); } catch { id = null; }
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** The household's receivers (TVs) — [] before one ever asked. */
+async function householdReceivers(gc) {
+  const id = await householdId(gc);
+  if (!id) return [];
+  return ((await devices.listOf(gc, id)) || []).filter(isReceiver).map((d) => ({ ...d, householdId: id }));
+}
+
 async function needCast(gc, user, cfg) {
   if (!cfg.cast) throw fail('forbidden');
   if (!(await rights.mediaOf(gc, user)).media) throw fail('no_access');
@@ -64,7 +89,11 @@ async function needCast(gc, user, cfg) {
 async function targets(gc, req, cfg) {
   await needCast(gc, req.user, cfg);
   const me = req.user.device && deviceIdOf(req.user.device.id);
-  const list = (await own(gc, req.user)).filter((d) => deviceIdOf(d.id) && deviceIdOf(d.id) !== me && isReceiver(d));
+  await rememberHousehold(gc, req.user);
+  const mine = await own(gc, req.user);
+  const seen = new Set(mine.map((d) => String(d.id)));
+  const list = [...mine, ...(isHousehold(req.user) ? [] : (await householdReceivers(gc)).filter((d) => !seen.has(String(d.id))))]
+    .filter((d) => deviceIdOf(d.id) && deviceIdOf(d.id) !== me && isReceiver(d));
   list.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || String(a.name).localeCompare(String(b.name)));
   return { v: 1, deviceId: me || null, devices: list.map((d) => ({ id: String(d.id), name: d.name || null, kind: d.clientType === 'android-tv' ? 'tv' : 'pc', clientType: d.clientType || null, online: !!d.online, lastSeen: d.lastSeen || null })) };
 }
@@ -94,22 +123,43 @@ async function send(gc, user, session, to, body, cfg, now) {
   const target = deviceIdOf(to);
   if (!target || target === from) throw fail('invalid', { field: 'to' });
   await needCast(gc, user, cfg);
+  await rememberHousehold(gc, user);
   const list = await own(gc, user);
-  const t = list.find((d) => String(d.id) === target);
+  // whose device the target is: the person's own, a household TV (1.7.0), or — from a household TV — the device that
+  // started this session
+  let t = list.find((d) => String(d.id) === target);
+  let owner = user.id;
+  const sessionKey = 'cast:s:' + session;
+  if (!t && !isHousehold(user)) {
+    t = (await householdReceivers(gc)).find((d) => String(d.id) === target);
+    if (t) owner = t.householdId;
+  }
+  if (!t && isHousehold(user)) {
+    let rec = null;
+    try { rec = await gc.storage.get(sessionKey); } catch { rec = null; }
+    if (rec && rec.from === target && rec.tv === from && now - rec.at < SESSION_MS && Number.isSafeInteger(rec.userId)) {
+      t = ((await devices.listOf(gc, rec.userId)) || []).find((d) => String(d.id) === target);
+      if (t) owner = rec.userId;
+    }
+  }
   if (!t) throw fail('no_access');
   await checkBody(gc, user, session, body, cfg);
   if (!(await store.hit(gc, 'cast:m:' + from, PER_MINUTE, 60000, now)) || !(await store.hit(gc, 'cast:h:' + from, PER_HOUR, 3600000, now))) throw fail('rate_limited');
+  // a person casting to a household TV: the TV may answer this device for this session
+  if (owner !== user.id && !isHousehold(user)) {
+    try { await gc.storage.set(sessionKey, { userId: user.id, from, tv: target, at: now }); } catch { /* best-effort */ }
+  }
   const me = list.find((d) => String(d.id) === from);
   const data = { kind: 'media.cast', from, fromName: (me && me.name) || null, to: target, session, body };
   const via = [];
   if (t.online && gc.events && typeof gc.events.emit === 'function') {
     try {
-      const r = await gc.events.emit({ users: [user.id], type: 'media.cast', data });
+      const r = await gc.events.emit({ users: [owner], type: 'media.cast', data });
       if (r && r.delivered > 0) via.push('event');
     } catch (e) { gc.log.debug('cast event not sent', (e && e.code) || 'error'); }
   }
   const pushToo = body.type === 'cast.play' || (body.type === 'cast.cmd' && body.cmd === 'stop') || !via.length;
-  if (pushToo && (await devices.signal(gc, user.id, [target], data))) via.push('push');
+  if (pushToo && (await devices.signal(gc, owner, [target], data))) via.push('push');
   if (!via.length) throw fail('rate_limited', { reason: 'not_delivered' });
   return { v: 1, via, online: !!t.online };
 }
@@ -133,4 +183,4 @@ async function handoff(gc, req, cfg, now) {
   return { ...r, session };
 }
 
-module.exports = { targets, message, handoff, send, isReceiver, MAX_BYTES };
+module.exports = { targets, message, handoff, send, isReceiver, rememberHousehold, householdId, HOUSEHOLD_KEY, MAX_BYTES };

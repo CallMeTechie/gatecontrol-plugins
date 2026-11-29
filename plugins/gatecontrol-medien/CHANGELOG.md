@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung hat das Recht „Medien“ für die Quellen, die alle sehen (eine Quelle nur für ausgewählte Personen bleibt zu), und eine eigene Jellyfin-Anmeldung: Auf der Seite „Personen“ erscheint „Fernseher (Haushalt)“, sobald ein TV gefragt hat, und wird wie eine Person mit einem Jellyfin-Benutzer verknüpft.
+- „Auf TV abspielen“: Jede Person kann an den Haushalts-TV casten; der TV antwortet (cast.state) nur dem Gerät, das die Sitzung gestartet hat (12 Stunden).
+- `plugin.json` `app.household`: die App-API v1; `pushDevices` `media_signal` (nur an den genannten TV).
+
 ## 1.6.0
 
 Mindestversion **GateControl 1.328.0**. **Neues Recht `transcode` („Videos umwandeln“)** – der Administrator bestätigt es

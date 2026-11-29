@@ -1,5 +1,9 @@
-<!-- version: 1.30.0 -->
+<!-- version: 1.31.0 -->
 # Familie
+
+## Neu in 1.31.0
+
+- **Der Fernseher zeigt die Familien-Wand:** Ab GateControl 1.329.0 gehört der Fernseher niemandem. Ohne Anmeldung zeigt er Termine, Aufgaben und die Einkaufsliste wie ein Wand-Tablet; Einträge abhaken und hinzufügen geht. Ortung, SOS und die Notfallkarte gibt es dort nicht.
 
 ## Neu in 1.30.0
 

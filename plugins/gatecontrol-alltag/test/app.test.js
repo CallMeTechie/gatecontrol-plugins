@@ -81,3 +81,24 @@ test('app/events: app callers only, range checked, switched-off areas empty', ()
   // the app user never reaches the admin API
   assert.equal((await host.request({ method: 'GET', path: '/status', user: { id: 1, name: 'admin', role: 'admin', portal: true, loggedIn: true, app: true } })).status, 403);
 }));
+
+// 1.6.0 — a household device (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0: user.household, kiosk,
+// not signed in): the waste plans for everyone — never a calendar, never a plan of single people; its tile is marked
+// household: true; plugin.json app.household: GET app/events and the topic waste.
+test('app/events on a household device: the plans for everyone, no calendar', () => withHost(household(), async (host) => {
+  await setup(host);
+  const HH = { id: 90, name: 'Wohnzimmer-TV', role: 'user', portal: true, loggedIn: false, app: true, kiosk: true, household: true };
+  const r = await host.request({ method: 'GET', path: '/app/events', query: { from: day(0), to: day(10) }, user: HH });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json.events, []);
+  assert.ok(r.json.waste.length > 0);
+  assert.deepEqual([...new Set(r.json.waste.map((w) => w.plan.name))], ['Zuhause'], 'not the plan of Bob only');
+  assert.ok(!JSON.stringify(r.json).includes(SECRET));
+  const tiles = await host.portalTiles(HH);
+  assert.ok(tiles.length > 0 && tiles.every((x) => x.section === 'waste' && x.household === true), JSON.stringify(tiles));
+  // the portal part is not for it (GateControl refuses it before the plugin: app.household.api)
+  assert.equal((await host.request({ method: 'GET', path: '/portal/waste', user: HH })).status, 403);
+  const m = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'plugin.json'), 'utf8'));
+  assert.equal(m.version, '1.6.0');
+  assert.deepEqual(m.app, { household: { api: [['GET', 'app/events']], push: ['waste'] } });
+}));

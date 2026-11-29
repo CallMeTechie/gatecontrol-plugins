@@ -2,6 +2,11 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.33.0
+
+- **Fotorahmen auf Haushaltsgeräten (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung zeigt im Fotorahmen nur die Fotos, die Personen in der App einzeln „Für Fotorahmen freigeben“ (ihr eigenes Album „Fotorahmen“) – nie ein im Portal eingeschaltetes Album, nie etwas anderes aus Drive. Nur Vorschaubilder, nie die Datei.
+- `plugin.json` `app.household`: nur `GET frame`.
+
 ## 1.32.0
 
 Tresor: „Nur auf diesem Gerät“, Stufe 1 – der Server (`server/vaultlocal.js`, Migration 026, Feature-Wort `vaultLocal`).
