@@ -40,6 +40,10 @@
 //     GET  /portal/chains              the chains this viewer may start (since 1.12.0: "Von Hand (App)"; administrators
 //                                      all of them, anybody else those an administrator released for them)
 //     POST /portal/chains/:id/run      start one (its NUR WENN is checked) → { ok, result, message }
+//   apps (since 1.23.0, permissions.app — /api/v1/client/plugins/gatecontrol-smarthome/api/<path>): only
+//     GET /portal/heating · POST /portal/heating/rooms/:id · GET /portal/chains · POST /portal/chains/:id/run, the rest 404;
+//     a household device (GateControl ≥ 1.329.0, app.household.api the same four) every room (the limits of an assigned
+//     person) and every chain with "Von Hand (App)" — as in its quick actions, no owner
 //   quick actions of the GateControl apps (hooks quickActions / runQuickAction)
 //     the same owner scope as the portal: a toggle per own light, plug and
 //     group, a button per scene of an own group; dimmable lights and groups
@@ -82,6 +86,8 @@ const zigbee = require('./zigbee');
 const edgerules = require('./edgerules');
 const serverchains = require('./serverchains');
 const heating = require('./heating');
+/** 1.22.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): the house's devices, all of them. */
+const isHousehold = heating.isHousehold;
 const { validApiKey } = require('./deconz');
 const texts = require('./texts.json');
 
@@ -339,16 +345,21 @@ function sensorTile(s, lang) {
 const CHAIN_ICON = 'M6 3v12M18 9c0 7-12 5-12 9M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0z';
 const CHAINS_MAX = 8;
 
-/** Who may start a chain: an administrator always, anybody else when an administrator released it for them. */
+/**
+ * Who may start a chain: an administrator always, anybody else when an administrator released it for them;
+ * since 1.23.0 a household device every one (like its devices: no owner).
+ */
 function mayStart(user, row) {
-  if (!user || !Number.isInteger(user.id) || user.loggedIn === false) return false;
+  if (!user || !Number.isInteger(user.id)) return false;
+  if (isHousehold(user)) return true;
+  if (user.loggedIn === false) return false;
   if (user.role === 'admin') return true;
   return rules.quickUsersOf(row).includes(user.id);
 }
 
 /** The enabled chains with the trigger "Von Hand (App)" this viewer may start, with the name of their place. */
 async function startableChains(gc, user) {
-  if (!user || !Number.isInteger(user.id) || user.loggedIn === false) return [];
+  if (!user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return [];
   const list = (await gc.db.query("SELECT * FROM rules WHERE source IN ('edge', 'server') AND enabled = 1 ORDER BY name, id")).rows;
   const out = [];
   let gws = null;
@@ -628,9 +639,6 @@ function sceneGroupKey(r) {
  * Every resource is its own device (r:<id>); a scene belongs to its group's
  * device when the viewer has that group, else it is a device of its own.
  */
-/** 1.22.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): the house's devices, all of them. */
-const isHousehold = (user) => !!user && user.household === true && user.app === true;
-
 async function quickActionsFor(gc, user, lang) {
   if (!user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return [];
   // thermostats are set in the portal (a target temperature is no switch)
@@ -643,10 +651,13 @@ async function quickActionsFor(gc, user, lang) {
   const toggles = devices.filter((d) => d.kind !== 'scene' && d.kind !== 'cover');
   const covers = devices.filter((d) => d.kind === 'cover');
   const scenes = devices.filter((d) => d.kind === 'scene');
+  const heatOf = (max) => heating.quickActions(gc, user, lang, max).catch((e) => { gc.log.warn('heating quick actions failed', (e && (e.code || e.message)) || e); return []; });
+  const hh = isHousehold(user);
   // the chains the viewer may start come first (at most 8), then the devices
-  const out = (await startableChains(gc, user)).slice(0, CHAINS_MAX).map((x) => chainAction(x, lang));
+  // (since 1.23.0 a household device: its devices first as in 1.22.0, then the heating and the chains in what is left)
+  const out = hh ? [] : (await startableChains(gc, user)).slice(0, CHAINS_MAX).map((x) => chainAction(x, lang));
   // since 1.14.0: the heating — a card per room of the viewer (its thermostats stay out of the devices), at most 8
-  out.push(...(await heating.quickActions(gc, user, lang).catch((e) => { gc.log.warn('heating quick actions failed', (e && (e.code || e.message)) || e); return []; })));
+  if (!hh) out.push(...(await heatOf()));
   out.push(...toggles.map((d) => quickAction(d, lang, null, ctx)));
   for (const c of covers) if (out.length + 3 <= QA_MAX) out.push(...coverActions(c, lang, ctx));
   for (const d of scenes) {
@@ -654,6 +665,8 @@ async function quickActionsFor(gc, user, lang) {
     out.push(quickAction(d, lang, group ? deviceOf(group, lang) : null, ctx));
   }
   for (const s of sensors) out.push(sensorAction(s, lang, ctx));
+  if (hh && out.length < QA_MAX) out.push(...(await heatOf(QA_MAX - out.length)));
+  if (hh && out.length < QA_MAX) out.push(...(await startableChains(gc, user)).slice(0, Math.min(CHAINS_MAX, QA_MAX - out.length)).map((x) => chainAction(x, lang)));
   return out.slice(0, QA_MAX);
 }
 
@@ -757,11 +770,25 @@ async function runQuickActionFor(gc, user, lang, id, control, value, target) {
 
 // ─── Routes ─────────────────────────────────────
 
+/**
+ * Since 1.23.0 (permissions.app): what the apps reach of the portal API — the heating and the chains, nothing else.
+ * A household device (GateControl ≥ 1.329.0) gets exactly these through plugin.json app.household.api.
+ */
+function appRouteAllowed(method, seg) {
+  if (seg[0] !== 'portal') return false;
+  if (seg[1] === 'heating') return (method === 'GET' && seg.length === 2) || (method === 'POST' && seg.length === 4 && seg[2] === 'rooms');
+  if (seg[1] === 'chains') return (method === 'GET' && seg.length === 2) || (method === 'POST' && seg.length === 4 && seg[3] === 'run');
+  return false;
+}
+
 async function portalRoute(req, gc, seg) {
   const user = req.user;
+  if (!user || !Number.isInteger(user.id)) throw fail('FORBIDDEN');
+  if (user.app === true && !appRouteAllowed(req.method, seg)) throw fail('NOT_FOUND');
   if (req.method === 'GET' && seg.length === 1) return { json: { ok: true, ...(await portalData(gc, user.id)) } };
   if (seg[1] === 'heating') {
-    const viewer = { id: user.id, role: user.role, lang: req.lang };
+    // a household device: every room with the limits of an assigned person (heating.viewerOf)
+    const viewer = { ...heating.viewerOf(user), lang: req.lang };
     if (req.method === 'GET' && seg.length === 2) return { json: { ok: true, ...(await heating.overview(gc, viewer, req.lang)) } };
     if (req.method === 'POST' && seg.length === 4 && seg[2] === 'rooms') {
       const id = posInt(seg[3]);

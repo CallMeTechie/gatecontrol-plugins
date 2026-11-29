@@ -958,7 +958,13 @@ function roomLimits(room, viewer) {
   return { min, max, step, capped };
 }
 
-const isAdmin = (viewer) => !!viewer && viewer.role === 'admin';
+const isAdmin = (viewer) => !!viewer && viewer.role === 'admin' && viewer.house !== true;
+
+/** 1.22.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0); since 1.23.0 also every heating room. */
+const isHousehold = (user) => !!user && user.household === true && user.app === true;
+
+/** Who asks, as the heating sees it: a household device like an assigned person of every room (never an administrator). */
+const viewerOf = (user) => (isHousehold(user) ? { id: user.id, role: 'user', house: true } : { id: user.id, role: user.role });
 
 /** The view of a room (pages, portal, apps). `viewer`: who asks (the limits of an assigned person). */
 function roomView(room, ctx, now, viewer, lowAt) {
@@ -1045,6 +1051,8 @@ function houseView(ctx) {
 async function roomsFor(gc, ctx, viewer) {
   if (viewer && viewer.all) return ctx.rooms;
   if (!viewer || !Number.isInteger(viewer.id)) return [];
+  // since 1.23.0: a household device every room, with the limits of an assigned person (upper limit, no mode)
+  if (viewer.house === true) return ctx.rooms;
   const own = new Set(await store.resourcesOwnedBy(gc, viewer.id));
   return ctx.rooms.filter((r) => r.thermostats.some((x) => own.has(x.id)));
 }
@@ -1517,9 +1525,16 @@ function widgetOf(v, lang, now) {
   return w;
 }
 
-/** The quick actions of a viewer's rooms: a card per room, Boost / Zurück zum Plan beside it; "Heizung abwesend". */
-async function quickActions(gc, user, lang) {
-  if (!user || !Number.isInteger(user.id) || user.loggedIn === false) return [];
+/**
+ * The quick actions of a viewer's rooms: a card per room, Boost / Zurück zum Plan beside it; "Heizung abwesend".
+ * max: how many at most (since 1.23.0; a household device gets what is left of the plugin's 16).
+ */
+async function quickActions(gc, user, lang, max = QA_HEAT_MAX) {
+  if (!user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return [];
+  const limit = Math.max(0, Math.min(QA_HEAT_MAX, Number.isInteger(max) ? max : QA_HEAT_MAX));
+  if (!limit) return [];
+  const hh = isHousehold(user);
+  user = viewerOf(user);
   const now = clock();
   const ctx = await load(gc);
   const out = [];
@@ -1540,7 +1555,11 @@ async function quickActions(gc, user, lang) {
     if (usable && (v.status.kind === 'override' || v.status.kind === 'boost' || (v.status.kind === 'manual' && isAdmin(user))) && (v.plan || v.status.kind === 'manual')) {
       more.push({ id: `heat:${room.id}:plan`, title: clip(t(lang, 'heat.resume'), 40), subtitle: device.title, icon: ICONS.back, kind: 'button', device });
     }
-    if (out.length + 1 + more.length > QA_HEAT_MAX) break;
+    if (out.length + 1 + more.length > limit) {
+      // a household device: the room's card alone when Boost / Zurück zum Plan no longer fit (the card has the target)
+      if (hh && out.length + 1 <= limit) out.push(card);
+      break;
+    }
     out.push(card, ...more);
   }
   return out;
@@ -1550,10 +1569,11 @@ const QA_RE = /^heat:([1-9][0-9]{0,9})(?::(boost|plan))?$/;
 
 /** Run one of them (the host passed an id listed for this viewer; checked here again). → { ok, message, widget?, state? } */
 async function runQuickAction(gc, user, lang, id, control, value, target) {
-  if (!user || !Number.isInteger(user.id) || user.loggedIn === false) return { ok: false, message: t(lang, 'qa.unknown') };
+  if (!user || !Number.isInteger(user.id) || (user.loggedIn === false && !isHousehold(user))) return { ok: false, message: t(lang, 'qa.unknown') };
   const now = () => clock();
+  const viewer = viewerOf(user);
   if (id === 'heat:away') {
-    if (!isAdmin(user) || control !== undefined) return { ok: false, message: t(lang, 'qa.unknown') };
+    if (!isAdmin(viewer) || control !== undefined) return { ok: false, message: t(lang, 'qa.unknown') };
     const on = target === 'on' || target === 'off' ? target === 'on' : !(await awayOf(gc));
     await setHouse(gc, { away: on });
     return { ok: true, message: clip(t(lang, on ? 'heat.away_done_on' : 'heat.away_done_off'), 120), state: on ? 'on' : 'off' };
@@ -1561,7 +1581,6 @@ async function runQuickAction(gc, user, lang, id, control, value, target) {
   const m = QA_RE.exec(String(id || ''));
   if (!m || target !== undefined) return { ok: false, message: t(lang, 'qa.unknown') };
   const roomId = Number(m[1]);
-  const viewer = { id: user.id, role: user.role };
   let body = null;
   let message = null;
   if (m[2] === 'boost') {
@@ -1607,5 +1626,5 @@ module.exports = {
   normalizeWeek, presetAt, sectionsOf, changesOf, slotStart, baseAt, decide, nextChange, todayOf, commandFor, ownSchedule, deviceBoost,
   edgeConfig, noteSent, pushEdge, resetEdge, edgeGatewayOf, WINDOW_TTL, noteCal, setContactsEdge, contactIdOf, CONTACTS_CAP, dayOf,
   load, tick, overview, act, setRoom, setHouse, setVacation, savePlan, deletePlan, loweredContacts, awayOf,
-  quickActions, runQuickAction, statusText, widgetOf, timelineOf, SEGMENT_COLORS, roomKeyOf, _setClock, now: () => clock(),
+  quickActions, runQuickAction, isHousehold, viewerOf, statusText, widgetOf, timelineOf, SEGMENT_COLORS, roomKeyOf, _setClock, now: () => clock(),
 };
