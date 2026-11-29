@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # Media – Manual
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -151,6 +151,14 @@ The Jellyfin key never leaves the server. The log names people, devices and sour
 - **“unreachable through the tunnel”** on the tab Devices: is the source's HTTPS address for away (the route's domain) right? Is the route on, the gateway online, and does the DSM firewall allow the gateway (8096, 5006)?
 - **A phone is lost**: remove it in GateControl (Jellyfin closes at once or within 5 minutes). The NAS password cannot be taken back from a device that never comes online again: change it in DSM and replace it under Sources.
 - **Licence**: without a licence of its own for Media the apps hide Media. A GateControl Lifetime licence does not count here.
+
+## New in 1.8.0
+
+- **Your own films when you are signed in on the TV:** sign in on the household TV (GateControl 1.330.0 or newer) and Media shows your Jellyfin user there – your libraries, "Continue watching" and your progress. The TV signs in to Jellyfin with a sign-in of its own for that; the household's stays.
+- **After signing out** (also automatically) "Fernseher (Haushalt)" is back at once. Your Jellyfin sign-in on the TV is deleted then, at the latest after 4½ hours.
+- **Without a Jellyfin user** (or without the right "Media") the TV stays with the household and says so briefly.
+- NAS shares, "Play on TV" and GateDrop stay the household's. The tab "Devices" shows a sign-in on the TV with "(signed in on the TV)".
+- Fixed: the household TV's Jellyfin sign-in was deleted every 5 minutes; "Reset media" in the app failed.
 
 ## New in 1.7.0
 

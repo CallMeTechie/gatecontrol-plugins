@@ -15,7 +15,13 @@ const sources = require('./sources');
 const rights = require('./rights');
 const mapping = require('./mapping');
 const log = require('./log');
-const { b62, str, deviceIdOf } = require('./util');
+const { b62, str, deviceIdOf, slotIdOf } = require('./util');
+
+/**
+ * 1.8.0: the longest a person's sign-in on a household TV lasts (GateControl 1.330.0: at most 4 hours, plus a grace) —
+ * a slot "<tv>~<person>" older than that ends in the reconcile even when the TV never asked as the household again.
+ */
+const SLOT_MAX_MS = 4.5 * 3600 * 1000;
 
 const SIGNAL = 'media_signal';
 
@@ -41,6 +47,8 @@ async function signal(gc, userId, deviceIds, data) {
 }
 
 async function rememberContact(gc, user, now = Date.now()) {
+  // a person signed in on a household TV (1.8.0): the TV stays the household's device
+  if (user && user.shared === true && user.household !== true) return;
   const d = user && user.device;
   const id = d && deviceIdOf(d.id);
   if (!id) return;
@@ -64,8 +72,10 @@ async function revoke(gc, deviceId, o = {}, now = Date.now()) {
   const where = o.sourceIds ? ` AND source_id IN (${store.marks(o.sourceIds.length)})` : '';
   const args = o.sourceIds ? [deviceId, ...o.sourceIds] : [deviceId];
   const pairs = await store.all(gc, 'SELECT * FROM pairings WHERE device_id = ?' + where, args);
-  const dels = await store.all(gc, 'SELECT * FROM deliveries WHERE device_id = ?' + (o.sharesToo === false ? ' AND 0' : where), args);
-  const name = (pairs[0] && pairs[0].device_name) || (dels[0] && dels[0].device_name) || (await deviceName(gc, deviceId)) || deviceId;
+  // sharesToo false: no NAS access (the condition without the sources' marks — their arguments would not fit)
+  const dels = o.sharesToo === false ? [] : await store.all(gc, 'SELECT * FROM deliveries WHERE device_id = ?' + where, args);
+  const slot = slotIdOf(deviceId);
+  const name = (pairs[0] && pairs[0].device_name) || (dels[0] && dels[0].device_name) || (await deviceName(gc, slot ? slot.tv : deviceId)) || deviceId;
   const touched = new Set();
   let userId = (pairs[0] && pairs[0].user_id) || (dels[0] && dels[0].user_id) || o.userId || null;
   for (const p of pairs) {
@@ -90,14 +100,37 @@ async function revoke(gc, deviceId, o = {}, now = Date.now()) {
     await log.add(gc, 'revoke', `${name}: Zugang zu ${src ? src.name : d.source_id} entzogen (${reasonText(reason)})` + (o.push === false ? ' – das Gerät hatte das NAS-Passwort' : ''), { userId: d.user_id, deviceId, sourceId: d.source_id }, now);
   }
   if (o.push !== false && userId && (touched.size || o.always)) {
-    await signal(gc, userId, [deviceId], { kind: 'media.revoke', sourceIds: o.sourceIds ? [...touched] : null, reason });
+    // a person's slot on a household TV (1.8.0): the TV is the household's — the signal goes to it as the household's
+    const hh = slot ? await require('./cast').householdId(gc) : null;
+    if (!slot) await signal(gc, userId, [deviceId], { kind: 'media.revoke', sourceIds: o.sourceIds ? [...touched] : null, reason });
+    else if (hh) await signal(gc, hh, [slot.tv], { kind: 'media.revoke', sourceIds: o.sourceIds ? [...touched] : null, reason });
   }
   return [...touched];
 }
 
 function reasonText(r) {
   return ({ admin: 'vom Admin', device_removed: 'Gerät in GateControl entfernt', user: 'Person deaktiviert', right: 'kein Recht mehr', mapping: 'Zuordnung geändert',
-    source: 'Quelle entfernt', app: 'von der App', license: 'Lizenz' })[r] || r;
+    source: 'Quelle entfernt', app: 'von der App', license: 'Lizenz', signed_out: 'am Fernseher abgemeldet', session: 'Anmeldung am Fernseher abgelaufen' })[r] || r;
+}
+
+/** The persons' slots on a TV (1.8.0): their pairings "<tv>~<person>". */
+async function slotsOf(gc, tv) {
+  const id = deviceIdOf(tv);
+  if (!id) return [];
+  return store.all(gc, 'SELECT * FROM pairings WHERE substr(device_id, 1, ?) = ?', [id.length + 1, id + '~']);
+}
+
+/**
+ * The TV asks as the household again (nobody signed in, also after an automatic sign-out) or was removed: every
+ * person's Jellyfin sign-in there ends at once — the plugin deletes that Jellyfin device, its token is worthless
+ * (1.8.0). No signal: the TV dropped it itself. → the number of slots ended.
+ */
+async function endSlots(gc, tv, reason = 'signed_out', now = Date.now()) {
+  let n = 0;
+  for (const r of await slotsOf(gc, tv)) {
+    if ((await revoke(gc, r.device_id, { sourceIds: [r.source_id], reason, push: false }, now)).length) n++;
+  }
+  return n;
 }
 
 /**
@@ -106,7 +139,11 @@ function reasonText(r) {
  */
 async function reconcile(gc, cfg, now = Date.now(), o = {}) {
   const out = { revoked: 0, mapped: 0, changed: false };
-  const users = (await gc.users.list()) || [];
+  const users = [...((await gc.users.list()) || [])];
+  // 1.7.0/1.8.0: the household account (owner of the household TVs) is no person in gc.users.list, but its TVs and their
+  // Jellyfin sign-ins belong to it — without it here they counted as removed devices every 5 minutes
+  const hhId = await require('./cast').householdId(gc);
+  if (hhId && !users.some((u) => u.id === hhId)) users.push({ id: hhId, name: 'Fernseher (Haushalt)', role: 'user', household: true, app: true });
   const byId = new Map(users.map((u) => [u.id, u]));
   const all = await sources.list(gc);
   const srcById = new Map(all.map((s) => [s.id, s]));
@@ -115,7 +152,7 @@ async function reconcile(gc, cfg, now = Date.now(), o = {}) {
   const mediaUsers = [];
   for (const u of users) {
     const m = await rights.mediaOf(gc, u);
-    if (m.media) mediaUsers.push(u);
+    if (m.media && u.household !== true) mediaUsers.push(u);
     const list = await listOf(gc, u.id);
     if (list == null) { complete = false; continue; }
     for (const d of list) {
@@ -137,16 +174,21 @@ async function reconcile(gc, cfg, now = Date.now(), o = {}) {
   }
   const removed = new Set((await store.all(gc, 'SELECT device_id FROM known_devices WHERE removed_at IS NOT NULL')).map((r) => r.device_id));
   const rows = [
-    ...(await store.all(gc, "SELECT device_id, source_id, user_id, jf_user_id, 'pair' AS t FROM pairings")),
-    ...(await store.all(gc, "SELECT device_id, source_id, user_id, NULL AS jf_user_id, 'share' AS t FROM deliveries")),
+    ...(await store.all(gc, "SELECT device_id, source_id, user_id, jf_user_id, created_at, 'pair' AS t FROM pairings")),
+    ...(await store.all(gc, "SELECT device_id, source_id, user_id, NULL AS jf_user_id, NULL AS created_at, 'share' AS t FROM deliveries")),
   ];
   const decided = new Map();
   for (const r of rows) {
     const src = srcById.get(r.source_id);
     const u = byId.get(r.user_id);
     let reason = null;
-    if (removed.has(r.device_id) || (complete && !present.has(r.device_id))) reason = 'device_removed';
-    else if (complete && present.get(r.device_id) !== r.user_id) reason = 'device_removed';
+    // a person's slot on a household TV (1.8.0): the TV must still be there and the household's, the sign-in fresh
+    const slot = slotIdOf(r.device_id);
+    const dev = slot ? slot.tv : r.device_id;
+    const owner = slot ? hhId : r.user_id;
+    if (removed.has(dev) || (complete && !present.has(dev))) reason = 'device_removed';
+    else if (complete && present.get(dev) !== owner) reason = 'device_removed';
+    else if (slot && r.created_at != null && now - r.created_at > SLOT_MAX_MS) reason = 'session';
     else if (!u) reason = 'user';
     else if (!src || !src.enabled) reason = 'source';
     else {
@@ -159,7 +201,7 @@ async function reconcile(gc, cfg, now = Date.now(), o = {}) {
       }
     }
     if (!reason) continue;
-    const t = await revoke(gc, r.device_id, { sourceIds: [r.source_id], reason, push: reason !== 'device_removed' && reason !== 'user', userId: r.user_id }, now);
+    const t = await revoke(gc, r.device_id, { sourceIds: [r.source_id], reason, push: reason !== 'device_removed' && reason !== 'user' && reason !== 'session', userId: r.user_id }, now);
     if (t.length) { out.revoked++; out.changed = true; }
   }
   // the Jellyfin servers: version, Quick Connect, libraries (o.check: false skips it, e.g. right after a device was removed)
@@ -198,7 +240,9 @@ async function overview(gc, cfg) {
     name: (d && d.name) || (k && k.name) || null, platform: (d && d.platform) || (k && k.platform) || null, clientType: (d && d.clientType) || (k && k.client_type) || null,
     appVersion: (d && d.appVersion) || null, online: d ? !!d.online : false, lastSeen: (d && d.lastSeen) || (k && k.last_seen) || null, via: (d && d.via) || null,
     removed: !!(k && k.removed_at), lastContact: (k && k.last_contact) || null,
-    jellyfin: pairs.filter((p) => p.device_id === id).map((p) => ({ sourceId: p.source_id, source: (srcs.get(p.source_id) || {}).name || p.source_id, user: p.jf_user_name, state: p.state, at: p.updated_at })),
+    // 1.8.0: a person signed in on this household TV — their sign-in beside the household's (person: true)
+    jellyfin: pairs.filter((p) => p.device_id === id || (slotIdOf(p.device_id) || {}).tv === id).map((p) => ({ sourceId: p.source_id, source: (srcs.get(p.source_id) || {}).name || p.source_id, user: p.jf_user_name, state: p.state, at: p.updated_at,
+      ...(slotIdOf(p.device_id) ? { person: true } : {}) })),
     shares: dels.filter((x) => x.device_id === id).map((x) => ({ sourceId: x.source_id, source: (srcs.get(x.source_id) || {}).name || x.source_id, rev: x.secret_rev,
       current: (srcs.get(x.source_id) || {}).secretRev === x.secret_rev, at: x.at, smb: x.smb_ok == null ? null : x.smb_ok === 1, smbProblem: x.smb_problem })),
     reports: reports.filter((r) => r.device_id === id).map((r) => ({ sourceId: r.source_id, way: r.way, ok: r.ok === 1, problem: r.problem, at: r.at })),
@@ -224,7 +268,7 @@ async function overview(gc, cfg) {
   }
   // a pairing of a device the plugin never listed (e.g. the list was not readable)
   for (const p of [...pairs, ...dels]) {
-    if (seen.has(p.device_id)) continue;
+    if (seen.has(p.device_id) || slotIdOf(p.device_id)) continue;
     seen.add(p.device_id);
     out.push({ ...row(p.device_id, p.user_id, null, { name: p.device_name }), media: false });
   }
@@ -232,4 +276,4 @@ async function overview(gc, cfg) {
   return out;
 }
 
-module.exports = { SIGNAL, jellyfinDeviceId, jellyfinDeviceName, listOf, signal, revoke, reconcile, overview, rememberContact, deviceName, reasonText };
+module.exports = { SIGNAL, SLOT_MAX_MS, slotsOf, endSlots, jellyfinDeviceId, jellyfinDeviceName, listOf, signal, revoke, reconcile, overview, rememberContact, deviceName, reasonText };

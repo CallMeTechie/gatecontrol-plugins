@@ -32,6 +32,16 @@ const deviceIdOf = (v) => {
   const s = typeof v === 'number' && Number.isSafeInteger(v) ? String(v) : v;
   return typeof s === 'string' && DEVICE_RE.test(s) ? s : null;
 };
+/**
+ * 1.8.0: the Jellyfin sign-in of a person on a household TV ("Am TV anmelden", GateControl ≥ 1.330.0) is a pairing of
+ * its own, "<tv>~<person>" (never a GateControl device id: those have no "~"), beside the household's of that TV.
+ */
+const slotOf = (tv, userId) => tv + '~' + userId;
+const SLOT_RE = /^([A-Za-z0-9_-]{1,64})~([1-9][0-9]{0,15})$/;
+function slotIdOf(v) {
+  const m = SLOT_RE.exec(typeof v === 'string' ? v : '');
+  return m && Number.isSafeInteger(Number(m[2])) ? { tv: m[1], userId: Number(m[2]) } : null;
+}
 const SOURCE_RE = /^(jf|sh)-[1-9][0-9]{0,8}$/;
 const sourceIdOf = (v) => (typeof v === 'string' && SOURCE_RE.test(v) ? v : null);
 
@@ -88,4 +98,4 @@ function json(v, fallback) {
   try { return JSON.parse(v); } catch { return fallback; }
 }
 
-module.exports = { STATUS, fail, isKnown, str, posInt, deviceIdOf, sourceIdOf, b62, httpUrl, smbUrl, folderOf, sha256Hex, iso, json };
+module.exports = { STATUS, fail, isKnown, str, posInt, deviceIdOf, slotOf, slotIdOf, sourceIdOf, b62, httpUrl, smbUrl, folderOf, sha256Hex, iso, json };

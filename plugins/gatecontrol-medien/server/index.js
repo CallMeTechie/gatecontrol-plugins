@@ -128,6 +128,8 @@ module.exports = {
       const why = r && typeof r === 'object' ? r.reason : null;
       const reason = why === 'user_disabled' || why === 'user_deleted' ? 'user' : 'device_removed';
       const touched = await devices.revoke(gc, id, { reason, push: false });
+      // a household TV removed (1.8.0): the persons' sign-ins on it end too
+      if (await devices.endSlots(gc, id, 'device_removed')) any = true;
       await require('./store').run(gc, 'UPDATE known_devices SET removed_at = ? WHERE device_id = ?', [Date.now(), id]);
       if (touched.length) any = true;
     }
