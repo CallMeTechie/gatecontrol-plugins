@@ -1,4 +1,4 @@
-<!-- version: 1.19.0 -->
+<!-- version: 1.19.1 -->
 # Mail
 
 ## What the plugin does
@@ -110,6 +110,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.19.1
+
+- **Tasks from advertising cleaned up:** tasks made automatically before 1.19.0 from advertising mails or newsletters (deadlines of discounts or coupons, for example) leave „Notizen & Aufgaben“ once on the update. What you took over yourself with „Als Aufgabe übernehmen“ and automatic ones from other mails stay.
 
 ## New in 1.19.0
 

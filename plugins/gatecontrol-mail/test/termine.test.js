@@ -40,7 +40,7 @@ async function pull(host, user, accepts = ['calendar']) {
 }
 
 test('plugin.json: no new service and no new permission — an update asks the administrator nothing', () => {
-  assert.equal(manifest.version, '1.19.0');
+  assert.equal(manifest.version, '1.19.1');
   assert.deepEqual(Object.keys(manifest.services.provides).sort(), ['calendar_add', 'calendar_delete', 'calendar_list', 'calendar_tasks', 'calendar_update', 'contacts_phones',
     'ms_accounts', 'ms_tasks_consent', 'ms_tasks_token', 'new_draft', 'todo_complete', 'todo_items', 'tofile_count']);
 });

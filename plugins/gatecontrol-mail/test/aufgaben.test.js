@@ -157,6 +157,57 @@ test('the update: to-dos made automatically before stay in the overview (auto), 
   assert.equal((await db.query('SELECT COUNT(*) AS n FROM todo_taken')).rows[0].n, 0);
 }));
 
+test('1.19.1: of the to-dos made automatically, those from advertising go — from todo_taken and the hub; the own and the others stay; once', async () => {
+  const hub = fakeHub();
+  await withMail({ ai: ai(), services: [hub] }, async (host, c) => {
+    notizen.source.state.noTimer = true;
+    const { by } = await mails(c, [
+      { from: { name: 'Modehaus', address: 'service@mode.example' }, subject: 'Neue Kollektion', headers: { 'list-unsubscribe': '<https://mode.example/abmelden>' } },
+      { from: { name: 'Tim', address: 'tim@example.com' }, subject: 'Rückfrage' },
+    ]);
+    const db = host.gc.db;
+    const now = Date.now();
+    const news = by('Neue Kollektion');
+    const tim = by('Rückfrage');
+    // as 1.18.0 left them: the newsletter's to-do sounds harmless, the person's mail has an offer among its to-dos
+    const fromNews = [{ kind: 'deadline', text: 'Lieferung am 05.12. annehmen', date: '2026-12-05' }];
+    const fromTim = [{ kind: 'deadline', text: PROMO, date: '2026-11-30', time: '23:59' }, { kind: 'deadline', text: 'Rechnung bis 10.12. bezahlen', date: '2026-12-10' },
+      { kind: 'task', text: 'Gutschein für Oma einlösen' }];
+    const put = (id, list) => db.run('INSERT INTO ai_results (message_id, summary, todos_json, replies_json, at) VALUES (?, NULL, ?, \'[]\', ?)', [id, JSON.stringify(list), now - DAY]);
+    await put(news.id, fromNews);
+    await put(tim.id, fromTim);
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '017_todo_taken.sql'), 'utf8');
+    await db.exec(sql.slice(sql.indexOf('INSERT INTO todo_legacy')));
+    await host.gc.storage.delete('todo_promo_dropped'); // the start of the test host ran it on empty tables
+    assert.equal(await notizen.adoptLegacy(host.gc), 2);
+    // the person took the coupon over in the mail themself (auto = 0) — it stays although it sounds like an offer
+    await c.as(ANNA)('POST', `ai/${tim.id}/todo/2`, { action: 'task' });
+    await notizen.source.flush(host.gc, Date.now(), { force: true });
+    const inHub = () => [...hub.items.values()].filter((x) => x.id.startsWith('todo:')).map((x) => x.title).sort();
+    assert.deepEqual(inHub(), ['Gutschein für Oma einlösen', 'Lieferung am 05.12. annehmen', 'Rechnung bis 10.12. bezahlen', PROMO].sort());
+    // the start of 1.19.1
+    assert.equal(await notizen.dropPromo(host.gc), 2);
+    assert.deepEqual((await db.query('SELECT id, auto FROM todo_taken ORDER BY id')).rows.map((x) => [x.id, x.auto]).sort(),
+      [[`todo:${tim.id}:${notizen.keyOf(fromTim[1])}`, 1], [`todo:${tim.id}:${notizen.keyOf(fromTim[2])}`, 0]].sort());
+    const f = await notizen.source.flush(host.gc, Date.now(), { force: true });
+    assert.equal(f.removed, 2);
+    assert.deepEqual(inHub(), ['Gutschein für Oma einlösen', 'Rechnung bis 10.12. bezahlen']);
+    assert.deepEqual(todos((await pullAll(host, ANNA)).items).map((x) => x.title).sort(), ['Gutschein für Oma einlösen', 'Rechnung bis 10.12. bezahlen']);
+    // in the mail: a suggestion again (not taken), still there to take over by hand
+    assert.deepEqual((await c.as(ANNA)('GET', `ai/${tim.id}`)).json.todos.map((x) => x.taken), [false, true, true]);
+    // idempotent and once: a second start removes nothing, not even an automatic one from advertising entered later
+    assert.equal(await notizen.dropPromo(host.gc), 0);
+    await db.run('INSERT INTO todo_taken (id, user_id, message_id, auto, at) VALUES (?, ?, ?, 1, ?)', [`todo:${news.id}:${notizen.keyOf(fromNews[0])}`, ANNA.id, news.id, now]);
+    assert.equal(await notizen.dropPromo(host.gc), 0);
+    // while the takeover of the update is not through (todo_legacy), it runs again on the next start
+    await db.run('INSERT INTO todo_legacy (message_id, user_id) VALUES (?, ?)', [news.id, ANNA.id]);
+    await host.gc.storage.delete('todo_promo_dropped');
+    assert.equal(await notizen.dropPromo(host.gc), 1);
+    assert.equal(await notizen.dropPromo(host.gc), 0);
+    assert.equal(await host.gc.storage.get('todo_promo_dropped'), null);
+  });
+});
+
 // ─── the portal: „Als Aufgabe übernehmen“ in the dialog of a to-do ─────────────
 
 const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join(''));

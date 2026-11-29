@@ -2,6 +2,22 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.19.1
+
+Aufräumen: Aufgaben, die vor 1.19.0 automatisch aus Werbe-Mails angelegt und beim Update übernommen wurden, gehen aus
+„Notizen & Aufgaben“ (Entscheidung zum Vorschlag 2 aus PR #287).
+
+- **Beim Start einmalig** (`server/notizen.js` `dropPromo`, aufgerufen nach `adoptLegacy` in `server/index.js`): Einträge
+  in `todo_taken` mit `auto = 1`, deren Mail Werbung ist (`classify.promo`: List-Unsubscribe, List-Id, Precedence
+  bulk/list, „Sonstige“ durch KI/Person/gelernten Absender, Angebotswörter im Betreff) oder deren Text `promoText`
+  trifft, werden gelöscht; der nächste Push meldet sie dem Hub als entfernt. Selbst übernommene (`auto = 0`) und
+  nicht-werbliche automatische Einträge bleiben. In der Mail steht der Punkt wieder als Vorschlag.
+- **Idempotent:** Merker `todo_promo_dropped` im Plugin-Speicher; erst gesetzt, wenn die Übernahme des Updates
+  (`todo_legacy`) durch ist – sonst läuft das Aufräumen beim nächsten Start erneut. Ein zweiter Lauf entfernt nichts.
+- Keine neue Berechtigung, keine Einstellung, kein neuer Dienst, keine Migration.
+- **Tests:** `test/aufgaben.test.js` (Newsletter-Mail, Werbe-Punkt in einer persönlichen Mail, selbst übernommener
+  Gutschein-Punkt bleibt, Entfernen im Hub, einmalig und wiederholbar bis `todo_legacy` leer ist).
+
 ## 1.19.0
 
 Fehlerbehebung: Aus aufgerufenen Werbe-Mails entstanden ungefragt Aufgaben in „Notizen & Aufgaben“ („Mein Tag“), z. B.
