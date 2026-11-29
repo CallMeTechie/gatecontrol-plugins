@@ -45,6 +45,43 @@ test('householdLevel and householdCameras: lock only, view only, nothing', () =>
   assert.deepEqual([s.householdLevel, s.householdCameras], ['none', false]);
 }));
 
+// 1.13.0 — the administrator chooses the locks one by one (householdLocks): the level only on the chosen ones, the
+// others the TV only sees (while householdCameras is on), checked on the server, also for quick actions
+test('householdLocks: only the chosen locks may be worked; default every lock, also when the page is saved', () => withDoor({}, async (host, { call, admin, lockId, openerId }) => {
+  await call(HH, 'GET', '/me'); // remembered
+  let s = (await admin('GET', 'settings')).json;
+  assert.equal(s.config.householdLocks, null, 'default: every lock (as before 1.13.0)');
+  assert.deepEqual(s.locks.map((l) => l.id).sort(), [lockId, openerId].sort(), 'the locks to choose');
+  assert.ok(s.locks.every((l) => typeof l.name === 'string'));
+  // saving other settings leaves it alone
+  assert.equal((await admin('PUT', 'settings', { motionGapMin: 7 })).json.config.householdLocks, null);
+  assert.equal((await call(HH, 'POST', `/locks/${openerId}/open`)).status, 200);
+  // only the lock: the opener is seen, never worked — also not through a quick action
+  s = (await admin('PUT', 'settings', { householdLocks: [lockId, lockId] })).json;
+  assert.deepEqual(s.config.householdLocks, [lockId]);
+  assert.equal((await call(HH, 'POST', `/locks/${lockId}/unlock`)).status, 200);
+  assert.equal((await call(HH, 'POST', `/locks/${openerId}/open`)).json.code, 'no_right');
+  const me = (await call(HH, 'GET', '/me')).json;
+  assert.deepEqual(me.locks.map((l) => l.id).sort(), [lockId, openerId].sort(), 'with the cameras on both are seen');
+  const qa = await host.quickActions(HH);
+  assert.ok(qa.length > 0 && qa.every((a) => !a.id.startsWith(`${openerId}:`)), JSON.stringify(qa.map((a) => a.id)));
+  assert.equal((await host.runQuickAction(HH, `${openerId}:open`, 'de')).body.ok, false);
+  // a person's rights are not touched
+  assert.equal((await call(app(ANNA), 'POST', `/locks/${openerId}/open`)).status, 200);
+  // cameras off: the opener is gone for the TV
+  await admin('PUT', 'settings', { householdCameras: false });
+  assert.deepEqual((await call(HH, 'GET', '/me')).json.locks.map((l) => l.id), [lockId]);
+  // none chosen: nothing to work
+  await admin('PUT', 'settings', { householdLocks: [] });
+  assert.equal((await call(HH, 'POST', `/locks/${lockId}/unlock`)).status, 404);
+  // a lock that is gone drops out; null: every lock again
+  for (const bad of [['x'], [0], 'all', Array.from({ length: 201 }, (_, i) => i + 1)]) assert.equal((await admin('PUT', 'settings', { householdLocks: bad })).status, 400, JSON.stringify(bad).slice(0, 30));
+  await admin('PUT', 'settings', { householdLocks: [999] });
+  assert.equal((await call(HH, 'POST', `/locks/${lockId}/unlock`)).status, 404);
+  assert.equal((await admin('PUT', 'settings', { householdLocks: null, householdCameras: true })).json.config.householdLocks, null);
+  assert.equal((await call(HH, 'POST', `/locks/${openerId}/open`)).status, 200);
+}));
+
 test('quick actions for a household device: the locks, marked household: true', () => withDoor({}, async (host, { lockId }) => {
   const list = await host.quickActions(HH);
   assert.ok(list.length > 0);
@@ -59,7 +96,7 @@ test('quick actions for a household device: the locks, marked household: true', 
 
 test('plugin.json: app.household — the door, the cameras, the doorbell; nothing personal', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
-  assert.equal(m.version, '1.12.0');
+  assert.equal(m.version, '1.13.0');
   const api = m.app.household.api.map(([meth, p]) => `${meth} ${p}`);
   for (const want of ['GET me', 'POST locks/*/*', 'GET cameras/home', 'GET cameras/home/*/live', 'GET cameras/home/*/still', 'GET events/*']) assert.ok(api.includes(want), want);
   for (const never of ['GET history', 'PUT cameras/*/prefs', 'PUT cameras/home/*/prefs', 'POST modes/*/*']) assert.ok(!api.includes(never), never);

@@ -6,16 +6,25 @@
 //
 //   GET    albums                        → { albums: [album] }
 //   POST   albums { name, areaId? }      → { album }
-//   PATCH  albums/<id> { name?, coverId?, frame? }  → { album }
+//   PATCH  albums/<id> { name?, coverId?, frame?, household? }  → { album }
 //   DELETE albums/<id>                   → { ok } — the photos stay
 //   GET    albums/<id>?before=&limit=    → { album, items, next } (like GET photos)
 //   POST   albums/<id>/items { ids }     → { album } — ≤ 500, pictures and videos the person reads
 //   DELETE albums/<id>/items { ids }     → { album } (or ?ids=1,2,3)
-// An album: { id, name, areaId, count, coverId, frame, updatedAt, canEdit, canFrame, coverUrl, createdBy }. coverId: the
+// An album: { id, name, areaId, count, coverId, frame, household, householdBy, canHousehold, updatedAt, canEdit, canFrame,
+// coverUrl, createdBy }. coverId: the
 // cover chosen (one of its items), else the newest item; coverUrl: its small preview for the viewer.
 //
 // The photo frame (frame.js): `frame` may be switched (on and off) by whoever may change the album — not by a child
 // of a family, never in a child's folder, and in a family's area only by a parent of that family or an administrator.
+//
+// For the household (since 1.34.0, feature householdAlbums): an album of a family's area may be shared for the
+// household devices — a GateControl TV without signing in shows it in its photo frame (frame.js household). Whoever
+// has access to the album (a member of that family; not a child of a family) shares it (`household: true`, stored as
+// household_by = that person) and anyone of them may take it back (`household: false`). The share holds only while
+// the person who shared it still reads the album: else the TV shows nothing of it, `household` reads false and the
+// share is cleared (frame.js). `householdBy`: that person's id (null: not shared), `canHousehold`: the viewer may
+// switch it. Independent of `frame` (the kiosk devices and the TV of a signed-in person).
 
 const store = require('./store');
 const nodes = require('./nodes');
@@ -65,6 +74,21 @@ async function mayFrame(ctx, a) {
   return !!(f && f.parents.has(ctx.viewer));
 }
 
+/** May the viewer share album `a` for the household or take it back? A family's album, a member who reads it, not a child. */
+async function mayHousehold(ctx, a) {
+  const v = (await ctx.visible()).find((x) => x.area.id === a.area_id);
+  if (!v || v.area.kind !== 'family' || v.area.archived_at != null) return false;
+  return !(await isChild(ctx));
+}
+
+/** Does the household share of album `a` (with its area row) still hold as far as the families tell? (cheap: the views) */
+async function householdHolds(ctx, a, area) {
+  if (a.household_by == null || !area || area.kind !== 'family' || area.archived_at != null) return false;
+  if (a.household_by === ctx.viewer) return mayHousehold(ctx, a);
+  const f = (await ctx.families()).find((x) => x.id === area.group_id);
+  return !!f && f.members.has(a.household_by) && !(await ctx.families()).some((x) => x.children.has(a.household_by));
+}
+
 /** An album the viewer reads (its area is visible) → its row, else not_found. */
 async function readable(ctx, id) {
   const n = posInt(id);
@@ -91,9 +115,12 @@ async function views(ctx, rows) {
     if (a.cover_id != null) cover = await store.one(ctx.gc, `SELECT * FROM nodes WHERE id = ? AND ${w.where}`, [a.cover_id, ...w.args]);
     if (!cover) cover = await store.one(ctx.gc, `SELECT * FROM nodes WHERE ${w.where} ORDER BY ${nodes.TAKEN} DESC, id DESC LIMIT 1`, w.args);
     const canEdit = !!(await editable(ctx, a));
+    const area = ((await ctx.visible()).find((x) => x.area.id === a.area_id) || {}).area || null;
+    const household = await householdHolds(ctx, a, area);
     out.push({
       id: a.id, name: a.name, areaId: a.area_id, count, coverId: cover ? cover.id : null, frame: a.frame === 1, updatedAt: iso(a.updated_at),
       canEdit, canFrame: canEdit && await mayFrame(ctx, a), coverUrl: null, createdBy: a.created_by == null ? null : a.created_by,
+      household, householdBy: household ? a.household_by : null, canHousehold: await mayHousehold(ctx, a),
     });
     covers.push(cover ? cover.media_id : null);
   }
@@ -137,11 +164,21 @@ async function changeable(ctx, id) {
   return a;
 }
 
-/** PATCH albums/<id> { name?, coverId?, frame? } */
+/** PATCH albums/<id> { name?, coverId?, frame?, household? } */
 async function update(ctx, id, body) {
   const b = body && typeof body === 'object' ? body : {};
-  const a = await changeable(ctx, id);
+  // household alone (1.34.0): whoever has access to a family's album — reading is enough
+  const onlyHousehold = b.household !== undefined && ['name', 'coverId', 'frame'].every((k) => b[k] === undefined);
+  const a = onlyHousehold ? await readable(ctx, id) : await changeable(ctx, id);
   const set = {};
+  if (b.household !== undefined) {
+    if (typeof b.household !== 'boolean') throw fail('invalid', { field: 'household' });
+    if (!await mayHousehold(ctx, a)) throw fail('forbidden', { field: 'household' });
+    const area = (await ctx.visible()).find((x) => x.area.id === a.area_id).area;
+    // on: the viewer becomes the one who shared it — unless a share of someone else still holds
+    if (b.household && !(await householdHolds(ctx, a, area))) set.household_by = ctx.viewer;
+    if (!b.household && a.household_by != null) set.household_by = null;
+  }
   if (b.name !== undefined) set.name = nameArg(b.name);
   if (b.coverId !== undefined) {
     if (b.coverId === null) set.cover_id = null;
@@ -218,4 +255,4 @@ async function removeItems(ctx, id, body, q) {
   return { album: await one(ctx, a.id) };
 }
 
-module.exports = { list, create, update, remove, get, addItems, removeItems, mayFrame, isChild, viewsOf: views, IDS_MAX };
+module.exports = { list, create, update, remove, get, addItems, removeItems, mayFrame, mayHousehold, isChild, viewsOf: views, IDS_MAX };

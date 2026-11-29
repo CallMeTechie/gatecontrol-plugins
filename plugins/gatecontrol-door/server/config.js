@@ -5,7 +5,7 @@
 // keys of the plugin's own). Secrets are separate (gc.settings.setSecret).
 
 const tz = require('./tz');
-const { fail, bool, intIn } = require('./util');
+const { fail, bool, intIn, posInt } = require('./util');
 
 const KEY = 'door.config';
 const DEFAULTS = Object.freeze({
@@ -19,7 +19,11 @@ const DEFAULTS = Object.freeze({
   // 1.12.0: household devices (a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0 — server/rights.js household):
   householdLevel: 'open',  // their right on every lock: 'none' | 'view' | 'lock' | 'open' (the front door without signing in)
   householdCameras: true,  // they see every camera (Ring and home network) and get the doorbell
+  // 1.13.0: the locks householdLevel applies to — null: every lock (also ones added later; the default, as before 1.13.0),
+  // else the ids chosen one by one in the settings; the others they only see (householdCameras on) or not at all
+  householdLocks: null,
 });
+const HOUSEHOLD_LOCKS_MAX = 200;
 const HOUSEHOLD_LEVELS = Object.freeze(['none', 'view', 'lock', 'open']);
 const HISTORY_DAYS = 90;
 
@@ -35,8 +39,18 @@ function normalise(v) {
     if (typeof v.familyChat === 'boolean') c.familyChat = v.familyChat;
     if (HOUSEHOLD_LEVELS.includes(v.householdLevel)) c.householdLevel = v.householdLevel;
     if (typeof v.householdCameras === 'boolean') c.householdCameras = v.householdCameras;
+    const ids = lockIds(v.householdLocks);
+    if (ids) c.householdLocks = ids;
   }
   return c;
+}
+
+/** householdLocks from storage or the admin page → [lock id] (sorted, each once), or null (not a list of ids). */
+function lockIds(v) {
+  if (!Array.isArray(v) || v.length > HOUSEHOLD_LOCKS_MAX) return null;
+  const out = v.map((x) => posInt(x));
+  if (out.some((x) => !x)) return null;
+  return [...new Set(out)].sort((a, b) => a - b);
 }
 
 async function load(gc) {
@@ -69,6 +83,15 @@ async function update(gc, body) {
     next.householdLevel = b.householdLevel;
   }
   if (b.householdCameras !== undefined) next.householdCameras = bool(b.householdCameras);
+  if (b.householdLocks !== undefined) {
+    // null: every lock again; else the ids (a lock that is gone later simply drops out — rights.js household)
+    if (b.householdLocks === null) next.householdLocks = null;
+    else {
+      const ids = lockIds(b.householdLocks);
+      if (!ids) throw fail('invalid', { field: 'householdLocks' });
+      next.householdLocks = ids;
+    }
+  }
   await gc.settings.set(KEY, next);
   return next;
 }

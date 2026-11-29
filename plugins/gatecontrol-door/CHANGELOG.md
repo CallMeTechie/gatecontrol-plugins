@@ -8,6 +8,12 @@ bleibt auf dem eigenen Server. Einrichtung, Risiken, Datenschutz und die App-API
 an; das Plugin nutzt die, die auch die Open-Source-Projekte ring-client-api (Homebridge) und
 python-ring-doorbell (Home Assistant) verwenden. Sie kann sich jederzeit ändern oder wegfallen.
 
+## 1.13.0
+
+- **Schlösser für den Fernseher einzeln auswählen:** Unter „Einstellungen“ › „Diese Schlösser darf der Fernseher bedienen“ hakt der Administrator die Schlösser an, die ein Haushaltsgerät (GateControl TV ohne Anmeldung) bedienen darf. Standard (`householdLocks: null`): alle, auch später hinzugefügte – bestehende Installationen bleiben wie bisher. Erst wenn ein Haken geändert wird, speichert die Seite die Liste; neue Schlösser sind dann nicht automatisch dabei.
+- Geprüft im Plugin (`rights.js`): Die Stufe „Fernseher ohne Anmeldung“ gilt nur für die ausgewählten Schlösser. Die übrigen sieht der Fernseher nur (bei eingeschalteten Kameras, damit verknüpfte Kameras bleiben wie bisher), sonst gar nicht; Aufsperren, Zusperren, Öffnen und Schnellaktionen lehnt das Plugin ab (`no_right`). Kameras und Klingel unverändert.
+- `GET admin/settings` liefert zusätzlich `locks: [{ id, name }]`; `PUT admin/settings { householdLocks: [id] | null }` (≤ 200, sonst `400 invalid`).
+
 ## 1.12.0
 
 - **Fernseher ohne Anmeldung (Haushaltsgeräte, GateControl ≥ 1.329.0):** Ein GateControl TV gehört niemandem. Er sieht alle Kameras, bekommt die Klingel und darf alle Schlösser auf-, zusperren und öffnen – ohne Anmeldung und ohne PIN (Einstellungen: „Fernseher ohne Anmeldung“ alle / auf- und zusperren / nur sehen / keine; Kameras an/aus). Seine Schnellaktionen sind `household: true` markiert; im Verlauf steht der Name des Fernsehers.

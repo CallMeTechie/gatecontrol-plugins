@@ -27,6 +27,8 @@
 // A household device (since 1.33.0 — a GateControl TV that belongs to nobody, GateControl ≥ 1.329.0, user.household):
 // only the photos people shared one by one in the apps ("Für Fotorahmen freigeben", frameshare.js: their own frame
 // album), each while its person still reads it; frame_on applies, frame_accounts does not. Preview-only URLs.
+// Since 1.34.0 also the family albums someone with access shared for the household (albums.js household_by), while that
+// person still reads the album (else the share is cleared here) — without their work folder, like every album.
 //
 // An app device (since 1.31.0, the GateControl TV — `viewer`: the person's context): the same answer, but only frame
 // albums of areas that person reads and of each only the pictures that person reads too (never another one's private
@@ -80,20 +82,32 @@ async function show(gc, user, { settings, users, licensed, asPerson, viewer = nu
   // an app device: only what its person reads (their areas)
   const mineIds = viewer ? new Set((await viewer.visible()).map((x) => x.area.id)) : null;
   // a household device (1.33.0): only the photos people shared one by one for the frame (frameshare.js) — the own
-  // frame albums, never a whole album switched on in the portal
-  const rows = (await store.all(gc, `SELECT * FROM albums WHERE frame = 1 AND frame_by IS NOT NULL${household ? ' AND frame_owner IS NOT NULL' : ''} ORDER BY id`))
+  // frame albums, never a whole album switched on in the portal; since 1.34.0 also the family albums shared for the
+  // household (albums.js household_by)
+  const rows = (await store.all(gc, household
+    ? 'SELECT * FROM albums WHERE (frame = 1 AND frame_by IS NOT NULL AND frame_owner IS NOT NULL) OR (household_by IS NOT NULL AND frame_owner IS NULL) ORDER BY id'
+    : 'SELECT * FROM albums WHERE frame = 1 AND frame_by IS NOT NULL ORDER BY id'))
     .filter((a) => !mineIds || mineIds.has(a.area_id));
   const people = new Map();
   const seen = new Set();
   const picked = [];
   for (const a of rows) {
-    if (!people.has(a.frame_by)) {
+    const shared = household && a.frame_owner == null; // shared for the household (1.34.0)
+    const by = shared ? a.household_by : a.frame_by;
+    if (!people.has(by)) {
       let p = null;
-      try { p = await asPerson(a.frame_by); } catch { p = null; }
-      people.set(a.frame_by, p);
+      try { p = await asPerson(by); } catch { p = null; }
+      people.set(by, p);
     }
-    const p = people.get(a.frame_by);
-    if (!p || !(await albums.mayFrame(p, a))) continue;
+    const p = people.get(by);
+    if (!p) continue;
+    if (shared) {
+      // the person lost the access (left the family, became a child, the area archived): the share no longer holds
+      if (!(await albums.mayHousehold(p, a))) {
+        await store.run(gc, 'UPDATE albums SET household_by = NULL WHERE id = ? AND household_by = ?', [a.id, by]);
+        continue;
+      }
+    } else if (!(await albums.mayFrame(p, a))) continue;
     const ids = (await p.visible()).map((x) => x.area.id).filter((id) => !mineIds || mineIds.has(id));
     if (!ids.length) continue;
     // without that person's work folder unless they want it (since 1.13.0) — or shared one by one (1.31.0)

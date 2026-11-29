@@ -1,4 +1,4 @@
-<!-- version: 1.33.0 -->
+<!-- version: 1.34.0 -->
 # Drive
 
 ## Was das Plugin kann
@@ -146,6 +146,10 @@ Vollbild im Portal gibt es ab GateControl 1.244.0. Ältere Versionen zeigen das 
 
 **Zu Hause bauen sich die Fotos nicht schneller auf.**
 Die Vorschaubilder kommen erst nach und nach auf das Gateway (je Lauf einige Hundert, alle 15 Minuten). Prüfe am Gateway unter **Gateways › Zwischenspeicher**, dass er „aktiv“ ist und „Fotos“ bzw. „Drive“ eingeschaltet sind. Vorschaubilder aus dem Heimnetz braucht GateControl 1.249.0 und eine aktuelle App.
+
+## Neu in 1.34.0
+
+- **Familien-Alben am Fernseher ohne Anmeldung:** Ein Album der Familie zeigt der Fernseher ohne Anmeldung nur, wenn es jemand aus der Familie ausdrücklich freigibt – im Portal im Album mit „Am Fernseher ohne Anmeldung zeigen“. Jedes Familienmitglied kann die Freigabe mit „Vom Fernseher ohne Anmeldung nehmen“ zurücknehmen. Gehört die Person, die freigegeben hat, nicht mehr zur Familie, verschwindet das Album vom Fernseher.
 
 ## Neu in 1.33.0
 

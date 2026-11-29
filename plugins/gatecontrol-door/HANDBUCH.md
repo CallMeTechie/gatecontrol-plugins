@@ -1,4 +1,4 @@
-<!-- version: 1.12.0 -->
+<!-- version: 1.13.0 -->
 # Tür & Kamera
 
 ## Was das Plugin kann
@@ -237,6 +237,10 @@ Firefox spielt das Live-Bild ab GateControl 1.242.0 über den eingebauten Player
 
 **Es werden keine Clips aufgenommen.**
 Prüfe unter „Aufnahmen“ den Modus. Bei „nur wenn niemand zu Hause ist“ muss die Anwesenheit der Familie bekannt sein. Unter 1 GB freiem Platz nimmt das Gateway nichts auf.
+
+## Neu in 1.13.0
+
+- **Welche Tür der Fernseher öffnen darf:** Unter „Einstellungen“ hakst du bei „Diese Schlösser darf der Fernseher bedienen“ die Schlösser an, die der Fernseher ohne Anmeldung bedienen darf. Anfangs sind es alle, wie bisher. Ein Schloss ohne Haken sieht der Fernseher nur noch und kann es nicht bedienen. Neu hinzugefügte Schlösser musst du danach hier anhaken.
 
 ## Neu in 1.12.0
 
