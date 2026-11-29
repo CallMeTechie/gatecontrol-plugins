@@ -1,4 +1,4 @@
-<!-- version: 1.19.0 -->
+<!-- version: 1.19.1 -->
 # Mail
 
 ## Was das Plugin kann
@@ -110,6 +110,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.19.1
+
+- **Aufgaben aus Werbung aufgeräumt:** Aufgaben, die vor 1.19.0 automatisch aus Werbe-Mails oder Newslettern angelegt wurden (z. B. Rabatt- oder Gutschein-Fristen), verschwinden beim Update einmalig aus „Notizen & Aufgaben“. Was du selbst mit „Als Aufgabe übernehmen“ eingetragen hast, und automatisch angelegte Punkte aus anderen Mails bleiben.
 
 ## Neu in 1.19.0
 

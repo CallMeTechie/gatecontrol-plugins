@@ -148,6 +148,8 @@ module.exports = {
     notizen.resetHub();
     // 1.19.0: the to-dos made automatically before stay in the overview (taken over, auto) — never fails the start
     try { await notizen.adoptLegacy(gc); } catch (e) { gc.log.warn('to-do takeover failed', (e && (e.code || e.message)) || 'error'); }
+    // 1.19.1: of those, the ones from advertising go (once; the person's own and the other automatic ones stay)
+    try { await notizen.dropPromo(gc); } catch (e) { gc.log.warn('to-do cleanup failed', (e && (e.code || e.message)) || 'error'); }
     await notizen.source.available(gc);
     engine.start(gc);
     // 1.14.0: the search index — its table and triggers before the first mail comes (never fails the start)

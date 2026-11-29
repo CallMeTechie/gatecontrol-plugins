@@ -9,6 +9,7 @@
 //                          — 1.19.0: only the to-dos the person took over in the mail („Als Aufgabe übernehmen“, table
 //                          todo_taken; before, every to-do of every mail the AI read went here unasked — advertising too).
 //                          Those made automatically before 1.19.0 stay (todo_taken.auto = 1, adoptLegacy) for TODO_DAYS
+//                          — 1.19.1: but not those from advertising (dropPromo, once on start) —
 //                          days after the AI read the mail, as before; the taken ones until done (not in the trash or
 //                          junk); key: a short hash of the to-do's kind and text, so a new AI run that finds the same
 //                          keeps the tick and the taking over
@@ -48,6 +49,7 @@ const { t } = require('./text');
 const calendars = require('./calendars');
 const overlays = require('./overlays');
 const { parse } = require('./util');
+const classify = require('./classify');
 
 const PLUGIN = 'gatecontrol-mail';
 const TODO_DAYS = 30;
@@ -59,6 +61,7 @@ const OUT_ROLES = ['trash', 'junk'];
 const EVENT_DAYS = 30;      // „Demnächst“ shows 14 days, „Geplant“ the weeks after
 const EVENTS_MAX = 400;     // per person
 const HUB_KEY = 'hub';
+const PROMO_KEY = 'todo_promo_dropped'; // 1.19.1: dropPromo ran
 
 // ─── 1.18.0: does the hub take events? ──────────────
 
@@ -323,6 +326,32 @@ async function adoptLegacy(gc) {
   return rows.length;
 }
 
+/**
+ * 1.19.1: the to-dos that went to the overview automatically before 1.19.0 (todo_taken.auto = 1) and come from
+ * advertising — their mail is one (classify.promo) or their text sounds like an offer (classify.promoText) — leave
+ * todo_taken and so the hub (the next push removes them). Taken over by the person (auto = 0) and the other automatic
+ * ones stay. Once, on start (storage key PROMO_KEY); running again finds nothing. → the number removed.
+ */
+async function dropPromo(gc) {
+  let v = null;
+  try { v = await gc.storage.get(PROMO_KEY); } catch { v = null; }
+  if (v && v.done === true) return 0;
+  const rows = await store.all(gc, `SELECT t.id, m.subject, m.bulk, m.list_id, m.unsub_json, m.tab, m.tab_by, r.todos_json FROM todo_taken t
+    JOIN messages m ON m.id = t.message_id LEFT JOIN ai_results r ON r.message_id = t.message_id WHERE t.auto = 1`);
+  const gone = [];
+  for (const r of rows) {
+    if (classify.promo(r)) { gone.push(r.id); continue; }
+    const key = r.id.split(':')[2];
+    const td = parse(r.todos_json, []).find((x) => x && typeof x.text === 'string' && keyOf(x) === key);
+    if (td && classify.promoText(td.text)) gone.push(r.id);
+  }
+  for (const part of store.chunks(gone)) await store.run(gc, `DELETE FROM todo_taken WHERE auto = 1 AND id IN (${store.marks(part.length)})`, part);
+  // done once the takeover of the update is through (adoptLegacy may have failed and run again on the next start)
+  if (!(await store.one(gc, 'SELECT 1 AS x FROM todo_legacy LIMIT 1'))) await gc.storage.set(PROMO_KEY, { done: true });
+  if (gone.length) source.state.cache = null;
+  return gone.length;
+}
+
 /** The keys of a message's to-dos that are ticked off → Set. */
 async function doneKeys(gc, messageId) {
   const rows = await store.all(gc, "SELECT id FROM todo_done WHERE message_id = ? AND id LIKE 'todo:%'", [messageId]);
@@ -358,4 +387,4 @@ async function purge(gc, now) {
 
 const source = todohub.create({ plugin: PLUGIN, collect, complete, tx: (gc, fn) => store.tx(gc, fn), intervalMs: 60000 });
 
-module.exports = { source, collect, complete, purge, keyOf, setTodo, doneKeys, setTaken, takenKeys, adoptLegacy, TODO_DAYS, FLAGGED_MAX, EVENT_DAYS, takesEvents, hubAsked, resetHub, itemsOfEvent };
+module.exports = { source, collect, complete, purge, keyOf, setTodo, doneKeys, setTaken, takenKeys, adoptLegacy, dropPromo, TODO_DAYS, FLAGGED_MAX, EVENT_DAYS, takesEvents, hubAsked, resetHub, itemsOfEvent };
