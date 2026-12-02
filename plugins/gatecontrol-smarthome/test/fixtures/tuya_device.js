@@ -134,19 +134,20 @@ function tuyaDevice({ id, key, ver = '3.3', dps = {}, wrongKey = false, closeOnQ
           continue;
         }
         // the payload as JSON
-        let text;
+        let json;
         try {
           if (v === 4) p = unecb(k(), p);
           if (v >= 2 && p.subarray(0, 3).toString() === ver) p = p.subarray(15);
           if (v === 2 || v === 3) p = unecb(own, p);
           if (v === 1 && p.subarray(0, 3).toString() === '3.1') p = unecb(own, Buffer.from(p.subarray(19).toString(), 'base64'));
-          text = p.toString();
+          const text = p.toString();
+          // with another key the padding is valid now and then (about 1 in 256): bytes, but no JSON
+          json = text ? JSON.parse(text) : null;
         } catch {
           // a payload this device cannot read: real devices hang up
           s.destroy();
           return true;
         }
-        const json = text ? JSON.parse(text) : null;
         dev.received.push({ cmd: f.cmd, json, raw: f });
         if (f.cmd === 9) { send(status(9, {})); continue; }
         if (closeOnQuery && (f.cmd === 10 || f.cmd === 16)) { s.destroy(); return true; }
