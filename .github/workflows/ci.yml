@@ -27,6 +27,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup
+        with:
+          gatecontrol-token: ${{ secrets.GATECONTROL_READ_TOKEN }}
 
       - name: Validate plugin.json files
         run: node tools/validate.js

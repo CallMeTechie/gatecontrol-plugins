@@ -166,6 +166,14 @@ The packer is **not** copied into this repository. CI checks out
 `signature.js`. Pin a newer GateControl with `tools/bump-gatecontrol.sh <sha>`
 and commit the change.
 
+`CallMeTechie/gatecontrol` is private. CI and the release check it out with the
+secret `GATECONTROL_READ_TOKEN` (fine-grained token, repository
+`CallMeTechie/gatecontrol`, Contents: Read), which the workflows pass to
+`.github/actions/setup` as input `gatecontrol-token`. Set it as an **Actions**
+secret and as a **Dependabot** secret; without it the setup step fails with a
+clear error. Pull requests from forks do not get it, so their CI fails there.
+Locally, `npm run gatecontrol` needs git credentials for the private repository.
+
 ```sh
 npm ci                        # dev deps (ipaddr.js, needed by GateControl's validator)
 npm run gatecontrol           # checks out the pinned GateControl into ./.gatecontrol
