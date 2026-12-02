@@ -1,4 +1,4 @@
-<!-- version: 1.23.0 -->
+<!-- version: 1.23.1 -->
 # Smart Home
 
 ## What the plugin does
@@ -324,6 +324,10 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.23.1
+
+- **1.23.0 arrives with this version:** 1.23.0 was not published (a test of the Tuya connection failed during the build). 1.23.1 brings the same new features – see below. Nothing else changes for you.
 
 ## New in 1.23.0
 

@@ -3,6 +3,23 @@
 Phoscon/deCONZ-Integration als GateControl-Plugin – bisher fest in GateControl eingebaut; seit 1.7.0 auch Shelly und
 Tasmota über ein GateControl-Gateway.
 
+## 1.23.1
+
+Fehlerbehebung im Test, kein geänderter Plugin-Code: Das Release 1.23.0 scheiterte (Tag vorhanden, kein GitHub-Release) an
+`test/tuya_protocol.test.js` „a 3.3 device that hangs up on our key …“ – `'offline' !== 'key'`. 1.23.1 bringt die
+Neuerungen von 1.23.0.
+
+- **Ursache:** Die Statusabfrage enthält die Uhrzeit (`t`, ganze Sekunden aus `Date.now()`). Das Test-Gerät
+  (`test/fixtures/tuya_device.js`) entschlüsselt sie mit seinem anderen Schlüssel; in etwa einer von 256 Sekunden ergibt
+  das gültiges Padding, aber kein JSON. Das `JSON.parse` stand außerhalb des `try`, warf deshalb in unser `write` hinein,
+  statt aufzulegen wie ein echtes Gerät – der Edge-Teil wertete das als „nicht erreichbar“ (`failed(d, false)`) und
+  meldete nach drei Versuchen „offline“. Das Release lief in genau so eine Sekunde (29.11.2026, 21:00:01 UTC), die
+  PR-CI nicht.
+- **Behoben in der Test-Gerät-Nachbildung:** Auch eine Nutzlast, die zwar entschlüsselt, aber kein JSON ist, lässt das
+  Gerät auflegen. `edge/tuya.js` bleibt unverändert: In GateControl wirft `gc.lan.tcp`-`write` nicht wegen der Antwort
+  des Geräts; ein Gerät mit anderem Schlüssel legt auf und wird wie bisher nach drei Versuchen „key“.
+- **Tests:** der bisherige Test unverändert, dazu derselbe Ablauf mit der Uhr auf 2026-11-29 21:00:01 UTC (vorher rot).
+
 ## 1.23.0
 
 - **Haushaltsgeräte: Heizung und Logikketten (GateControl ≥ 1.329.0).** Ein GateControl TV ohne Anmeldung bekommt jetzt auch alle Heizungsräume (Karte mit Ist-Wert, Soll-Stepper, Presets; Boost / „Zurück zum Plan“ daneben) und alle eingeschalteten Logikketten mit „Von Hand (App)“ als Schnellaktionen – ohne Zuweisung bzw. Freigabe, `household: true` markiert. In den Räumen gelten die Grenzen einer zugewiesenen Person (Obergrenze des Raums, Boost nur ohne Obergrenze, kein Betrieb, kein „Plan heute aussetzen“, kein „Heizung abwesend“).

@@ -1,4 +1,4 @@
-<!-- version: 1.23.0 -->
+<!-- version: 1.23.1 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -324,6 +324,10 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.23.1
+
+- **1.23.0 kommt mit dieser Version:** 1.23.0 wurde nicht veröffentlicht (ein Test der Tuya-Anbindung schlug beim Bauen fehl). 1.23.1 bringt dieselben Neuerungen – siehe unten. Für dich ändert sich sonst nichts.
 
 ## Neu in 1.23.0
 

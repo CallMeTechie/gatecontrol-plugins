@@ -192,7 +192,7 @@ for (const ver of ['3.1', '3.3', '3.4', '3.5']) {
   });
 }
 
-test('a 3.3 device that hangs up on our key: after three tries and while its broadcasts are heard, "key"', async () => {
+async function hangsUpOnOurKey() {
   const c = clock();
   const dev = tuyaDevice({ id: ID, key: KEY, ver: '3.3', wrongKey: true });
   const { m } = manager(new Map([['192.168.1.42', dev]]), c);
@@ -210,6 +210,16 @@ test('a 3.3 device that hangs up on our key: after three tries and while its bro
   assert.equal(dev.connects, n + 1);
   assert.equal(m.view(ID).link, 'key');
   m.stop();
+}
+
+test('a 3.3 device that hangs up on our key: after three tries and while its broadcasts are heard, "key"', hangsUpOnOurKey);
+
+// The query carries the time ("t", whole seconds). In about one second out of 256 the device's AES-ECB with its own key
+// happens to end in valid padding and leaves bytes that are no JSON; it hangs up then as well. The release of 1.23.0
+// ran into such a second (2026-11-29 21:00:01 UTC) while the device double still threw at our write.
+test('… also in a second whose query the device decrypts to valid padding but no JSON', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 10, 29, 21, 0, 1, 500) });
+  await hangsUpOnOurKey();
 });
 
 test('a 3.4 device with another key refuses the session; one that does not answer at all is "offline", not "key"', async () => {
