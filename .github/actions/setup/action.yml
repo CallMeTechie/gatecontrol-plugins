@@ -1,5 +1,12 @@
 name: Set up plugin tooling
 description: Node.js, this repository's dev dependencies and GateControl at the commit pinned in gatecontrol.ref (checked out to ./.gatecontrol).
+inputs:
+  gatecontrol-token:
+    description: >-
+      Token with read access (Contents: Read) to the private repository
+      CallMeTechie/gatecontrol. Composite actions cannot read secrets, so the
+      calling workflow passes secrets.GATECONTROL_READ_TOKEN here.
+    required: true
 runs:
   using: composite
   steps:
@@ -13,12 +20,25 @@ runs:
           exit 1
         fi
         echo "sha=$ref" >> "$GITHUB_OUTPUT"
+    # CallMeTechie/gatecontrol is private: without a token the checkout fails
+    # with a misleading "repository not found". Fail early and say why
+    # (e.g. pull requests from forks and Dependabot without the secret).
+    - name: Require GateControl read token
+      shell: bash
+      env:
+        GATECONTROL_TOKEN: ${{ inputs.gatecontrol-token }}
+      run: |
+        if [ -z "$GATECONTROL_TOKEN" ]; then
+          echo "::error::secret GATECONTROL_READ_TOKEN is not set or not available to this run (needed to check out the private repository CallMeTechie/gatecontrol; pass it as input gatecontrol-token)"
+          exit 1
+        fi
     - name: Check out GateControl (packer, manifest validator, signature check)
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: CallMeTechie/gatecontrol
         ref: ${{ steps.ref.outputs.sha }}
         path: .gatecontrol
+        token: ${{ inputs.gatecontrol-token }}
         persist-credentials: false
     - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:

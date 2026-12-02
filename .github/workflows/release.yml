@@ -47,6 +47,8 @@ jobs:
           fi
 
       - uses: ./.github/actions/setup
+        with:
+          gatecontrol-token: ${{ secrets.GATECONTROL_READ_TOKEN }}
 
       - name: Check tag, plugin.json and CHANGELOG
         id: check
