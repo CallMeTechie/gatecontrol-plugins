@@ -2,6 +2,55 @@
 
 Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüsselt.
 
+## 1.6.0
+
+- **Neue Art „API-Key / Secret“** (`type: "apikey"`) im Portal-Tab: API-Tokens, Schlüsselpaare (AWS, OAuth-Client),
+  CI-Secrets und SSH-Schlüssel. Felder im verschlüsselten Eintrag (alle Text, alle optional) – identisch mit
+  client-core (`src/utils/vault.js`) und Android (`VaultApiKey.kt`): `service`, `secret`, `keyId`, `environment`
+  (`production` | `staging` | `test` | `development`), `scopes`, `envName`, `expires`, `remind` (`"0"` aus, fehlt = 14),
+  `created`, `rotated`, `preset` (`generic` | `github-token` | `github-actions` | `aws` | `oauth` | `ssh`). Bewusst
+  kein `password` / `username`: ein API-Key wird nie fürs automatische Ausfüllen vorgeschlagen.
+- **Vorlagen:** „Neu“ › „API-Key / Secret“ › „Welche Art von Schlüssel?“ (Allgemein, GitHub-Token,
+  GitHub-Actions-Secret, AWS-Zugangsschlüssel, OAuth-Client, SSH-Schlüssel); im Formular als Auswahl „Vorlage“. Die
+  Vorlage ändert nur Feldnamen und Vorschläge.
+- **Formate erkannt – nur im Tab** (`VaultLogic.detectSecret`, dieselbe Tabelle wie client-core): GitHub `ghp_` /
+  `github_pat_` / `gho_`, AWS `AKIA` / `ASIA`, Stripe `sk_live_` / `sk_test_`, GitLab `glpat-`, Slack `xoxb-` /
+  `xoxp-`, PEM-Kopf, öffentlicher SSH-Schlüssel → Dienst, Vorlage und ggf. Umgebung vorgeschlagen. Eine AWS Access
+  Key ID im Secret-Feld wird erkannt und lässt sich nach „Access Key ID“ verschieben. Mehrzeilige Werte (privater
+  Schlüssel) behalten ihre Zeilen.
+- **Detail:** Dienst, Umgebung, Key-ID, Secret (verdeckt), Variablenname, Berechtigungen, Läuft ab, Erstellt,
+  Zuletzt rotiert; „Secret kopieren“, „Key-ID kopieren“, **„Als Umgebungsvariablen kopieren“** (`NAME=wert`, AWS mit
+  `AWS_ACCESS_KEY_ID`, Werte mit Sonderzeichen in einfachen Anführungszeichen). Ehrlicher Hinweis: die Apps leeren die
+  Zwischenablage nach 30 s, der abgeschottete Portal-Rahmen kann das nicht zuverlässig.
+- **Ablauf-Erinnerung nur nach dem Entsperren** (kein Server-Push, der Server kennt kein Datum): Hinweis über der
+  Liste („1 API-Key ist abgelaufen, 2 laufen bald ab.“), Markierung in der Liste, neuer Navigationspunkt **„Läuft
+  bald ab“** (nach Datum), Hinweis im Detail mit „Als rotiert markieren …“ / „Neuen Wert eintragen …“ und
+  „Erinnerung ausschalten“. Schnellwahl 30 Tage / 90 Tage / 1 Jahr / Läuft nicht ab; Erinnerung 7 / 14 / 30 Tage
+  vorher oder aus.
+- **Rotieren:** Dialog „Schlüssel erneuert?“ – neuer Wert (gleicher Wert wird abgelehnt), neues Ablaufdatum,
+  „Zuletzt rotiert“ = heute; der alte Wert bleibt im Verlauf.
+- **Notiz → API-Key:** Notizen mit Zeilen wie `NAME=wert`, `export NAME="wert"`, `Name: wert` oder einem Wert
+  bekannten Formats (eine Folgezeile „läuft ab 31.03.2027“ wird das Ablaufdatum) zeigen die Werte verdeckt und bieten
+  **„In API-Key umwandeln …“** an: neue Einträge (erkannte Zeilen auf Wunsch aus der Notiz entfernt, die vorige
+  Fassung bleibt im Verlauf) oder die Notiz selbst wird zum API-Key. Hinweis über der Liste („… Notizen sehen aus, als
+  enthielten sie API-Keys.“, ausblendbar). Dieselben Regeln wie client-core `noteSecrets` / `convertNote`.
+- **Generator:** zusätzlich „Hex (Bytes)“ und „Base64url (Bytes)“ mit 16–64 Bytes (`format`, `bytes`) für eigene
+  Secrets; im API-Key-Formular voreingestellt auf Hex, 32 Bytes.
+- **Export / Import verlustfrei zwischen Portal und Apps:** der CSV-Export schreibt das Secret eines API-Keys in die
+  Spalte `password` (unverändert, ohne Formel-Schutz), die Key-ID in `username`, alles andere als `name: wert` in
+  `fields`. Der Import der eigenen Datei liest jetzt **jede Art mit ihren Feldern** zurück (vorher nur Logins und
+  Notizen), eine unbekannte Art wird eine Notiz mit allem im Text. Bitwarden-SSH-Schlüssel (Typ 5) → API-Key mit
+  Vorlage „SSH-Schlüssel“ (privater Schlüssel = Secret, öffentlicher = Key-ID, Fingerprint als eigenes Feld). Alles
+  byte-gleich mit client-core `exportCsv` / `parseImport`.
+- **Einträge einer neueren Version** (eine Art, die diese Version nicht kennt) werden nicht mehr als „ließ sich nicht
+  öffnen“ verworfen, sondern schreibgeschützt gezeigt: „Unbekannte Art – nur lesen“, „App aktualisieren“, alle Felder
+  verdeckt. Speichern wird abgelehnt (`read_only`; `VaultCrypto.encryptItem` schreibt nur bekannte Arten), Papierkorb
+  und Wiederherstellen lassen sie unverändert.
+- **Ältere Apps** zeigen API-Keys nicht an, lassen sie aber unverändert. Mindestversionen: Android 1.175.0, Windows Pro
+  1.132.0, Windows Community 1.53.0 (Handbuch „API-Keys und Secrets“).
+- Tests: `logic.test.js` (Formate, Notizen, Ablauf, Export/Re-Import, Bitwarden, unbekannte Arten – dieselben Fälle wie
+  client-core, Schlüssel nur als Laufzeit-Dummies), `crypto.test.js`, `portal.test.js` (Rauchtest des ganzen Ablaufs).
+
 ## 1.5.0
 
 - **„Passt zu“ pro Eintrag:** Im Bearbeiten-Formular steht unter den Websites die Auswahl „Ganzer Domain (Standard)“ /

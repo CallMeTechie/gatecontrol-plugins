@@ -273,11 +273,18 @@ plus the plaintext. The **AD** (UTF-8) binds each ciphertext to its place, so th
 `crypto_box_seal(key, recipient publicKey)` — 80 bytes for a 32-byte key. A member's holds the vault key; an
 emergency's holds the grantor's user key (→ `privateKeyEnc` → the grantor's `sealedKey`s).
 
-The entry JSON (`{ "v": 1, "type": "login" | "totp" | "note" | "card" | "wifi" | "identity", "title", "fav",
-"notes", "urls": [], "apps": [], "fields": {}, "custom": [{ "name", "value", "secret" }] }`) is defined in
+The entry JSON (`{ "v": 1, "type": "login" | "totp" | "note" | "card" | "wifi" | "identity" | "apikey", "title", "fav",
+"notes", "urls": [], "match"?, "apps": [], "fields": {}, "custom": [{ "name", "value", "secret" }] }`) is defined in
 client-core; apps keep keys they do not know. `fields` per type — login: `username`, `password`, `totp`; card:
 `holder`, `number`, `expiry`, `cvc`, `pin`; wifi: `ssid`, `password`, `security`, `hidden` (1.4.1: `"true"` for a hidden network — the editors' „Verstecktes Netz“, absent otherwise; the QR code then carries `H:true`); identity: `name`, `email`,
-`phone`, `address`, `birthday`. The server never sees it. `rev` in the AD is the revision the save
+`phone`, `address`, `birthday`; apikey (1.6.0, all strings, all optional): `service`, `secret` (may hold several
+lines, e.g. a private key), `keyId` (Access Key ID / Client-ID / public key, not secret), `environment` (`production` |
+`staging` | `test` | `development`), `scopes`, `envName`, `expires` (ISO day), `remind` (days before it, `"0"` = off,
+missing = 14), `created`, `rotated` (ISO days), `preset` (`generic` | `github-token` | `github-actions` | `aws` |
+`oauth` | `ssh` — labels and suggestions only); deliberately no `password` / `username`, so no app offers an API key
+for a login form. Reminders are worked out on the device after the unlock: the server never learns a date. A `type`
+an app does not know (a later version's) is kept and shown read-only with every field masked, never saved over
+(`encryptItem` writes only known types; trash, restore and a key change keep it as it is). The server never sees it. `rev` in the AD is the revision the save
 creates (`baseRev + 1`), so an app rejects an entry the server hands back under another revision, vault or id; it
 also never accepts a lower `rev` than the one it already has.
 
@@ -295,7 +302,7 @@ did not swap the key.
 `ui.portal` (1.1.0): the tab "Vault" in the portal is the whole password manager in the browser — set up (recovery key
 shown, copied or saved as a text file with `GC.saveFile`, confirmed before `POST account`), unlock (master password, or
 the recovery key → a new password and a new recovery key), vaults with counts, search, favourites, the detail per type
-(secrets masked until shown, copy, 2FA code with countdown, Wi-Fi QR code), edit / create all six types with custom
+(secrets masked until shown, copy, 2FA code with countdown, Wi-Fi QR code), edit / create all seven types with custom
 fields and the generator, trash, history, vaults and members (the safety number before adding someone), emergency
 access (trusted people, requests, a released vault opened read-only), a new master password, import (the formats of
 `parseImport`) and a plaintext CSV export (after a warning, a checkbox and the master password once more).
@@ -346,9 +353,23 @@ access (trusted people, requests, a released vault opened read-only), a new mast
   panel opens to show the outcome); the dialog's codes `denied`, `no_camera`, `insecure`, `timeout` get a message
   pointing to the picture, `cancelled` none. The same rule as for pictures: an answer that arrives after a lock
   (`S.epoch`) or after the panel was closed is dropped unread.
-* **Export:** plain CSV (UTF-8 with BOM); a value a spreadsheet would run as a formula (starting with `= + - @`, tab,
-  CR) gets a leading `'` — not in the password and 2FA columns, which stay exactly as they are. Vault's importer
-  recognises its own export and takes the `'` off again.
+* **Export:** plain CSV (UTF-8 with BOM), columns `vault, type, title, favorite, url, username, password, totp, notes,
+  fields`; a value a spreadsheet would run as a formula (starting with `= + - @`, tab, CR) gets a leading `'` — not in
+  the password and 2FA columns, which stay exactly as they are. A login's user name, password, 2FA key and first web
+  address in their own columns; an API key's `secret` in `password` and its `keyId` in `username` (1.6.0); everything
+  else as `name: value` lines in `fields` (a line without `name: ` continues the value before it). Vault's importer
+  recognises its own export, takes the `'` off again and reads every type back with its fields (an unknown type becomes
+  a note with everything in its text) — the same format as client-core's `exportCsv` / `parseImport` and Android's
+  `VaultImport`, so a file moves between the portal and the apps.
+* **API keys (1.6.0):** the type choice's seventh tile asks for a template (`preset`). Pasted values are recognised in
+  the frame only (`VaultLogic.detectSecret`: GitHub, AWS, Stripe, GitLab, Slack, PEM, SSH) to suggest the service and
+  the template. The expiry is worked out in the tab after the unlock (`expiryInfo`, `dueSummaries`): a notice above
+  the list, a mark per row, the filter "Läuft bald ab", a notice in the detail with "Als rotiert markieren …"
+  (`rotateEntry`: new secret, new expiry, `rotated` = today; the old value stays in the history). "Als
+  Umgebungsvariablen kopieren" (`envText`). A note whose lines look like keys (`noteSecrets`) shows them masked and
+  offers "In API-Key umwandeln …" (`noteConversion`: new entries, lines removed on request, or the note itself).
+  The generator also makes hex / base64url from 16–64 random bytes. The frame cannot clear the clipboard — the
+  detail says so (the apps clear a copied secret after 30 s).
 * **Online only:** `GET sync` pages fill an encrypted copy in memory (smaller pages when an answer is too large for
   the host), every minute again; saves go straight to `POST items` (device `Portal`). `conflict` → the newer version is
   loaded and the person chooses "Meine Fassung speichern" (on top of it; the other stays in the history) or "Als Kopie

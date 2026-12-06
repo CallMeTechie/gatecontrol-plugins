@@ -17,6 +17,7 @@ const { withHost, ANNA, MARC, WALL, MIN } = require('./helpers');
 const { createWindow } = require('./fake-dom');
 const { loadUi } = require('./load-ui');
 const { qrPicture, blankPicture, migrationUri } = require('./qr-image');
+const { L } = loadUi();
 
 const UI = path.join(__dirname, '..', 'ui');
 const ctxOf = (html) => JSON.parse(html.split('window.VA_CTX=')[1].split(';</script>')[0]);
@@ -82,8 +83,15 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
   for (const m of html.matchAll(/\{\{t:([a-z0-9_.-]+)\}\}/g)) plain.add(m[1]);
   for (const m of src.matchAll(/return '([a-z_]+\.[a-z_]+)';/g)) plain.add(m[1]); // draftError
   const dyn = [
-    ...['login', 'totp', 'note', 'card', 'wifi', 'identity'].flatMap((x) => ['type.' + x, 'new.' + x]),
+    ...['login', 'totp', 'note', 'card', 'wifi', 'identity', 'apikey'].flatMap((x) => ['type.' + x, 'new.' + x]),
     ...['username', 'password', 'totp', 'holder', 'number', 'expiry', 'cvc', 'pin', 'ssid', 'security', 'name', 'email', 'phone', 'address', 'birthday'].map((x) => 'field.' + x),
+    // 1.6.0: API keys — the detail's rows, environments, templates and their labels, quick choices, recognised formats
+    ...['service', 'secret', 'keyId', 'environment', 'scopes', 'envName', 'expires', 'created', 'rotated'].map((x) => 'field.' + x),
+    ...['production', 'staging', 'test', 'development'].map((x) => 'env.' + x),
+    ...['generic', 'github_token', 'github_actions', 'aws', 'oauth', 'ssh'].flatMap((x) => ['preset.' + x, 'preset_hint.' + x, 'apikey.secret.' + x, 'apikey.keyid.' + x, 'apikey.envname_ph.' + x]),
+    ...['30d', '90d', '1y', 'never'].map((x) => 'exp.choice_' + x),
+    ...L.KEY_KINDS.map((x) => 'detect.' + x.replace(/-/g, '_')),
+    'p.section_expiring',
     ...['read', 'write', 'manage'].flatMap((x) => ['role.' + x, 'roleHint.' + x]),
     ...['ready', 'requested', 'granted'].map((x) => 'em.status.' + x),
     ...['weak', 'fair', 'strong', 'very_strong'].map((x) => 'strength.' + x),
@@ -101,8 +109,10 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
   assert.ok(texts.de['p.session_note'].includes('5 Minuten'));
 });
 
-test('plugin.json 1.4.1: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
-  assert.equal(manifest.version, '1.5.0');
+test('plugin.json 1.6.0: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
+  assert.equal(manifest.version, '1.6.0');
+  assert.match(manifest.description.de, /API-Keys/);
+  assert.match(manifest.description.en, /API keys/);
   assert.equal(manifest.gatecontrol, '>=1.197.0', 'the Wi-Fi share on the portal start page needs tiles with qr / secret / until (1.197.0); GC.scanQr (1.196.0) is feature-detected');
   assert.deepEqual(manifest.permissions.services, ['gatecontrol-familie:wall_wifi'], 'the wall tablet\'s Wi-Fi through the Familie plugin');
   assert.equal(manifest.ui.camera, undefined, 'no camera: a sandboxed frame (opaque origin) gets none in Chromium');
@@ -121,6 +131,7 @@ test('plugin.json 1.4.1: the portal tab "Vault"; GateControl 1.197.0 (Start tile
   assert.match(changelog, /^## 1\.4\.0$/m);
   assert.match(changelog, /^## 1\.4\.1$/m);
   assert.match(changelog, /^## 1\.5\.0$/m);
+  assert.match(changelog, /^## 1\.6\.0$/m);
   await withHost({}, async (host) => {
     assert.equal(await host.portalVisible({ ...ANNA, loggedIn: true }), true);
     assert.equal(await host.portalVisible({ ...WALL, loggedIn: true, kiosk: true }), false);
@@ -943,6 +954,170 @@ test('smoke (1.5.0): „Passt zu“ under the web addresses — „Nur genau die
       byText(doc, 'button', 'Speichern').click();
       await until('saved again', () => !text(detail).includes('Passt zu') && text(detail).includes('nas.example.test'));
       assert.ok(!text(detail).includes('Nur genau dieser Adresse'));
+    } finally {
+      doc.getElementById('vp-lock-now') && doc.getElementById('vp-lock-now').click();
+    }
+  });
+});
+
+// ── 1.6.0: API keys / secrets ────────────────────────────
+// No real key anywhere: key-shaped values are built at run time from random characters.
+
+const keyRnd = (n, set = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789') => Array.from({ length: n }, () => set[require('node:crypto').randomInt(set.length)]).join('');
+const fakeGh = () => ['gh', 'p_', keyRnd(36)].join('');
+
+/** Anna's entries as an app of hers stores them: decrypted with her keys (tests only). */
+async function storedEntries(host, PW) {
+  const { VC } = loadUi();
+  const anna = { ...ANNA, portal: true, loggedIn: true };
+  const sync = (await host.request({ method: 'GET', path: 'sync', query: { since: 0 }, user: anna })).json;
+  const keys = await VC.unlock(sync.account, PW);
+  const byVault = new Map(sync.vaults.map((v) => [v.id, VC.openSealed(v.sealedKey, keys.publicKey, keys.secretKey)]));
+  return { sync, keys, byVault, entries: sync.items.filter((i) => i.state !== 'purged').map((i) => ({ id: i.id, rev: i.rev, data: VC.decryptItem(byVault.get(i.vaultId), i) })) };
+}
+
+test('smoke (1.6.0): API key — template, recognised token, detail and copies, expiry reminder, rotate, a note turned into keys, a later version\'s entry read-only', async () => {
+  await withHost({}, async (host) => {
+    const { doc, f, PW } = await openPortal(host, ANNA);
+    const detail = doc.getElementById('vp-detail');
+    const rows = doc.getElementById('vp-rows');
+    const dialog = doc.getElementById('vp-dialog');
+    const field = (label) => detail.querySelectorAll('.vp-field').find((x) => x.firstChild && x.firstChild.textContent === label);
+    const today = L.localDay(Date.now());
+    try {
+      // "Neu" → the seventh tile → "Welche Art von Schlüssel?"
+      doc.getElementById('vp-new').click();
+      const tiles = doc.querySelectorAll('.vp-type').map((b) => b.lastChild.textContent);
+      assert.deepEqual(tiles, ['Login', '2FA-Code', 'Notiz', 'Karte', 'WLAN', 'Identität', 'API-Key / Secret']);
+      doc.querySelectorAll('.vp-type').find((b) => b.lastChild.textContent === 'API-Key / Secret').click();
+      assert.ok(text(dialog).includes('Welche Art von Schlüssel?'));
+      assert.deepEqual(dialog.querySelectorAll('.vp-vrow').map((b) => b.querySelector('b').textContent), ['Allgemein', 'GitHub-Token', 'GitHub-Actions-Secret', 'AWS-Zugangsschlüssel', 'OAuth-Client', 'SSH-Schlüssel']);
+      assert.ok(text(dialog).includes('bekannte Präfixe'));
+      dialog.querySelectorAll('.vp-vrow').find((b) => b.getAttribute('data-preset') === 'github-token').click();
+      assert.ok(dialog.hidden);
+      assert.ok(text(detail).includes('Neuer API-Key'));
+      const seg = field('Vorlage').querySelectorAll('button');
+      assert.deepEqual(seg.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent), ['GitHub-Token']);
+      assert.equal(field('Erstellt am').querySelectorAll('input')[0].value, today, '„Erstellt am“ = today');
+      type(field('Titel').querySelectorAll('input')[0], 'GitHub Token Build');
+      // pasting a token: recognised in the tab, "Dienst" suggested
+      const TOKEN = fakeGh();
+      const tokenIn = field('Token').querySelectorAll('input')[0];
+      assert.equal(tokenIn.type, 'password', 'masked while typing');
+      type(tokenIn, TOKEN);
+      assert.equal(text(field('Token').querySelector('.vp-hint')), 'Sieht aus wie ein GitHub Personal Access Token (classic) – „Dienst“ vorgeschlagen. Geprüft nur in diesem Tab.');
+      assert.equal(field('Dienst / Anbieter').querySelectorAll('input')[0].value, 'GitHub');
+      const env = field('Umgebung').querySelectorAll('select')[0];
+      assert.deepEqual(env.querySelectorAll('option').map((o) => o.textContent), ['—', 'Produktion', 'Staging', 'Test', 'Entwicklung']);
+      env.value = 'production';
+      env.dispatchEvent({ type: 'change' });
+      type(field('Berechtigungen / Scopes').querySelectorAll('input')[0], 'repo, workflow');
+      field('Läuft ab am').querySelectorAll('button').find((b) => b.textContent === '90 Tage').click();
+      assert.equal(field('Läuft ab am').querySelectorAll('input')[0].value, L.addDays(today, 90));
+      assert.ok(text(field('Läuft ab am')).includes('Der Server kennt das Datum nicht.'));
+      type(field('Variablenname').querySelectorAll('input')[0], 'GH_TOKEN');
+      assert.ok(text(field('Websites')).includes('beim automatischen Ausfüllen nicht vorgeschlagen'));
+      byText(doc, 'button', 'Speichern').click();
+      await until('saved', toastIs(doc, 'Gespeichert.'));
+      // the detail: rows, masked token, three copies, the honest clipboard notice
+      for (const s of ['API-Key / Secret · Persönlich', 'Dienst', 'GitHub', 'Umgebung', 'Produktion', 'Berechtigungen', 'repo', 'workflow', 'Variablenname', 'GH_TOKEN', 'Läuft ab', 'in 90 Tagen', 'Erstellt']) assert.ok(text(detail).includes(s), s);
+      assert.ok(!text(detail).includes(TOKEN), 'masked');
+      byText(doc, 'button', 'Token kopieren').click();
+      assert.equal(doc.copied.pop(), TOKEN);
+      byText(doc, 'button', 'Als Umgebungsvariablen kopieren').click();
+      assert.equal(doc.copied.pop(), `GH_TOKEN=${TOKEN}`);
+      assert.ok(text(detail).includes('kann die Zwischenablage nicht zuverlässig leeren'));
+      assert.ok(text(rows).includes('GitHub · Produktion'), 'the list row: service · environment');
+      assert.ok(rows.querySelector('.vp-av').querySelector('svg'), 'a key instead of a letter');
+      assert.ok(!JSON.stringify(f.calls).includes(TOKEN), 'the server never sees the token');
+      let stored = await storedEntries(host, PW);
+      const gh = stored.entries.find((e) => e.data.title === 'GitHub Token Build');
+      assert.deepEqual(gh.data, {
+        v: 1, type: 'apikey', title: 'GitHub Token Build', urls: [], apps: [], custom: [],
+        fields: { created: today, environment: 'production', envName: 'GH_TOKEN', expires: L.addDays(today, 90), preset: 'github-token', scopes: 'repo, workflow', secret: TOKEN, service: 'GitHub' },
+      }, 'the same entry JSON as client-core / Android');
+
+      // the expiry draws near: the notice above the list, the mark, "Läuft bald ab", the notice in the detail
+      byText(doc, 'button', 'Bearbeiten').click();
+      type(field('Läuft ab am').querySelectorAll('input')[0], L.addDays(today, 3));
+      byText(doc, 'button', 'Speichern').click();
+      await until('saved soon', () => text(doc.getElementById('vp-list-banner')).includes('1 API-Key läuft bald ab.'));
+      assert.ok(text(rows).includes('läuft in 3 Tagen ab'));
+      assert.ok(text(detail).includes('Läuft in 3 Tagen ab ('));
+      navTo(doc, 'Läuft bald ab');
+      assert.ok(text(rows).includes('Läuft bald ab · nach Datum') && text(rows).includes('in 3 Tagen'));
+      rows.querySelectorAll('button')[0].click();
+      // "Als rotiert markieren …": a new value and expiry; the old one stays in the history
+      byText(doc, 'button', 'Als rotiert markieren …').click();
+      assert.ok(text(dialog).includes('Schlüssel erneuert?'));
+      const NEW = fakeGh();
+      const newIn = dialog.querySelectorAll('input')[0];
+      type(newIn, TOKEN);
+      assert.equal(text(dialog.querySelector('.vp-hint')), 'Gleicher Wert wie bisher');
+      type(newIn, NEW);
+      assert.ok(text(dialog).includes('Anderer Wert als bisher'));
+      dialog.querySelectorAll('button').find((b) => b.textContent === '1 Jahr').click();
+      dialog.querySelectorAll('button').find((b) => b.textContent === 'Speichern').click();
+      await until('rotated', toastIs(doc, 'Neuer Wert gespeichert.'));
+      assert.ok(text(detail).includes('Zuletzt rotiert') && !text(detail).includes('Läuft in 3 Tagen'));
+      assert.ok(!text(doc.getElementById('vp-list-banner')).includes('API-Key'), 'nothing due any more');
+      stored = await storedEntries(host, PW);
+      const rot = stored.entries.find((e) => e.data.title === 'GitHub Token Build');
+      assert.deepEqual([rot.data.fields.secret, rot.data.fields.rotated, rot.data.fields.expires], [NEW, today, L.expiryChoice('1y', today)]);
+
+      // a note with keys in it → two new API keys, the lines leave the note
+      navTo(doc, 'Alle');
+      const WX = `wx_${keyRnd(28)}1a`;
+      const GT = fakeGh();
+      await newEntry(doc, 'Notiz', { Titel: 'Server-Notizen', Notiz: `Build-Rechner\nGITHUB_TOKEN=${GT}\nWetter-API Key: ${WX}\nläuft ab 31.03.2027\nTelefon Support: +49 151 00000000` });
+      assert.ok(text(doc.getElementById('vp-list-banner')).includes('1 Notiz sieht aus, als enthielte sie API-Keys.'));
+      assert.ok(text(detail).includes('Diese Notiz enthält 2 Werte, die wie API-Keys aussehen.'));
+      assert.ok(!text(detail).includes(GT) && !text(detail).includes(WX) && text(detail).includes('Telefon Support'), 'the found values masked in the note');
+      byText(doc, 'button', 'In API-Key umwandeln …').click();
+      assert.ok(text(dialog).includes('Notiz in API-Key umwandeln'));
+      assert.ok(text(dialog).includes('GitHub (am Präfix erkannt)') && text(dialog).includes(`ghp_${'•'.repeat(12)}${GT.slice(-4)}`));
+      assert.ok(!text(dialog).includes(GT), 'only masked in the preview');
+      const svc = dialog.querySelectorAll('input').find((i) => i.type === 'text');
+      type(svc, 'Wetterdienst');
+      dialog.querySelectorAll('button').find((b) => b.textContent === '2 API-Keys anlegen').click();
+      await until('converted', toastIs(doc, '2 API-Keys angelegt.'));
+      stored = await storedEntries(host, PW);
+      const byTitle = (t) => stored.entries.find((e) => e.data.title === t).data;
+      assert.deepEqual(byTitle('GITHUB_TOKEN').fields, { created: today, envName: 'GITHUB_TOKEN', preset: 'github-token', secret: GT, service: 'GitHub' });
+      assert.deepEqual(byTitle('Wetter-API Key').fields, { created: today, expires: '2027-03-31', preset: 'generic', secret: WX, service: 'Wetterdienst' });
+      assert.equal(byTitle('Server-Notizen').notes, 'Build-Rechner\nTelefon Support: +49 151 00000000');
+
+      // the generator's random bytes for a secret of one's own
+      doc.getElementById('vp-new').click();
+      doc.querySelectorAll('.vp-type').find((b) => b.lastChild.textContent === 'API-Key / Secret').click();
+      dialog.querySelectorAll('.vp-vrow')[0].click();
+      field('Secret').querySelectorAll('button').find((b) => b.getAttribute('aria-label') === 'Secret erzeugen').click();
+      const gen = detail.querySelector('.vp-gen');
+      assert.equal(gen.querySelectorAll('select')[0].value, 'hex');
+      const out = gen.querySelectorAll('input')[0].value;
+      assert.match(out, /^[0-9a-f]{64}$/);
+      assert.ok(text(gen).includes('Sehr stark · 256 Bit · 64 Zeichen') && text(gen).includes('Länge: 32 Bytes'));
+      byText(doc, 'button', 'Übernehmen').click();
+      assert.equal(field('Secret').querySelectorAll('input')[0].value, out);
+      byText(doc, 'button', 'Abbrechen').click();
+      (await until('discard?', () => dialog.querySelectorAll('button').find((b) => b.textContent === 'Verwerfen'))).click();
+
+      // an entry of a later version (another app wrote it): listed read-only, every field masked, never saved over
+      const { VC } = loadUi();
+      const pv = stored.sync.vaults.find((v) => v.kind === 'personal');
+      const fid = VC.newId();
+      const blob = VC.encryptItemBytes(stored.byVault.get(pv.id), { vaultId: pv.id, itemId: fid, rev: 1 }, VC.utf8(JSON.stringify({ v: 1, type: 'spaceship', title: 'Zukunft', fields: { warp: 'neun-komma-neun' }, notes: 'sichtbar' })));
+      const put = await host.request({ method: 'POST', path: 'items', user: { ...ANNA, portal: true, loggedIn: true }, body: { items: [{ id: fid, vaultId: pv.id, blob, keyRev: pv.keyRev, baseRev: 0 }] } });
+      assert.equal(put.json.results[0].ok, true);
+      doc.dispatchEvent({ type: 'visibilitychange' });
+      await until('later entry listed', () => text(rows).includes('Zukunft'));
+      assert.ok(text(rows).includes('Unbekannte Art – nur lesen') && text(rows).includes('App aktualisieren'));
+      assert.ok(!text(doc.getElementById('vp-list-banner')).includes('ließ sich nicht öffnen'), 'not "unreadable" any more');
+      rows.querySelectorAll('button').find((b) => b.textContent.includes('Zukunft')).click();
+      assert.ok(text(detail).includes('Diese Art von Eintrag kennt diese Version noch nicht.'));
+      assert.ok(text(detail).includes('Unbekannte Art „spaceship“') && text(detail).includes('Nur lesen') && text(detail).includes('sichtbar'));
+      assert.ok(!text(detail).includes('neun-komma-neun'), 'every field masked');
+      assert.ok(!detail.querySelectorAll('button').some((b) => b.textContent === 'Bearbeiten'), 'no editing');
     } finally {
       doc.getElementById('vp-lock-now') && doc.getElementById('vp-lock-now').click();
     }

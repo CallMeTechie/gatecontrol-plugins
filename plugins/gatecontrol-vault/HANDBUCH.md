@@ -1,9 +1,9 @@
-<!-- version: 1.5.0 -->
+<!-- version: 1.6.0 -->
 # Vault
 
 ## Was das Plugin kann
 
-- **Passwort-Manager auf deinem eigenen Server:** Logins, 2FA-Codes, Notizen, Karten, WLAN-Zugänge und Identitäten.
+- **Passwort-Manager auf deinem eigenen Server:** Logins, 2FA-Codes, Notizen, Karten, WLAN-Zugänge, Identitäten sowie API-Keys und Secrets.
 - **Ende-zu-Ende verschlüsselt:** Ver- und entschlüsselt wird nur in den GateControl-Apps (Android, Windows) und im Portal-Tab „Vault“ im Browser. Der Server speichert nur Daten, die er nicht lesen kann – auch kein Administrator.
 - **Persönlicher Tresor** und **geteilte Tresore** (z. B. Familie, Team) mit Rollen.
 - **Offline** in den Apps, Abgleich ohne VPN über die normale Adresse des Servers.
@@ -31,13 +31,32 @@ Für Administratoren gibt es nichts einzurichten. Die Admin-Seite **„Übersich
 
 ### Einträge
 
-- **„Neu“** legt einen Eintrag an: Login, 2FA-Code, Notiz, Karte, WLAN oder Identität, mit eigenen Feldern und dem Passwort-Generator.
+- **„Neu“** legt einen Eintrag an: Login, 2FA-Code, Notiz, Karte, WLAN, Identität oder API-Key / Secret, mit eigenen Feldern und dem Passwort-Generator.
 - Geheime Felder bleiben verdeckt, bis du **„Anzeigen“** klickst. **„Kopieren“** legt den Wert in die Zwischenablage.
 - 2FA: neben dem 2FA-Schlüssel **„QR-Code aus Bild“** (Bild wählen, Screenshot mit Strg+V einfügen oder hineinziehen) oder **„Mit Kamera scannen“**. Auch der Export aus Google Authenticator wird erkannt.
 - **„Passt zu“** (unter den Websites): „Ganzer Domain (Standard)“ schlägt den Eintrag auf allen Adressen derselben Domain vor, „Nur genau dieser Adresse“ nur auf genau dem eingetragenen Host (ohne Port, `www.` zählt als eigener Host). Nützlich, wenn unter einer Domain mehrere Dienste laufen, z. B. `nas.example.test` und `cloud.example.test`. Passt ein Host genau, steht der Eintrag vor denen mit nur gleicher Domain.
 - WLAN-Einträge zeigen einen **QR-Code** zum Verbinden; „Verstecktes Netz“ für ein Netz, das seinen Namen nicht ausstrahlt.
 - **Papierkorb:** Gelöschtes bleibt 30 Tage. **Verlauf:** die letzten 10 Fassungen eines Eintrags.
 - **Importieren / Exportieren:** Import aus anderen Passwort-Managern; der Export als CSV ist **unverschlüsselt** – das Portal warnt vorher und fragt noch einmal nach dem Hauptpasswort.
+
+### API-Keys und Secrets {#api-keys}
+
+Für API-Tokens, Schlüsselpaare (z. B. AWS, OAuth-Client), CI-Secrets und SSH-Schlüssel gibt es die Art **„API-Key / Secret“**:
+
+- **„Neu“ › „API-Key / Secret“** fragt zuerst nach der **Vorlage**: Allgemein, GitHub-Token, GitHub-Actions-Secret, AWS-Zugangsschlüssel, OAuth-Client oder SSH-Schlüssel. Die Vorlage ändert nur Feldnamen und Vorschläge.
+- Felder: **Dienst / Anbieter** (steht in der Liste und wird durchsucht), das **Secret** (verdeckt, auch mehrzeilig wie ein privater Schlüssel), **Umgebung** (Produktion, Staging, Test, Entwicklung), **Key-ID / Client-ID**, **Berechtigungen / Scopes** (nur zur Übersicht), **Variablenname**, **Läuft ab am** mit Erinnerung, **Erstellt am** und **Zuletzt rotiert**.
+- **Eingefügt, erkannt:** Bekannte Formate (z. B. GitHub `ghp_` / `github_pat_`, AWS `AKIA`, Stripe, GitLab, Slack, PEM- und SSH-Schlüssel) werden **nur im Browser-Tab bzw. in der App** erkannt; Vault schlägt dann Dienst und Vorlage vor. Nichts davon wird verschickt.
+- **Kopieren:** das Secret, die Key-ID oder **„Als Umgebungsvariablen kopieren“** (`NAME=wert`, bei AWS beide Variablen). Die Apps leeren kopierte Secrets nach 30 Sekunden aus der Zwischenablage; der Portal-Tab kann das nicht zuverlässig – überschreibe die Zwischenablage nach dem Einfügen.
+- **Secret erzeugen:** Der Generator kann zusätzlich **Hex** und **Base64url** aus 16–64 zufälligen Bytes – für eigene Secrets (Webhook, Signatur). Tokens eines Anbieters kommen vom Anbieter.
+- **Ablauf-Erinnerung:** 7, 14 (Standard) oder 30 Tage vorher, oder aus. Erinnert wird **nur nach dem Entsperren** – im Portal-Tab mit einem Hinweis über der Liste, einer Markierung am Eintrag und dem Filter **„Läuft bald ab“**. Der Server kennt kein Datum und schickt keine Mitteilung.
+- **Rotieren:** „Als rotiert markieren …“ bzw. „Neuen Wert eintragen …“ nimmt den neuen Wert und ein neues Ablaufdatum; „Zuletzt rotiert“ wird heute. Der alte Wert bleibt im Verlauf (letzte 10 Fassungen).
+- **Notizen mit Schlüsseln:** Erkennt Vault in einer Notiz Zeilen wie `GITHUB_TOKEN=…` oder `Wetter-API Key: …`, bietet die Notiz **„In API-Key umwandeln …“** an – als neue Einträge (die Zeilen verlassen auf Wunsch die Notiz) oder die Notiz selbst wird zum API-Key.
+- API-Keys werden beim **automatischen Ausfüllen nie vorgeschlagen**.
+- **Import / Export:** Der CSV-Export enthält API-Keys (Secret in der Spalte `password`, Key-ID in `username`, der Rest in `fields`); Portal und Apps lesen die Datei gegenseitig ohne Verlust. SSH-Schlüssel aus Bitwarden werden zu API-Keys mit der Vorlage „SSH-Schlüssel“.
+
+> **Mindestversionen der Apps:** Android **1.175.0**, Windows Pro **1.132.0**, Windows Community **1.53.0**. Ältere Apps zeigen API-Keys **nicht an** (sie melden „ließ sich nicht öffnen“), lassen sie aber unverändert – auch beim Schlüsselwechsel eines Tresors. Notfallzugriff und CSV-Export einer älteren App enthalten sie nicht. Aktualisiere deshalb alle Geräte, bevor du API-Keys anlegst.
+
+**Einträge einer neueren Version:** Kennt diese Version eine Art von Eintrag noch nicht, zeigt der Portal-Tab ihn schreibgeschützt mit verdeckten Feldern („App aktualisieren“) statt ihn auszublenden; geändert wird er hier nicht, verloren geht nichts.
 
 ### Tresore teilen
 
@@ -83,8 +102,21 @@ Das braucht GateControl 1.196.0 oder neuer. „QR-Code aus Bild“ geht immer.
 **Beim Speichern meldet Vault eine neuere Fassung.**
 Jemand hat den Eintrag inzwischen geändert. Wähle „Meine Fassung speichern“ (die andere bleibt im Verlauf) oder speichere als Kopie.
 
+**Ein API-Key fehlt in der App.**
+Die App ist älter als Android 1.175.0, Windows Pro 1.132.0 bzw. Windows Community 1.53.0. Nach dem Update erscheint er; er ging nicht verloren.
+
+**Warum erinnert mich der Server nicht an ablaufende Schlüssel?**
+Das Ablaufdatum ist Ende-zu-Ende verschlüsselt – der Server kennt es nicht. Erinnert wird in der App und im Portal-Tab, sobald Vault entsperrt ist.
+
 **Die WLAN-Karte auf dem Tablet zeigt ein altes Passwort.**
 Eine Freigabe ist eine Kopie. Nach einer Änderung am Eintrag bietet der Eintrag „Aktualisieren“ an.
+
+## Neu in 1.6.0
+
+- **API-Keys und Secrets** als eigene Art mit Vorlagen (GitHub, GitHub Actions, AWS, OAuth, SSH), Erkennung bekannter Formate im Tab, **Ablauf-Erinnerung** nach dem Entsperren, Filter **„Läuft bald ab“**, **Rotieren**, „Als Umgebungsvariablen kopieren“ und **„In API-Key umwandeln“** für Notizen. Siehe [API-Keys und Secrets](#api-keys).
+- Generator: **Hex / Base64url** aus zufälligen Bytes.
+- Einträge einer neueren Version werden schreibgeschützt angezeigt statt ausgeblendet.
+- Apps: ab Android 1.175.0, Windows Pro 1.132.0, Windows Community 1.53.0.
 
 ## Neu in 1.5.0
 

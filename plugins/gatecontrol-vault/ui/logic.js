@@ -9,7 +9,11 @@
  *   - 2FA codes (TOTP, RFC 6238; HMAC from ui/vendor/noble.js), the password generator and its strength estimate;
  *   - 1.2.0: the text of a scanned 2FA QR code (otpauth://totp, Google Authenticator's otpauth-migration export);
  *   - import of other password managers' exports, the CSV export, the Wi-Fi QR text;
- *   - list, detail and edit helpers of the page (search, sections, drafts, labels).
+ *   - list, detail and edit helpers of the page (search, sections, drafts, labels);
+ *   - 1.6.0: the type "apikey" (API key / secret) — fields, the formats recognised in this tab, the expiry and its
+ *     reminder, "Als Umgebungsvariablen kopieren", notes with keys in them, random bytes (hex / base64url), and
+ *     entries of a type a later version brings (kept, shown read-only, never saved here). The same rules and
+ *     formats as client-core (src/utils/vault.js) and Android (VaultApiKey.kt), so an export moves between them.
  * Random numbers: crypto.getRandomValues. Nothing in here is sent anywhere or kept.
  */
 (function (root) {
@@ -20,7 +24,9 @@
   var EMERGENCY_ID_RE = /^[0-9a-f]{24}$/;
   var CODE_RE = /^[A-Za-z0-9_]{1,60}$/;
   var ROLES = ['read', 'write', 'manage'];
-  var TYPES = ['login', 'totp', 'note', 'card', 'wifi', 'identity'];
+  var TYPES = ['login', 'totp', 'note', 'card', 'wifi', 'identity', 'apikey'];
+  // 1.6.0: the type of a later version — kept and shown read-only (normalizeEntry keepUnknown)
+  var TYPE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
   var ITEM_STATES = ['live', 'trash', 'purged'];
   var EMERGENCY_STATES = ['ready', 'requested', 'granted'];
   var WAIT_CHOICES = [24, 48, 168, 336, 720];
@@ -37,6 +43,12 @@
     card: [{ key: 'holder' }, { key: 'number', secret: true }, { key: 'expiry' }, { key: 'cvc', secret: true }, { key: 'pin', secret: true }],
     wifi: [{ key: 'ssid' }, { key: 'password', secret: true }, { key: 'security' }, { key: 'hidden', check: true }],
     identity: [{ key: 'name' }, { key: 'email' }, { key: 'phone' }, { key: 'address', multiline: true }, { key: 'birthday' }],
+    // 1.6.0: the detail's order; the form of an API key is its own (portal.js apikeyForm). remind and preset are no rows.
+    apikey: [
+      { key: 'service' }, { key: 'environment', env: true }, { key: 'keyId', mono: true }, { key: 'secret', secret: true, multiline: true },
+      { key: 'envName', mono: true }, { key: 'scopes', chips: true }, { key: 'expires', expiry: true }, { key: 'created', day: true },
+      { key: 'rotated', day: true }, { key: 'remind', quiet: true }, { key: 'preset', quiet: true },
+    ],
   };
 
   var isObj = function (v) { return !!v && typeof v === 'object' && !Array.isArray(v); };
@@ -293,11 +305,15 @@
   var ENTRY_KNOWN = new Set(['v', 'type', 'title', 'fav', 'notes', 'urls', 'match', 'apps', 'fields', 'custom']);
   var strings = function (a) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && x.trim() !== ''; }) : []; };
 
-  /** An entry's plaintext in the shape every platform writes; unknown keys kept; null for another version / type. */
-  function normalizeEntry(input) {
+  /**
+   * An entry's plaintext in the shape every platform writes; unknown keys kept; null for another version / type —
+   * unless opts.keepUnknown (1.6.0: a decrypted entry of a type a later version brings: shown read-only, never saved).
+   */
+  function normalizeEntry(input, opts) {
     if (!isObj(input)) return null;
     if (input.v !== undefined && input.v !== 1) return null;
-    if (TYPES.indexOf(input.type) < 0) return null;
+    var later = isObj(opts) && opts.keepUnknown === true && typeof input.type === 'string' && TYPE_RE.test(input.type);
+    if (TYPES.indexOf(input.type) < 0 && !later) return null;
     var out = {};
     Object.keys(input).forEach(function (k) {
       if (!ENTRY_KNOWN.has(k) && input[k] !== undefined) Object.defineProperty(out, k, { value: clone(input[k]), enumerable: true, writable: true, configurable: true });
@@ -327,6 +343,8 @@
 
   var field = function (d, k) { return d && d.fields && typeof d.fields[k] === 'string' ? d.fields[k] : ''; };
   var entryUsername = function (d) { return field(d, 'username') || field(d, 'email'); };
+  /** A type this version can show and save (else: an entry of a later version, read-only). */
+  var isKnownType = function (type) { return TYPES.indexOf(type) >= 0; };
 
   /** The second line of a list row — never a secret. */
   function entrySubtitle(d) {
@@ -338,6 +356,7 @@
       }
       case 'wifi': return [field(d, 'ssid'), field(d, 'security')].filter(Boolean).join(' · ');
       case 'identity': return field(d, 'name') || field(d, 'email');
+      case 'apikey': return field(d, 'service') || field(d, 'envName');
       default: return '';
     }
   }
@@ -347,11 +366,379 @@
     var d = e.data;
     var sub = entrySubtitle(d);
     var host = d.urls.map(urlHost).filter(Boolean)[0] || null;
-    return {
+    var out = {
       id: e.id, vaultId: e.vaultId, rev: e.rev, type: d.type, title: d.title, subtitle: sub, username: entryUsername(d),
       urls: d.urls.slice(0, 20), host: host, fav: d.fav === true, trashed: e.trashed === true,
       sub: [sub, host && host !== sub ? host : ''].filter(Boolean).join(' · '),
+      known: isKnownType(d.type),
     };
+    if (d.type === 'apikey') Object.assign(out, apikeySummary(d), { sub: sub });
+    if (d.type === 'note') out.secretNotes = noteSecrets(d.notes).items.length;
+    return out;
+  }
+
+  // ── API key / secret (type 'apikey', 1.6.0) ──────────────
+  //
+  // An API token, a key pair (AWS, OAuth client), a CI secret or an SSH key. Fields (all strings, all optional) — the
+  // same as client-core (src/utils/vault.js APIKEY_FIELDS) and Android (VaultApiKey.kt):
+  //   service      provider ("GitHub", "AWS") — shown in the list and searched
+  //   secret       the value (masked; several lines allowed, e.g. a private key)
+  //   keyId        Access Key ID / Client-ID / public key — not secret
+  //   environment  production | staging | test | development
+  //   scopes       "repo, workflow" — overview only, nothing is checked
+  //   envName      the variable name it is used under ("GH_TOKEN")
+  //   expires      ISO day "2027-03-05"; remind: days before it ("0" = no reminder, missing = 14)
+  //   created, rotated  ISO days
+  //   preset       generic | github-token | github-actions | aws | oauth | ssh — only labels and suggestions
+  // Deliberately no `password` / `username`: an API key is never offered for a login form. Reminders are worked out in
+  // this tab after the unlock; the server never learns a date.
+
+  var APIKEY_FIELDS = ['service', 'secret', 'keyId', 'environment', 'scopes', 'envName', 'expires', 'remind', 'created', 'rotated', 'preset'];
+  var APIKEY_ENVIRONMENTS = ['production', 'staging', 'test', 'development'];
+  var APIKEY_PRESETS = ['generic', 'github-token', 'github-actions', 'aws', 'oauth', 'ssh'];
+  var REMIND_CHOICES = [0, 7, 14, 30];
+  var REMIND_DEFAULT = 14;
+
+  /** The field keys of each type (Vault's own CSV: which "name: value" lines are fields, which are custom fields). */
+  var TYPE_FIELDS = {
+    login: ['username', 'password', 'totp'],
+    totp: ['totp'],
+    note: [],
+    card: ['holder', 'number', 'expiry', 'cvc', 'pin'],
+    wifi: ['ssid', 'password', 'security', 'hidden'],
+    identity: ['name', 'email', 'phone', 'address', 'birthday'],
+    apikey: APIKEY_FIELDS,
+  };
+
+  var pad2 = function (n) { return String(n).padStart(2, '0'); };
+
+  /** "2027-03-05" or "05.03.2027" → "2027-03-05" (a real day), else ''. */
+  function isoDay(text) {
+    if (typeof text !== 'string') return '';
+    var s = text.trim();
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    var y;
+    var mo;
+    var d;
+    if (m) { y = Number(m[1]); mo = Number(m[2]); d = Number(m[3]); }
+    else if ((m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s))) { y = Number(m[3]); mo = Number(m[2]); d = Number(m[1]); }
+    else return '';
+    var t = new Date(Date.UTC(y, mo - 1, d));
+    if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return '';
+    return y + '-' + pad2(mo) + '-' + pad2(d);
+  }
+
+  /** The local day of a moment as ISO ("2026-12-05"). */
+  function localDay(nowMs) {
+    var t = new Date(nowMs == null ? Date.now() : nowMs);
+    return t.getFullYear() + '-' + pad2(t.getMonth() + 1) + '-' + pad2(t.getDate());
+  }
+
+  /** ISO day + n days (calendar days), '' for no day. */
+  function addDays(iso, n) {
+    var day = isoDay(iso);
+    if (!day || !Number.isSafeInteger(n)) return '';
+    var p = day.split('-').map(Number);
+    var t = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+    return t.getUTCFullYear() + '-' + pad2(t.getUTCMonth() + 1) + '-' + pad2(t.getUTCDate());
+  }
+
+  /** ISO day + n years ("1 Jahr"; 29 February → 1 March). */
+  function addYears(iso, n) {
+    var day = isoDay(iso);
+    if (!day) return '';
+    var p = day.split('-').map(Number);
+    var t = new Date(Date.UTC(p[0] + n, p[1] - 1, p[2]));
+    return t.getUTCFullYear() + '-' + pad2(t.getUTCMonth() + 1) + '-' + pad2(t.getUTCDate());
+  }
+
+  var dayNo = function (iso) { var p = iso.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / 86400000; };
+
+  /** `remind` of an API key → days before the expiry (missing / unreadable: 14; "0": no reminder). */
+  function remindDays(text) {
+    if (typeof text !== 'string' || !/^\d{1,3}$/.test(text.trim())) return REMIND_DEFAULT;
+    return Math.min(365, Number(text.trim()));
+  }
+
+  /**
+   * The expiry of an API key on this device's day → null (none) or { expires, days, remind, state, reminds }: days
+   * until it (negative: past), state 'expired' (the day is over), 'soon' (within the reminder days) or 'ok';
+   * reminds: the reminder is on and the day is near or past (the list's mark, "Läuft bald ab", the notice above the
+   * list). remind 0 = switched off.
+   */
+  function expiryInfo(d, nowMs) {
+    if (!d || d.type !== 'apikey') return null;
+    var expires = isoDay(field(d, 'expires'));
+    if (!expires) return null;
+    var days = dayNo(expires) - dayNo(localDay(nowMs));
+    var remind = remindDays(field(d, 'remind'));
+    var state = days < 0 ? 'expired' : remind > 0 && days <= remind ? 'soon' : 'ok';
+    return { expires: expires, days: days, remind: remind, state: state, reminds: remind > 0 && state !== 'ok' };
+  }
+
+  /** A key id shortened for a list row ("AKIA…WXYZ"); a short one as it is. Not a secret. */
+  function keyIdHint(keyId) {
+    var s = typeof keyId === 'string' ? keyId.trim().split(/\s+/)[0] || '' : '';
+    return s.length > 12 ? s.slice(0, 4) + '…' + s.slice(-4) : s;
+  }
+
+  /** The list metadata of an API key (no secret). */
+  function apikeySummary(d) {
+    var env = field(d, 'environment');
+    return {
+      service: field(d, 'service'),
+      environment: APIKEY_ENVIRONMENTS.indexOf(env) >= 0 ? env : '',
+      preset: APIKEY_PRESETS.indexOf(field(d, 'preset')) >= 0 ? field(d, 'preset') : 'generic',
+      envName: field(d, 'envName'),
+      keyIdHint: keyIdHint(field(d, 'keyId')),
+      expires: isoDay(field(d, 'expires')) || null,
+      remind: remindDays(field(d, 'remind')),
+      hasSecret: field(d, 'secret') !== '',
+    };
+  }
+
+  var ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+  /** A value for a shell / .env line: as it is when plain, else in single quotes (POSIX). */
+  var shellValue = function (v) { return /^[A-Za-z0-9_\-.,:/+=@%]*$/.test(v) ? v : "'" + v.replace(/'/g, "'\\''") + "'"; };
+
+  /**
+   * An API key as environment variables ("Als Umgebungsvariablen kopieren"): `envName=secret`; an AWS key pair adds
+   * AWS_ACCESS_KEY_ID (and AWS_SECRET_ACCESS_KEY when no name is set). '' when there is nothing to name.
+   */
+  function envText(d) {
+    if (!d || d.type !== 'apikey') return '';
+    var secret = field(d, 'secret');
+    var name = field(d, 'envName').trim();
+    var lines = [];
+    if (field(d, 'preset') === 'aws') {
+      if (field(d, 'keyId').trim()) lines.push('AWS_ACCESS_KEY_ID=' + shellValue(field(d, 'keyId').trim()));
+      if (secret) lines.push((ENV_NAME_RE.test(name) ? name : 'AWS_SECRET_ACCESS_KEY') + '=' + shellValue(secret));
+    } else if (secret && ENV_NAME_RE.test(name)) lines.push(name + '=' + shellValue(secret));
+    return lines.join('\n');
+  }
+
+  /** Is a variable name usable (letters, digits, _; not starting with a digit)? */
+  var validEnvName = function (name) { return ENV_NAME_RE.test(str(name).trim()); };
+
+  // Known formats, recognised only in this tab. kind names the format for the hint below the field.
+  var SECRET_PREFIXES = [
+    { re: /^github_pat_[A-Za-z0-9_]{20,}$/, preset: 'github-token', service: 'GitHub', kind: 'github-fine' },
+    { re: /^ghp_[A-Za-z0-9]{20,}$/, preset: 'github-token', service: 'GitHub', kind: 'github-classic' },
+    { re: /^gho_[A-Za-z0-9]{20,}$/, preset: 'github-token', service: 'GitHub', kind: 'github-oauth' },
+    { re: /^AKIA[A-Z0-9]{16}$/, preset: 'aws', service: 'AWS', kind: 'aws-key-id' },
+    { re: /^ASIA[A-Z0-9]{16}$/, preset: 'aws', service: 'AWS', kind: 'aws-temp-key-id' },
+    { re: /^sk_live_[A-Za-z0-9]{10,}$/, preset: 'generic', service: 'Stripe', kind: 'stripe-live', environment: 'production' },
+    { re: /^sk_test_[A-Za-z0-9]{10,}$/, preset: 'generic', service: 'Stripe', kind: 'stripe-test', environment: 'test' },
+    { re: /^glpat-[A-Za-z0-9_-]{20,}$/, preset: 'generic', service: 'GitLab', kind: 'gitlab-pat' },
+    { re: /^xoxb-[A-Za-z0-9-]{10,}$/, preset: 'generic', service: 'Slack', kind: 'slack-bot' },
+    { re: /^xoxp-[A-Za-z0-9-]{10,}$/, preset: 'generic', service: 'Slack', kind: 'slack-user' },
+  ];
+  var KEY_KINDS = ['github-fine', 'github-classic', 'github-oauth', 'aws-key-id', 'aws-temp-key-id', 'stripe-live', 'stripe-test', 'gitlab-pat', 'slack-bot', 'slack-user', 'ssh-private', 'pem-private', 'pem', 'ssh-public'];
+  var PEM_HEAD_RE = /^-----BEGIN ([A-Z0-9 ]{0,40})-----/;
+  var SSH_PUBLIC_RE = /^(ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d{3}|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/=]{16,}/;
+
+  /**
+   * A pasted value → { preset, service, kind, environment? } when its format is known (GitHub ghp_ / github_pat_ /
+   * gho_, AWS AKIA / ASIA, Stripe sk_live_ / sk_test_, GitLab glpat-, Slack xoxb- / xoxp-, a PEM head, an SSH public
+   * key), else null. Only in this tab — nothing is sent anywhere.
+   */
+  function detectSecret(text) {
+    if (typeof text !== 'string') return null;
+    var s = text.trim();
+    if (!s || s.length > 16384) return null;
+    var pem = PEM_HEAD_RE.exec(s);
+    if (pem) {
+      var label = pem[1].trim();
+      if (label === 'OPENSSH PRIVATE KEY') return { preset: 'ssh', service: '', kind: 'ssh-private' };
+      if (/PRIVATE KEY$/.test(label)) return { preset: 'generic', service: '', kind: 'pem-private' };
+      return { preset: 'generic', service: '', kind: 'pem' };
+    }
+    if (SSH_PUBLIC_RE.test(s)) return { preset: 'ssh', service: '', kind: 'ssh-public' };
+    if (/\s/.test(s)) return null;
+    for (var i = 0; i < SECRET_PREFIXES.length; i++) {
+      var p = SECRET_PREFIXES[i];
+      if (p.re.test(s)) {
+        var out = { preset: p.preset, service: p.service, kind: p.kind };
+        if (p.environment) out.environment = p.environment;
+        return out;
+      }
+    }
+    return null;
+  }
+
+  /** Is a recognised kind a key's name (an AWS access key ID), not its secret? It belongs in keyId. */
+  var isKeyIdKind = function (kind) { return kind === 'aws-key-id' || kind === 'aws-temp-key-id'; };
+
+  /** A secret for a preview: its known prefix, dots and the last 4 characters ("ghp_••••••••••••WXYZ"). */
+  function maskSecret(text) {
+    var s = typeof text === 'string' ? text.trim() : '';
+    if (s.length < 16 || /\s/.test(s)) return '•'.repeat(12);
+    var m = /^([a-z]{2,8}_[a-z]{2,8}_|[a-z]{2,8}[_-]|AKIA|ASIA)/.exec(s);
+    return (m ? m[1] : '') + '•'.repeat(12) + s.slice(-4);
+  }
+
+  // „Passwort“ is not among them: a password in a note is not an API key
+  var KEY_WORD_RE = /(key|token|secret|pat\b|api|auth|bearer|credential|schl(ü|ue)ssel)/i;
+  // matched against the line with its blanks collapsed to single spaces
+  var EXPIRY_LINE_RE = /^(?:l(?:ä|ae)uft ab|g(?:ü|ue)ltig bis|ablauf(?:datum)?|expires?|expiry|valid until)(?: am| on)?:? ?(\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2})\.?$/i;
+  var unquote = function (v) { return /^(["']).*\1$/.test(v) && v.length >= 2 ? v.slice(1, -1) : v; };
+
+  /** "Wetter-API Key" → "Wetter-API"; "GITHUB_TOKEN" → "" (a variable name is not a service). */
+  function serviceOf(name) {
+    if (!name || (ENV_NAME_RE.test(name) && name === name.toUpperCase())) return '';
+    // client-core: name.replace(/[\s_-]+(key|…|pat)$/i, '').replace(/[\s_-]+$/, '').trim() — written without a
+    // regex that backtracks over a run of blanks
+    var sep = function (c) { return c === '_' || c === '-' || /\s/.test(c); };
+    var s = name;
+    var m = /(key|token|secret|schl(?:ü|ue)ssel|pat)$/i.exec(s);
+    if (m && s.length > m[0].length && sep(s.charAt(s.length - m[0].length - 1))) s = s.slice(0, s.length - m[0].length);
+    var end = s.length;
+    while (end > 0 && sep(s.charAt(end - 1))) end--;
+    return s.slice(0, end).trim();
+  }
+
+  /** Does a value without a known format still look like a key (long, no blanks, letters and digits)? */
+  var keyLike = function (value, min) { return value.length >= min && value.length <= 4096 && !/\s/.test(value) && /[A-Za-z]/.test(value) && /\d/.test(value); };
+
+  /**
+   * Lines of a note that look like API keys („In API-Key umwandeln“): `NAME=value` (also `export NAME="value"`),
+   * `Name: value` and a bare value of a known format; a following line „läuft ab 31.03.2027“ / „expires 2027-03-31“
+   * becomes the expiry of the key before it. A value counts when its format is known, or when the name says key /
+   * token / secret … and the value is long, without blanks, with letters and digits.
+   * → { items: [{ lines: [index…], title, service, preset, envName, secret, expires, environment, kind }] }
+   */
+  function noteSecrets(notes) {
+    var items = [];
+    if (typeof notes !== 'string' || !notes) return { items: items };
+    var lines = notes.split(/\r?\n/).slice(0, 2000);
+    lines.forEach(function (line, i) {
+      var s = line.trim();
+      if (!s || s.length > 4200) return;
+      var exp = s.length <= 80 ? EXPIRY_LINE_RE.exec(s.replace(/\s+/g, ' ')) : null;
+      if (exp) {
+        var last = items[items.length - 1];
+        var day = isoDay(exp[1]);
+        if (last && !last.expires && day && last.lines[last.lines.length - 1] === i - 1) {
+          last.expires = day;
+          last.lines.push(i);
+        }
+        return;
+      }
+      var m;
+      var title = '';
+      var value;
+      var envName = '';
+      if ((m = /^([A-Za-z_]\w{1,63})\s*=\s*(\S.*)$/.exec(s.replace(/^export\s+/, '')))) {
+        title = m[1]; value = unquote(m[2].trim()); envName = m[1];
+      } else if ((m = /^([^:=]{1,60}?)\s*:\s*(\S+)$/.exec(s))) {
+        title = m[1].trim(); value = unquote(m[2]);
+      } else if (!/\s/.test(s)) value = s;
+      else return;
+      var det = detectSecret(value);
+      if (!det && !(title && KEY_WORD_RE.test(title) && keyLike(value, envName ? 12 : 16))) return;
+      var service = (det && det.service) || serviceOf(title);
+      items.push({
+        lines: [i], title: title || service, service: service, preset: det ? det.preset : 'generic', envName: envName,
+        secret: value, expires: '', environment: (det && det.environment) || '', kind: det ? det.kind : '',
+      });
+    });
+    return { items: items };
+  }
+
+  /** A note without the given lines (the ones turned into API keys); blank runs collapse. */
+  function noteWithout(notes, lineIndexes) {
+    var drop = new Set(lineIndexes);
+    return str(notes).split(/\r?\n/).filter(function (_, i) { return !drop.has(i); }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  /**
+   * A note's text with the values noteSecrets() found replaced by dots (the note's read view before "Anzeigen"). Only
+   * the value itself is masked; the name, the expiry line and every other line stay as they are.
+   */
+  function noteMasked(notes, items) {
+    var lines = str(notes).split(/\r?\n/);
+    (items || []).forEach(function (it) {
+      var i = it.lines[0];
+      if (lines[i] !== undefined && it.secret) lines[i] = lines[i].split(it.secret).join('•'.repeat(14));
+    });
+    return lines.join('\n');
+  }
+
+  /**
+   * "In API-Key umwandeln" — what becomes of a note (client-core VaultService.convertNote, the same fields): mode 'new'
+   * → one new API key per pick (title, service as picked or found), and with `remove` the picked lines leave the note;
+   * mode 'replace' → the note itself becomes the API key (exactly one pick), the other lines stay its note.
+   * picks: [{ index, title?, service? }] → { entries: [data], note: data | null } or null (nothing valid to do).
+   */
+  function noteConversion(noteData, picks, o) {
+    var x = o || {};
+    var mode = x.mode === 'replace' ? 'replace' : x.mode === 'new' ? 'new' : null;
+    if (!noteData || noteData.type !== 'note' || !mode) return null;
+    var found = noteSecrets(noteData.notes).items;
+    var seen = new Set();
+    var chosen = [];
+    (Array.isArray(picks) ? picks : []).forEach(function (p) {
+      var it = p && Number.isSafeInteger(p.index) ? found[p.index] : null;
+      if (!it || seen.has(p.index)) return;
+      seen.add(p.index);
+      chosen.push({ it: it, title: typeof p.title === 'string' ? p.title.trim() : '', service: typeof p.service === 'string' ? p.service.trim() : null });
+    });
+    if (!chosen.length || (mode === 'replace' && chosen.length !== 1)) return null;
+    var day = x.today || localDay();
+    var fieldsOf = function (c) {
+      return nonEmpty({ preset: c.it.preset, service: c.service === null ? c.it.service : c.service, secret: c.it.secret, envName: c.it.envName, expires: c.it.expires, environment: c.it.environment, created: day });
+    };
+    var used = [];
+    chosen.forEach(function (c) { used = used.concat(c.it.lines); });
+    var rest = noteWithout(noteData.notes, used);
+    var base = clone(noteData);
+    if (mode === 'replace') {
+      base.type = 'apikey';
+      base.fields = fieldsOf(chosen[0]);
+      if (rest) base.notes = rest; else delete base.notes;
+      return { entries: [], note: normalizeEntry(base) };
+    }
+    var entries = chosen.map(function (c) {
+      return normalizeEntry({ v: 1, type: 'apikey', title: c.title || c.it.title || c.it.service || 'API-Key', fields: fieldsOf(c) });
+    });
+    var note = null;
+    if (x.remove !== false) {
+      if (rest) base.notes = rest; else delete base.notes;
+      note = normalizeEntry(base);
+    }
+    return { entries: entries, note: note };
+  }
+
+  /**
+   * "Schlüssel erneuert" / "Neuen Wert eintragen": the new secret, the new expiry ('' = none) and "Zuletzt rotiert" =
+   * today. The earlier value stays in the history (the server keeps the last 10 versions).
+   */
+  function rotateEntry(d, secret, expires, today) {
+    var out = clone(d);
+    out.fields = Object.assign({}, out.fields || {}, { secret: str(secret), rotated: today || localDay() });
+    var e = isoDay(str(expires));
+    if (e) out.fields.expires = e; else delete out.fields.expires;
+    return normalizeEntry(out);
+  }
+
+  /**
+   * The quick choices below "Läuft ab am" from `from` (today): '30d', '90d', '1y' → an ISO day; 'never' → ''.
+   */
+  function expiryChoice(choice, from) {
+    var base = from || localDay();
+    if (choice === '30d') return addDays(base, 30);
+    if (choice === '90d') return addDays(base, 90);
+    if (choice === '1y') return addYears(base, 1);
+    return '';
+  }
+
+  /** The summaries whose reminder is due (expired or within its days), soonest (most overdue) first. */
+  function dueSummaries(list, nowMs) {
+    return (list || []).filter(function (e) {
+      if (e.trashed || e.type !== 'apikey' || !e.expires) return false;
+      var x = expiryInfo({ type: 'apikey', fields: { expires: e.expires, remind: String(e.remind) } }, nowMs);
+      return !!(x && x.reminds);
+    }).sort(function (a, b) { return a.expires < b.expires ? -1 : a.expires > b.expires ? 1 : 0; });
   }
 
   // ── 2FA codes (TOTP, RFC 6238) ───────────────────────────
@@ -480,6 +867,21 @@
   }
 
   var B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+  /** Bytes → base64url without padding. */
+  function base64url(bytes) {
+    var out = '';
+    var acc = 0;
+    var bits = 0;
+    for (var i = 0; i < bytes.length; i++) {
+      acc = (acc << 8) | bytes[i];
+      bits += 8;
+      while (bits >= 6) { bits -= 6; out += B64_CHARS[(acc >> bits) & 63]; }
+      acc &= (1 << bits) - 1;
+    }
+    if (bits > 0) out += B64_CHARS[(acc << (6 - bits)) & 63];
+    return out.replace(/\+/g, '-').replace(/\//g, '_');
+  }
 
   /** Base64 (standard or URL-safe, padding optional) → bytes, or null. */
   function base64Bytes(text) {
@@ -634,9 +1036,16 @@
   var pick = function (s) { return s[randomInt(s.length)]; };
   var clampInt = function (v, min, max, def) { return Number.isSafeInteger(v) ? Math.min(max, Math.max(min, v)) : def; };
 
+  var BYTE_FORMATS = ['hex', 'base64url'];
+
+  /**
+   * Generator options with defaults. 1.6.0: format 'chars' (default) | 'hex' | 'base64url' with bytes 16–64 (32) —
+   * random bytes for a secret of one's own (webhook, signature), written as hex or base64url without padding.
+   */
   function generatorOptions(o) {
     var x = isObj(o) ? o : {};
     return {
+      format: BYTE_FORMATS.indexOf(x.format) >= 0 ? x.format : 'chars', bytes: clampInt(x.bytes, 16, 64, 32),
       words: x.words === true, length: clampInt(x.length, 8, 64, 20), upper: x.upper !== false, digits: x.digits !== false,
       symbols: x.symbols !== false, avoidAmbiguous: x.avoidAmbiguous === true, wordCount: clampInt(x.wordCount, 3, 8, 4),
     };
@@ -646,6 +1055,13 @@
   function generatePassword(opts) {
     var o = generatorOptions(opts);
     var i;
+    if (o.format !== 'chars') {
+      var buf = new Uint8Array(o.bytes);
+      root.crypto.getRandomValues(buf);
+      var text = o.format === 'hex' ? Array.from(buf).map(function (b) { return pad2(b.toString(16)); }).join('') : base64url(buf);
+      buf.fill(0);
+      return text;
+    }
     if (o.words) {
       var list = [];
       for (i = 0; i < o.wordCount; i++) {
@@ -844,6 +1260,15 @@
         var address = [s('address1'), s('address2'), [s('postalCode'), s('city')].filter(Boolean).join(' '), s('country')].filter(function (x) { return x.trim(); }).join(', ');
         return entry('identity', name, assign(base, { fields: nonEmpty({ name: full, email: s('email'), phone: s('phone'), address: address }) }));
       }
+      case 5: {
+        // 1.6.0: an SSH key → an API key with the preset "SSH-Schlüssel": private key as the secret, public key as the key id
+        var k = isObj(i.sshKey) ? i.sshKey : {};
+        var fp = sget(k, 'keyFingerprint') || '';
+        return entry('apikey', name, assign(base, {
+          custom: fp ? [{ name: 'Fingerprint', value: fp, secret: false }].concat(base.custom) : base.custom,
+          fields: nonEmpty({ preset: 'ssh', secret: sget(k, 'privateKey') || '', keyId: sget(k, 'publicKey') || '' }),
+        }));
+      }
       default: return null;
     }
   }
@@ -897,6 +1322,7 @@
     var rows = csvRows(text);
     if (rows.length < 2) return { ok: false, code: 'unknown' };
     var header = rows[0].map(function (h) { return h.trim().toLowerCase(); });
+    if (header.join(',') === EXPORT_COLUMNS.join(',')) return ownCsv(rows);
     var col = {};
     Object.keys(CSV_COLUMNS).forEach(function (k) {
       var n = CSV_COLUMNS[k].filter(function (x) { return header.indexOf(x) >= 0; })[0];
@@ -904,15 +1330,7 @@
     });
     if (col.password < 0 && col.notes < 0) return { ok: false, code: 'unknown' };
     var source = 'CSV';
-    // Vault's own export (exportCsv): the formula escape of the other columns comes off again
-    var own = header.join(',') === EXPORT_COLUMNS.join(',');
-    if (own) {
-      source = 'Vault';
-      rows = rows.slice(0, 1).concat(rows.slice(1).map(function (r) {
-        return r.map(function (cell, i) { return EXPORT_VERBATIM.indexOf(header[i]) >= 0 ? cell : unFormula(cell); });
-      }));
-    }
-    else if (header.indexOf('login_uri') >= 0) source = 'Bitwarden';
+    if (header.indexOf('login_uri') >= 0) source = 'Bitwarden';
     else if (header.indexOf('httprealm') >= 0) source = 'Firefox';
     else if (header.indexOf('group') >= 0) source = 'KeePass';
     else if (header.indexOf('otpauth') >= 0) source = '1Password';
@@ -934,6 +1352,60 @@
     return { ok: true, source: source, entries: out.filter(Boolean) };
   }
 
+  /**
+   * Vault's own export (exportCsv; the apps write the same): every type with its fields again (1.6.0 — before, logins
+   * and notes only). The formula escape of the other columns comes off; `fields` holds "name: value" lines (a line
+   * without "name: " continues the value before it): the type's field keys go to fields, `url:` / `app:` to the web
+   * addresses / programs, the rest to custom fields. An API key's secret is in `password`, its key id in `username`.
+   * A type this version does not know becomes a note with everything in its text. Same rules as client-core.
+   */
+  function ownCsv(rows) {
+    var out = [];
+    var at = function (r, k) {
+      var i = EXPORT_COLUMNS.indexOf(k);
+      var cell = r[i] === undefined ? '' : r[i];
+      return EXPORT_VERBATIM.indexOf(k) >= 0 ? cell : unFormula(cell);
+    };
+    rows.slice(1).forEach(function (r) {
+      var type = at(r, 'type').trim();
+      var title = at(r, 'title');
+      var fields = {};
+      var urls = at(r, 'url').trim() ? [at(r, 'url').trim()] : [];
+      var apps = [];
+      var custom = [];
+      var pairs = [];
+      at(r, 'fields').split(/\r?\n/).forEach(function (line) {
+        var m = /^([^:\n]{1,60}): ?(.*)$/.exec(line);
+        if (m) pairs.push([m[1], m[2]]);
+        else if (pairs.length) pairs[pairs.length - 1][1] += '\n' + line;
+      });
+      var known = Object.prototype.hasOwnProperty.call(TYPE_FIELDS, type) ? TYPE_FIELDS[type] : null;
+      pairs.forEach(function (kv) {
+        if (kv[0] === 'url') urls.push(kv[1]);
+        else if (kv[0] === 'app') apps.push(kv[1]);
+        else if (known && known.indexOf(kv[0]) >= 0) fields[kv[0]] = kv[1];
+        else custom.push({ name: kv[0], value: kv[1], secret: false });
+      });
+      var user = at(r, 'username');
+      var pass = at(r, 'password');
+      if (type === 'apikey') {
+        if (user) fields.keyId = user;
+        if (pass) fields.secret = pass;
+      } else {
+        if (user && known && known.indexOf('username') >= 0) fields.username = user;
+        if (pass && known && known.indexOf('password') >= 0) fields.password = pass;
+      }
+      if (at(r, 'totp') && known && known.indexOf('totp') >= 0) fields.totp = at(r, 'totp');
+      var base = { title: title, fav: at(r, 'favorite').trim() === '1', notes: at(r, 'notes'), urls: urls, apps: apps, custom: custom };
+      if (known) out.push(entry(type, title, assign(base, { fields: nonEmpty(fields) })));
+      else {
+        var rest = [at(r, 'fields'), user && 'username: ' + user, pass && 'password: ' + pass].filter(Boolean).join('\n');
+        out.push(entry('note', title, assign(base, { notes: [base.notes, rest].filter(function (x) { return x.trim(); }).join('\n\n') })));
+      }
+    });
+    return { ok: true, source: 'Vault', entries: out.filter(function (e) { return e && (e.title.trim() || Object.keys(e.fields).length || e.notes); }) };
+  }
+
   /** An export of another password manager → { ok: true, source, entries } | { ok: false, code: 'encrypted' | 'unknown' }. */
   function parseImport(text) {
     if (typeof text !== 'string') return { ok: false, code: 'unknown' };
@@ -949,6 +1421,7 @@
       withTotp: n(function (e) { return field(e, 'totp'); }),
       notes: n(function (e) { return e.type === 'note'; }),
       cards: n(function (e) { return e.type === 'card'; }),
+      apikeys: n(function (e) { return e.type === 'apikey'; }),
     };
   }
 
@@ -989,19 +1462,22 @@
   /**
    * Decrypted entries [{ data, vaultName }] → CSV text (UTF-8 with BOM, CRLF): one row per entry; a login's user
    * name, password, 2FA key and first web address in their own columns (other password managers and this
-   * importer read them), everything else of the entry as "name: value" lines in `fields`.
+   * importer read them); 1.6.0: an API key's secret in `password` and its key id in `username` (client-core and
+   * Android the same); everything else of the entry as "name: value" lines in `fields`.
    */
   function exportCsv(list) {
     var lines = [EXPORT_COLUMNS.join(',')];
-    list.forEach(function (x) {
-      var d = x.data;
-      var own = ['username', 'password', 'totp'];
+    (Array.isArray(list) ? list : []).forEach(function (x) {
+      var d = x && x.data;
+      if (!d) return;
+      var api = d.type === 'apikey';
+      var own = api ? ['keyId', 'secret'] : ['username', 'password', 'totp'];
       var rest = [];
       Object.keys(d.fields || {}).forEach(function (k) { if (own.indexOf(k) < 0) rest.push(k + ': ' + d.fields[k]); });
-      d.urls.slice(1).forEach(function (u) { rest.push('url: ' + u); });
-      d.apps.forEach(function (a) { rest.push('app: ' + a); });
-      d.custom.forEach(function (c) { rest.push((c.name || 'field') + ': ' + c.value); });
-      lines.push([x.vaultName, d.type, d.title, d.fav ? '1' : '', d.urls[0] || '', field(d, 'username'), field(d, 'password'), field(d, 'totp'), d.notes || '', rest.join('\n')]
+      (d.urls || []).slice(1).forEach(function (u) { rest.push('url: ' + u); });
+      (d.apps || []).forEach(function (a) { rest.push('app: ' + a); });
+      (d.custom || []).forEach(function (c) { rest.push((c.name || 'field') + ': ' + c.value); });
+      lines.push([x.vaultName || '', d.type, d.title, d.fav ? '1' : '', (d.urls || [])[0] || '', field(d, api ? 'keyId' : 'username'), field(d, api ? 'secret' : 'password'), api ? '' : field(d, 'totp'), d.notes || '', rest.join('\n')]
         .map(function (v, i) { return csvCell(v, EXPORT_COLUMNS[i]); }).join(','));
     });
     return '\uFEFF' + lines.join('\r\n') + '\r\n';
@@ -1101,26 +1577,33 @@
 
   var fold = function (s) { return str(s).toLocaleLowerCase('de-DE').normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
 
-  /** Does a summary match the search (every word in title, sub line, user name, host or a web address)? */
+  /**
+   * Does a summary match the search (every word in title, sub line, user name, host or a web address; 1.6.0 an API
+   * key's service, variable name and environment too — never its secret)?
+   */
   function matches(e, query) {
     var words = fold(query).split(/\s+/).filter(Boolean);
     if (!words.length) return true;
-    var hay = fold([e.title, e.subtitle, e.username, e.host].concat(e.urls || []).join('\n'));
+    var hay = fold([e.title, e.subtitle, e.username, e.host, e.service, e.envName, e.environment].concat(e.urls || []).join('\n'));
     return words.every(function (w) { return hay.indexOf(w) >= 0; });
   }
 
+  var FILTERS = ['all', 'favorites', 'trash', 'expiring'];
+
   /**
-   * The middle list: { vaultId | 'all' | 'favorites' | 'trash', query } over summaries → sections
-   * [{ key: 'favorites' | 'all' | 'trash', items }]; favourites first (no search, all or one vault).
+   * The middle list: { vaultId | 'all' | 'favorites' | 'trash' | 'expiring', query, now } over summaries → sections
+   * [{ key: 'favorites' | 'all' | 'trash' | 'expiring', items }]; favourites first (no search, all or one vault).
+   * 1.6.0 'expiring' ("Läuft bald ab"): API keys whose reminder is due, by their day.
    */
   function listSections(summaries, filter) {
     var f = filter || {};
     var q = str(f.query).trim();
+    if (f.vaultId === 'expiring') return [{ key: 'expiring', items: dueSummaries(summaries, f.now).filter(function (e) { return matches(e, q); }) }];
     var trash = f.vaultId === 'trash';
     var list = summaries.filter(function (e) {
       if (e.trashed !== trash) return false;
       if (f.vaultId === 'favorites' && !e.fav) return false;
-      if (f.vaultId && ['all', 'favorites', 'trash'].indexOf(f.vaultId) < 0 && e.vaultId !== f.vaultId) return false;
+      if (f.vaultId && FILTERS.indexOf(f.vaultId) < 0 && e.vaultId !== f.vaultId) return false;
       return matches(e, q);
     });
     if (trash) return [{ key: 'trash', items: list }];
@@ -1137,10 +1620,16 @@
     return n.length >= 4 ? '•••• ' + n.slice(-4) : mask(value);
   }
 
-  /** A new entry's draft. */
-  function emptyDraft(type, vaultId) {
+  /** A new entry's draft. 1.6.0: an API key gets its preset (template) and "Erstellt am" = today. */
+  function emptyDraft(type, vaultId, o) {
+    var x = o || {};
     var tp = TYPES.indexOf(type) >= 0 ? type : 'login';
-    return { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], match: null, apps: [], fields: {}, custom: [], extra: {} };
+    var fields = {};
+    if (tp === 'apikey') {
+      fields.preset = APIKEY_PRESETS.indexOf(x.preset) >= 0 ? x.preset : 'generic';
+      fields.created = x.today || localDay();
+    }
+    return { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], match: null, apps: [], fields: fields, custom: [], extra: {} };
   }
 
   /** A decrypted entry ({ id, vaultId, data }) → draft (unknown keys kept in `extra`). */
@@ -1180,6 +1669,14 @@
       var val = str(d.fields[k]);
       if (val.trim() !== '') fields[k] = k === 'totp' ? val.trim() : val;
     });
+    if (d.type === 'apikey') {
+      // ISO days only; a variable name without blanks; no reminder setting without a day
+      ['expires', 'created', 'rotated'].forEach(function (k) { if (fields[k]) { var day = isoDay(fields[k]); if (day) fields[k] = day; else delete fields[k]; } });
+      if (fields.envName) fields.envName = fields.envName.trim();
+      if (fields.service) fields.service = fields.service.trim();
+      if (fields.keyId) fields.keyId = fields.keyId.trim();
+      if (!fields.expires) delete fields.remind;
+    }
     out.fields = fields;
     out.custom = (d.custom || []).map(function (c) { return { name: str(c.name).trim(), value: str(c.value), secret: c.secret === true }; })
       .filter(function (c) { return c.name !== '' || c.value !== ''; });
@@ -1192,6 +1689,10 @@
     if (!str(draft.title).trim()) return 'edit.title_required';
     if (!draft.vaultId) return 'err.invalid';
     if (draft.fields && str(draft.fields.totp).trim() && !parseTotp(draft.fields.totp)) return 'totp.invalid';
+    if (draft.type === 'apikey' && draft.fields) {
+      if (str(draft.fields.envName).trim() && !validEnvName(draft.fields.envName)) return 'apikey.env_invalid';
+      if (['expires', 'created'].some(function (k) { return str(draft.fields[k]).trim() && !isoDay(draft.fields[k]); })) return 'apikey.day_invalid';
+    }
     return null;
   }
 
@@ -1258,6 +1759,12 @@
     csvRows: csvRows, parseImport: parseImport, importCounts: importCounts, duplicateFlags: duplicateFlags,
     exportCsv: exportCsv, fieldOn: fieldOn, wifiQrText: wifiQrText, wifiOf: wifiOf, wifiText: wifiText, wifiSame: wifiSame, parseShares: parseShares, shareLeft: shareLeft, qrMatrix: qrMatrix,
     letter: letter, tone: tone, matches: matches, listSections: listSections, mask: mask, maskedNumber: maskedNumber,
+    isKnownType: isKnownType, APIKEY_FIELDS: APIKEY_FIELDS, APIKEY_ENVIRONMENTS: APIKEY_ENVIRONMENTS, APIKEY_PRESETS: APIKEY_PRESETS,
+    REMIND_CHOICES: REMIND_CHOICES, REMIND_DEFAULT: REMIND_DEFAULT, TYPE_FIELDS: TYPE_FIELDS, KEY_KINDS: KEY_KINDS,
+    isoDay: isoDay, localDay: localDay, addDays: addDays, addYears: addYears, remindDays: remindDays, expiryInfo: expiryInfo,
+    keyIdHint: keyIdHint, apikeySummary: apikeySummary, envText: envText, validEnvName: validEnvName, detectSecret: detectSecret,
+    isKeyIdKind: isKeyIdKind, maskSecret: maskSecret, noteSecrets: noteSecrets, noteWithout: noteWithout, noteMasked: noteMasked,
+    noteConversion: noteConversion, rotateEntry: rotateEntry, expiryChoice: expiryChoice, dueSummaries: dueSummaries, base64url: base64url,
     emptyDraft: emptyDraft, draftFrom: draftFrom, draftToData: draftToData, draftError: draftError, draftChanged: draftChanged,
     recoveryGroups: recoveryGroups, recoveryComplete: recoveryComplete, waitParts: waitParts, remaining: remaining, candidates: candidates,
   });
