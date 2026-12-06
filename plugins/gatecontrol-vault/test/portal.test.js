@@ -92,6 +92,8 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
     ...['30d', '90d', '1y', 'never'].map((x) => 'exp.choice_' + x),
     ...L.KEY_KINDS.map((x) => 'detect.' + x.replace(/-/g, '_')),
     'p.section_expiring',
+    // 1.7.0: tags — what an import calls its folders
+    ...['folders', 'collections', 'groups', 'tags', 'mixed'].map((x) => 'import.take_' + x),
     ...['read', 'write', 'manage'].flatMap((x) => ['role.' + x, 'roleHint.' + x]),
     ...['ready', 'requested', 'granted'].map((x) => 'em.status.' + x),
     ...['weak', 'fair', 'strong', 'very_strong'].map((x) => 'strength.' + x),
@@ -105,12 +107,13 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
     if (k.endsWith('.') || k.endsWith('_')) continue;
     for (const l of ['de', 'en']) assert.ok(texts[l][k], `${l}: ${k}`);
   }
-  for (const k of [...plural, 'em.hours', 'em.days']) for (const l of ['de', 'en']) for (const f of ['one', 'other']) assert.ok(texts[l][`${k}.${f}`], `${l}: ${k}.${f}`);
+  const dynPlural = ['tags.change_in', 'tags.change_n', 'tags.drop_in', 'tags.drop_n', 'tags.renamed', 'tags.removed'];
+  for (const k of [...plural, ...dynPlural, 'em.hours', 'em.days']) for (const l of ['de', 'en']) for (const f of ['one', 'other']) assert.ok(texts[l][`${k}.${f}`], `${l}: ${k}.${f}`);
   assert.ok(texts.de['p.session_note'].includes('5 Minuten'));
 });
 
-test('plugin.json 1.6.0: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
-  assert.equal(manifest.version, '1.6.0');
+test('plugin.json 1.7.0: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
+  assert.equal(manifest.version, '1.7.0');
   assert.match(manifest.description.de, /API-Keys/);
   assert.match(manifest.description.en, /API keys/);
   assert.equal(manifest.gatecontrol, '>=1.197.0', 'the Wi-Fi share on the portal start page needs tiles with qr / secret / until (1.197.0); GC.scanQr (1.196.0) is feature-detected');
@@ -132,6 +135,7 @@ test('plugin.json 1.6.0: the portal tab "Vault"; GateControl 1.197.0 (Start tile
   assert.match(changelog, /^## 1\.4\.1$/m);
   assert.match(changelog, /^## 1\.5\.0$/m);
   assert.match(changelog, /^## 1\.6\.0$/m);
+  assert.match(changelog, /^## 1\.7\.0$/m);
   await withHost({}, async (host) => {
     assert.equal(await host.portalVisible({ ...ANNA, loggedIn: true }), true);
     assert.equal(await host.portalVisible({ ...WALL, loggedIn: true, kiosk: true }), false);
@@ -514,7 +518,8 @@ test('smoke: emergency access between two portal tabs (request, approve, open re
     const anna = await openPortal(host, ANNA);
     try {
       // Marc: a login, and Anna as a trusted person
-      await newEntry(marc.doc, 'Login', { Titel: 'Sparkasse', Benutzername: 'marc.b', Passwort: 'Tresor-Geheim-1' });
+      await newEntry(marc.doc, 'Login', { Titel: 'Sparkasse', Benutzername: 'marc.b', Passwort: 'Tresor-Geheim-1', Tags: 'Bank' });
+      await newEntry(marc.doc, 'Notiz', { Titel: 'Einkauf', Notiz: 'Milch' });
       navTo(marc.doc, 'Notfallzugriff');
       const md = marc.doc.getElementById('vp-detail');
       (await until('people', () => md.querySelectorAll('.vp-vrow').find((b) => b.textContent.includes('Anna')))).click();
@@ -541,13 +546,24 @@ test('smoke: emergency access between two portal tabs (request, approve, open re
       await until('emergency view', () => text(anna.doc.getElementById('vp-rows')).includes('Sparkasse'));
       assert.ok(text(anna.doc.getElementById('vp-nav')).includes('Vault von Marc'));
       assert.ok(anna.doc.getElementById('vp-new').hidden, 'nothing to add there');
-      anna.doc.getElementById('vp-rows').querySelectorAll('button')[0].click();
+      anna.doc.getElementById('vp-rows').querySelectorAll('.vp-row').find((b) => text(b).includes('Sparkasse')).click();
       assert.ok(text(ad).includes('marc.b') && text(ad).includes('Notfallzugriff · nur lesen'));
       assert.ok(!ad.querySelectorAll('button').some((b) => b.textContent === 'Bearbeiten' || b.textContent === 'In den Papierkorb'), 'read only');
+      // 1.7.0: tags read-only, the bar filters the emergency view too (worked out from its own entries)
+      const abar = anna.doc.getElementById('vp-tagbar');
+      assert.deepEqual(abar.querySelectorAll('.vp-tchip').map((b) => b.textContent), ['Bank 1', 'Ohne Tag 1']);
+      assert.ok(!text(abar).includes('Verwalten'), 'nothing to manage there');
+      assert.ok(!ad.querySelectorAll('button').some((b) => b.getAttribute('aria-label') === 'Tags bearbeiten'));
+      ad.querySelectorAll('.vp-rtag').find((b) => b.textContent === 'Bank').click();
+      assert.ok(!text(anna.doc.getElementById('vp-rows')).includes('Einkauf') && text(anna.doc.getElementById('vp-rows')).includes('Sparkasse'));
+      assert.equal(text(anna.doc.getElementById('vp-filterline')), 'Alle Tresore · Tag Bank · 1 von 2 EinträgenFilter zurücksetzen');
+      byText(anna.doc, 'button', 'Filter zurücksetzen').click();
+      assert.ok(anna.doc.getElementById('vp-filterline').hidden);
       byText(anna.doc, 'button', 'Passwort kopieren').click();
       assert.equal(anna.doc.copied.pop(), 'Tresor-Geheim-1');
       navTo(anna.doc, 'Zurück zu meinem Vault');
       assert.ok(!text(anna.doc.getElementById('vp-rows')).includes('Sparkasse'));
+      assert.ok(anna.doc.getElementById('vp-tagbar').hidden, 'Anna has no tags: no bar');
       // the other types: a 2FA code (title from the otpauth label, the code counting down), a card (masked number)
       await newEntry(anna.doc, '2FA-Code', { '2FA-Schlüssel (otpauth-Link oder Base32)': 'otpauth://totp/GitHub:anna?secret=JBSWY3DPEHPK3PXP&issuer=GitHub' });
       assert.ok(text(anna.doc.getElementById('vp-rows')).includes('GitHub'));
@@ -1118,6 +1134,255 @@ test('smoke (1.6.0): API key — template, recognised token, detail and copies, 
       assert.ok(text(detail).includes('Unbekannte Art „spaceship“') && text(detail).includes('Nur lesen') && text(detail).includes('sichtbar'));
       assert.ok(!text(detail).includes('neun-komma-neun'), 'every field masked');
       assert.ok(!detail.querySelectorAll('button').some((b) => b.textContent === 'Bearbeiten'), 'no editing');
+    } finally {
+      doc.getElementById('vp-lock-now') && doc.getElementById('vp-lock-now').click();
+    }
+  });
+});
+
+// ── 1.7.0: tags ──────────────────────────────────────────
+
+test('smoke (1.7.0): tags — chips and suggestions in the form, detail and rows, the filter bar, „Tags verwalten“ (read-only vault, trash, a conflict), import, export, lock', async () => {
+  await withHost({}, async (host) => {
+    const { doc, f, PW } = await openPortal(host, ANNA);
+    const detail = doc.getElementById('vp-detail');
+    const rows = doc.getElementById('vp-rows');
+    const bar = doc.getElementById('vp-tagbar');
+    const line = doc.getElementById('vp-filterline');
+    const dialog = doc.getElementById('vp-dialog');
+    const anna = { ...ANNA, portal: true, loggedIn: true };
+    const chips = () => bar.querySelectorAll('.vp-tchip').map((b) => b.textContent);
+    const rowTitles = () => rows.querySelectorAll('.vp-row-t').map((x) => x.textContent);
+    const tagInput = () => detail.querySelector('.vp-tagin').querySelectorAll('input')[0];
+    const key = (el, k) => el.dispatchEvent({ type: 'keydown', key: k });
+    const tagsOf = async (title) => (await storedEntries(host, PW)).entries.find((e) => e.data.title === title).data.tags;
+    try {
+      assert.ok(bar.hidden, 'no tags yet: no bar');
+      // a shared vault "Eltern"
+      navTo(doc, 'Tresore & Teilen');
+      type(detail.querySelector('input'), 'Eltern');
+      byText(doc, 'button', 'Anlegen').click();
+      await until('vault', () => text(detail).includes('Mitglieder · 1'));
+      navTo(doc, 'Alle');
+      // the form: Enter and comma take a tag, Backspace removes the last chip
+      doc.getElementById('vp-new').click();
+      doc.querySelectorAll('.vp-type').find((b) => b.lastChild.textContent === 'Login').click();
+      type(detail.querySelectorAll('.vp-field').find((x) => x.firstChild.textContent === 'Titel').querySelector('input'), 'Online-Banking');
+      const tagField = detail.querySelectorAll('.vp-field').find((x) => x.getAttribute('data-field') === 'tags');
+      assert.ok(text(tagField).includes('Noch keine Tags – Namen tippen und Enter drücken.'));
+      const favIdx = detail.querySelectorAll('.vp-field,.vp-check').findIndex((x) => text(x) === 'Favorit');
+      assert.equal(detail.querySelectorAll('.vp-field,.vp-check').indexOf(tagField), favIdx - 1, '„Tags“ right before „Favorit“');
+      type(tagInput(), ' #Bank ');
+      key(tagInput(), 'Enter');
+      type(tagInput(), 'Finanzen');
+      key(tagInput(), ',');
+      type(tagInput(), 'Weg');
+      key(tagInput(), 'Enter');
+      assert.deepEqual(tagField.querySelectorAll('.vp-rtag').map((x) => x.textContent), ['Bank', 'Finanzen', 'Weg']);
+      key(tagInput(), 'Backspace');
+      assert.deepEqual(tagField.querySelectorAll('.vp-rtag').map((x) => x.textContent), ['Bank', 'Finanzen']);
+      type(tagInput(), 'Privat, Arbeit');
+      tagField.querySelectorAll('.vp-rtag').find((x) => x.firstChild.textContent === 'Privat').querySelector('button').click();
+      byText(doc, 'button', 'Speichern').click();
+      await until('saved', toastIs(doc, 'Gespeichert.'));
+      assert.deepEqual(await tagsOf('Online-Banking'), ['Arbeit', 'Bank', 'Finanzen'], 'stored sorted; what was still typed is taken on save');
+      // the detail: a row "Tags" with chips that filter
+      const tagRow = detail.querySelectorAll('.vp-frow').find((r) => r.firstChild.textContent === 'Tags');
+      assert.deepEqual(tagRow.querySelectorAll('.vp-rtag').map((b) => b.textContent), ['Arbeit', 'Bank', 'Finanzen']);
+      assert.ok(tagRow.querySelectorAll('button').some((b) => b.getAttribute('aria-label') === 'Tags bearbeiten'));
+      // suggestions: the existing spelling wins; the target vault first, then the others
+      doc.getElementById('vp-new').click();
+      doc.querySelectorAll('.vp-type').find((b) => b.lastChild.textContent === 'Karte').click();
+      type(detail.querySelectorAll('.vp-field').find((x) => x.firstChild.textContent === 'Titel').querySelector('input'), 'Kreditkarte');
+      type(tagInput(), 'ban');
+      const sugg = detail.querySelector('.vp-sugg');
+      assert.ok(!sugg.hidden);
+      assert.deepEqual(sugg.querySelectorAll('button').map((b) => b.textContent), ['Bank1 Eintrag', 'Neuer Tag „ban“Enter']);
+      assert.equal(text(sugg.querySelector('.vp-sugg-h')), 'In „Persönlich“');
+      assert.equal(text(sugg.querySelector('mark')), 'Ban');
+      type(tagInput(), 'bank');
+      key(tagInput(), 'Enter');
+      assert.deepEqual(detail.querySelector('.vp-tagin').querySelectorAll('.vp-rtag').map((x) => x.firstChild.textContent), ['Bank'], '„bank“ → „Bank“');
+      tagInput().dispatchEvent({ type: 'focus' });
+      assert.deepEqual(sugg.querySelectorAll('button').map((b) => b.textContent), ['Arbeit1 Eintrag', 'Finanzen1 Eintrag'], 'empty field: the vault\'s most used');
+      byText(doc, 'button', 'Speichern').click();
+      await until('saved card', toastIs(doc, 'Gespeichert.'));
+      doc.getElementById('vp-toast').textContent = '';
+      await newEntry(doc, 'Notiz', { Titel: 'Server-Notizen', Notiz: 'Rack 2' });
+      await newEntry(doc, 'Login', { Titel: 'Videothek', Benutzername: 'nutzer01', Tags: 'Streaming' });
+      navTo(doc, 'Eltern');
+      await newEntry(doc, 'Login', { Titel: 'Mediathek', Benutzername: 'familie', Tags: 'streaming' });
+      assert.deepEqual(await tagsOf('Mediathek'), ['Streaming'], 'the spelling of the other vault');
+      // the bar: counts in the chosen vault, „Ohne Tag“, AND with the vault and the search
+      navTo(doc, 'Alle');
+      assert.ok(!bar.hidden);
+      assert.deepEqual(chips(), ['Arbeit 1', 'Bank 2', 'Finanzen 1', 'Streaming 2', 'Ohne Tag 1']);
+      assert.ok(text(bar).includes('Verwalten'));
+      const row = rows.querySelectorAll('.vp-row').find((r) => text(r).includes('Online-Banking'));
+      assert.deepEqual(row.querySelector('.vp-rtags').querySelectorAll('.vp-rtag').map((x) => x.textContent), ['Arbeit', 'Bank', '+1'], 'two tags and „+1“');
+      bar.querySelectorAll('.vp-tchip').find((b) => b.textContent === 'Bank 2').click();
+      assert.deepEqual(rowTitles(), ['Kreditkarte', 'Online-Banking']);
+      assert.equal(text(line), 'Alle Tresore · Tag Bank · 2 von 5 EinträgenFilter zurücksetzen');
+      bar.querySelectorAll('.vp-tchip').find((b) => b.textContent.startsWith('Ohne Tag')).click();
+      assert.deepEqual(rowTitles(), ['Server-Notizen']);
+      bar.querySelectorAll('.vp-tchip').find((b) => b.textContent === 'Streaming 2').click();
+      navTo(doc, 'Persönlich');
+      assert.deepEqual(rowTitles(), ['Videothek']);
+      assert.deepEqual(chips(), ['Arbeit 1', 'Bank 2', 'Finanzen 1', 'Streaming 1', 'Ohne Tag 1'], 'counted in the vault; the choice stays');
+      navTo(doc, 'Eltern');
+      assert.equal(text(line), 'Tresor Eltern · Tag Streaming · 1 von 1 EintragFilter zurücksetzen');
+      bar.querySelectorAll('.vp-tchip').find((b) => b.textContent === 'Streaming 1').click();
+      navTo(doc, 'Persönlich');
+      bar.querySelectorAll('.vp-tchip').find((b) => b.textContent === 'Finanzen 1').click();
+      navTo(doc, 'Eltern');
+      assert.equal(text(rows), 'Keine Einträge mit Tag „Finanzen“ in „Eltern“.Filter zurücksetzen');
+      assert.deepEqual(chips(), ['Finanzen 0', 'Streaming 1'], 'tags with no hit hidden, except the chosen one');
+      byText(doc, 'button', 'Filter zurücksetzen').click();
+      assert.deepEqual(rowTitles(), ['Mediathek']);
+      navTo(doc, 'Alle');
+      type(doc.getElementById('vp-q'), 'finanz');
+      assert.deepEqual(rowTitles(), ['Online-Banking'], 'tags are searched');
+      type(doc.getElementById('vp-q'), '');
+      // a chip in the detail filters the list
+      rows.querySelectorAll('.vp-row').find((r) => text(r).includes('Online-Banking')).click();
+      detail.querySelectorAll('.vp-frow').find((r) => r.firstChild.textContent === 'Tags').querySelectorAll('button').find((b) => b.textContent === 'Finanzen').click();
+      assert.deepEqual(rowTitles(), ['Online-Banking']);
+      assert.ok(text(line).includes('Tag Finanzen'));
+      byText(doc, 'button', 'Filter zurücksetzen').click();
+
+      // „Eltern“ becomes read-only for this tab (as if the manager had changed the role)
+      let readOnly = null;
+      const call = f.gc.call;
+      f.gc.call = (m, p, b) => call(m, p, b).then((r) => {
+        if (readOnly && String(p).startsWith('sync')) for (const v of r.vaults || []) if (v.id === readOnly) v.role = 'read';
+        return r;
+      });
+      readOnly = (await storedEntries(host, PW)).sync.vaults.find((v) => v.kind === 'shared').id;
+      doc.dispatchEvent({ type: 'visibilitychange' });
+      rows.querySelectorAll('.vp-row').find((r) => text(r).includes('Mediathek')).click();
+      await until('read only', () => text(detail).includes('Nur lesen'));
+      assert.ok(!detail.querySelectorAll('button').some((b) => b.getAttribute('aria-label') === 'Tags bearbeiten'));
+
+      // the card into the trash; another device changes the login meanwhile (a conflict for the rename)
+      rows.querySelectorAll('.vp-row').find((r) => text(r).includes('Kreditkarte')).click();
+      byText(doc, 'button', 'In den Papierkorb').click();
+      await until('trashed', () => !rowTitles().includes('Kreditkarte'));
+      const st = await storedEntries(host, PW);
+      const ob = st.entries.find((e) => e.data.title === 'Online-Banking');
+      const item = st.sync.items.find((i) => i.id === ob.id);
+      const vault = st.sync.vaults.find((v) => v.id === item.vaultId);
+      const { VC } = loadUi();
+      const other = { ...ob.data, tags: [...ob.data.tags, 'Handy'], notes: 'vom Telefon' };
+      const put = await host.request({ method: 'POST', path: 'items', user: anna, body: { items: [{ id: ob.id, vaultId: vault.id, blob: VC.encryptItem(st.byVault.get(vault.id), { vaultId: vault.id, itemId: ob.id, rev: ob.rev + 1 }, other), keyRev: vault.keyRev, baseRev: ob.rev }] } });
+      assert.equal(put.json.results[0].ok, true);
+
+      // „Tags verwalten“: every tag with its count and vaults; rename across the vaults one may write
+      navTo(doc, 'Tags verwalten');
+      assert.ok(text(detail).includes('4 Tags in 3 Einträgen.'), text(detail));
+      const trow = (tag) => detail.querySelectorAll('.vp-trow').find((r) => r.getAttribute('data-tag') === tag);
+      assert.equal(text(trow('Streaming').querySelector('.vp-trow-tx').lastChild), '2 Einträge · Persönlich 1 · Eltern 1 (nur lesen)');
+      assert.ok(text(detail).includes('1 Eintrag hat keinen Tag.'));
+      trow('Bank').querySelectorAll('button').find((b) => b.getAttribute('aria-label') === 'Umbenennen').click();
+      assert.ok(text(dialog).includes('Tag „Bank“ umbenennen'));
+      assert.ok(text(dialog).includes('Ändert 2 Einträge in „Persönlich“.'), text(dialog));
+      assert.ok(text(dialog).includes('Jede Änderung legt eine neue Fassung im Verlauf an.'));
+      const nameIn = dialog.querySelectorAll('input')[0];
+      type(nameIn, 'Finanzen');
+      assert.ok(text(dialog).includes('„Finanzen“ gibt es schon – beide Tags werden zusammengeführt.'));
+      type(nameIn, 'Geld');
+      byText(doc, 'button', 'Umbenennen').click();
+      await until('renamed', toastIs(doc, '2 Einträge geändert.'));
+      const after = await storedEntries(host, PW);
+      const by = (t) => after.entries.find((e) => e.data.title === t);
+      assert.deepEqual(by('Online-Banking').data.tags, ['Arbeit', 'Finanzen', 'Geld', 'Handy'], 'the newer version changed again after the conflict');
+      assert.equal(by('Online-Banking').data.notes, 'vom Telefon', 'nothing of the other device lost');
+      assert.deepEqual(by('Kreditkarte').data.tags, ['Geld'], 'the trash too');
+      assert.equal(after.sync.items.find((i) => i.id === by('Kreditkarte').id).state, 'trash', 'and it stays there');
+      assert.equal(by('Kreditkarte').rev, 2, 'a new version in the history');
+      assert.ok(dialog.hidden);
+      assert.ok(trow('Geld') && !trow('Bank'));
+      // remove: the read-only vault keeps it and is named
+      trow('Streaming').querySelectorAll('button').find((b) => b.getAttribute('aria-label') === 'Entfernen').click();
+      assert.ok(text(dialog).includes('Der Tag wird von 1 Eintrag in „Persönlich“ entfernt.'));
+      assert.ok(text(dialog).includes('1 Eintrag in „Eltern“ (nur lesen) behält „Streaming“.'));
+      byText(doc, 'button', 'Von 1 Eintrag entfernen').click();
+      await until('removed', toastIs(doc, 'Tag von 1 Eintrag entfernt.'));
+      const rem = await storedEntries(host, PW);
+      assert.ok(!('tags' in rem.entries.find((e) => e.data.title === 'Videothek').data), 'the last tag gone: no key');
+      assert.deepEqual(rem.entries.find((e) => e.data.title === 'Mediathek').data.tags, ['Streaming']);
+      // „Anzeigen“ → the list by that tag
+      trow('Geld').querySelectorAll('button').find((b) => b.textContent === 'Anzeigen').click();
+      assert.deepEqual(rowTitles(), ['Online-Banking']);
+      byText(doc, 'button', 'Filter zurücksetzen').click();
+
+      // import: Bitwarden folders become tags (on), one more tag for all; KeePass's recycle bin left out unless chosen
+      navTo(doc, 'Importieren / Exportieren');
+      const pick = (content) => {
+        const input = doc.getElementById('vp-file');
+        byText(doc, 'button', 'Datei wählen').click();
+        input.files = [{ size: content.length, text: async () => content }];
+        input.onchange();
+      };
+      pick(JSON.stringify({ encrypted: false, folders: [{ id: 'f1', name: 'Arbeit/Server' }], items: [
+        { type: 1, name: 'Build', folderId: 'f1', login: { username: 'deploy', password: 'pw-1' } },
+        { type: 1, name: 'Forum', folderId: null, login: { username: 'u', password: 'pw-2' } },
+      ] }));
+      await until('preview', () => text(detail).includes('2 Einträge erkannt'));
+      assert.ok(text(detail).includes('Ordner als Tags übernehmen · 1 Tag, 1 Eintrag'));
+      assert.ok(text(detail).includes('Arbeit/Server · 1') && text(detail).includes('1 Eintrag – bekommt keinen Tag'));
+      byText(doc, 'button', 'Vorschlag').click();
+      const extra = 'Import ' + new Date(Date.now()).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      assert.ok(detail.querySelectorAll('.vp-prow').find((r) => text(r).includes('Build')).querySelectorAll('.vp-rtag').map((x) => x.textContent).includes(extra));
+      byText(doc, 'button', '2 Einträge importieren').click();
+      await until('imported', () => text(doc.getElementById('vp-toast')).startsWith('2 Einträge importiert.'));
+      const imp = await storedEntries(host, PW);
+      assert.deepEqual(imp.entries.find((e) => e.data.title === 'Build').data.tags, ['Arbeit/Server', extra]);
+      assert.deepEqual(imp.entries.find((e) => e.data.title === 'Forum').data.tags, [extra]);
+      navTo(doc, 'Importieren / Exportieren');
+      pick('"Group","Title","Username","Password","URL","Notes"\n"Root/Internet","Mail","u","pw-3","",""\n"Root/Recycle Bin","Alt","u","pw-4","",""\n');
+      await until('keepass preview', () => text(detail).includes('1 Eintrag erkannt'));
+      assert.ok(text(detail).includes('Einträge aus dem KeePass-Papierkorb übernehmen · 1 Eintrag'));
+      assert.ok(text(detail).includes('Gruppen als Tags übernehmen'));
+      const binBox = detail.querySelectorAll('input').find((i) => i.getAttribute('data-option') === 'recycled');
+      binBox.checked = true;
+      binBox.dispatchEvent({ type: 'change' });
+      assert.ok(text(detail).includes('2 Einträge erkannt'));
+      const tagsBox = detail.querySelectorAll('input').find((i) => i.getAttribute('data-option') === 'tags');
+      tagsBox.checked = false;
+      tagsBox.dispatchEvent({ type: 'change' });
+      assert.ok(!detail.querySelectorAll('.vp-prow').some((r) => r.querySelector('.vp-rtags')), '„Als Tags übernehmen“ off');
+      byText(doc, 'button', 'Abbrechen').click();
+
+      // export: the line „tags: …“ in „fields“ (older versions read it as a custom field)
+      byText(doc, 'button', 'Weiter zum Export').click();
+      type(detail.querySelectorAll('input').find((i) => i.type === 'password'), PW);
+      const ok = detail.querySelectorAll('input').filter((i) => i.type === 'checkbox').pop();
+      ok.checked = true;
+      ok.dispatchEvent({ type: 'change' });
+      byText(doc, 'button', 'Als CSV exportieren').click();
+      await until('exported', () => f.saved.length === 1);
+      assert.ok(f.saved[0].text.includes('tags: Arbeit, Finanzen, Geld, Handy'));
+      const back = L.parseImport(f.saved[0].text);
+      assert.deepEqual(back.entries.find((e) => e.title === 'Online-Banking').tags, ['Arbeit', 'Finanzen', 'Geld', 'Handy']);
+
+      // more than 8 tags: the 8 most used and „Alle Tags …“ (a choice with a search field)
+      navTo(doc, 'Alle');
+      await newEntry(doc, 'Notiz', { Titel: 'Viele', Notiz: 'x', Tags: 'T1, T2, T3, T4, T5, T6, T7, T8, T9' });
+      assert.equal(bar.querySelectorAll('.vp-tchip').filter((b) => !b.classList.contains('is-none') && !b.classList.contains('is-more')).length, 8);
+      bar.querySelectorAll('.vp-tchip').find((b) => b.textContent === 'Alle Tags …').click();
+      assert.ok(text(dialog).includes('Alle Tags'));
+      type(dialog.querySelectorAll('input')[0], 't9');
+      assert.deepEqual(dialog.querySelectorAll('.vp-tchip').map((b) => b.textContent), ['T9 1']);
+      dialog.querySelectorAll('.vp-tchip')[0].click();
+      assert.ok(dialog.hidden);
+      assert.deepEqual(rowTitles(), ['Viele']);
+      assert.ok(bar.querySelectorAll('.vp-tchip').some((b) => b.textContent === 'T9 1' && b.getAttribute('aria-pressed') === 'true'), 'the chosen one shows in the bar');
+
+      // lock: the bar (decrypted tags) is gone with the rest
+      assert.ok(!bar.hidden);
+      doc.getElementById('vp-lock-now').click();
+      assert.ok(bar.hidden && !bar.firstChild && line.hidden);
+      assert.ok(!text(doc.body).includes('Finanzen'));
     } finally {
       doc.getElementById('vp-lock-now') && doc.getElementById('vp-lock-now').click();
     }

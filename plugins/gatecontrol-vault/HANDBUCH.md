@@ -1,4 +1,4 @@
-<!-- version: 1.6.0 -->
+<!-- version: 1.7.0 -->
 # Vault
 
 ## Was das Plugin kann
@@ -8,6 +8,7 @@
 - **Persönlicher Tresor** und **geteilte Tresore** (z. B. Familie, Team) mit Rollen.
 - **Offline** in den Apps, Abgleich ohne VPN über die normale Adresse des Servers.
 - **Wiederherstellungsschlüssel** bei vergessenem Hauptpasswort und **Notfallzugriff** für Vertrauenspersonen.
+- **Tags** wie „Bank“ oder „Arbeit“ zum Ordnen und Filtern – Ordner aus Bitwarden und Gruppen aus KeePass werden beim Import zu Tags.
 - **Papierkorb** (30 Tage) und die letzten 10 Fassungen jedes Eintrags.
 - **2FA aus einem QR-Code** – aus einem Bild, einem Screenshot oder mit der Kamera.
 - **WLAN freigeben** auf dem Wandtablet und der Portal-Startseite, für eine Zeit, die du wählst.
@@ -38,6 +39,19 @@ Für Administratoren gibt es nichts einzurichten. Die Admin-Seite **„Übersich
 - WLAN-Einträge zeigen einen **QR-Code** zum Verbinden; „Verstecktes Netz“ für ein Netz, das seinen Namen nicht ausstrahlt.
 - **Papierkorb:** Gelöschtes bleibt 30 Tage. **Verlauf:** die letzten 10 Fassungen eines Eintrags.
 - **Importieren / Exportieren:** Import aus anderen Passwort-Managern; der Export als CSV ist **unverschlüsselt** – das Portal warnt vorher und fragt noch einmal nach dem Hauptpasswort.
+
+### Tags {#tags}
+
+- Beim Bearbeiten steht vor „Favorit“ das Feld **„Tags“**: Namen tippen, **Enter**, **Komma** oder **Tab** übernimmt, **Rücktaste** im leeren Feld entfernt den letzten Tag, das **×** am Tag entfernt genau diesen. Unter dem Feld schlägt Vault vorhandene Tags vor – zuerst die aus dem gewählten Tresor, dann aus deinen anderen Tresoren. Gibt es einen Tag schon, wird seine Schreibweise übernommen („bank“ wird „Bank“).
+- Höchstens **20 Tags** je Eintrag mit je **40 Zeichen**. Ein Komma ist kein Teil eines Tags; „Privat/Familie“ ist **ein** Tag (keine Ordner). Groß- und Kleinschreibung zählen nicht als Unterschied, Umlaute schon („Büro“ ≠ „Buro“).
+- Die Liste zeigt bis zu zwei Tags je Eintrag, das Detail die Zeile **„Tags“** – ein Klick auf einen Tag filtert die Liste.
+- **Filter:** Über der Liste stehen die Tags mit ihrer Anzahl im gewählten Tresor, dazu **„Ohne Tag“**. Ein Tag zur Zeit; erneutes Klicken hebt den Filter auf. Er gilt zusätzlich zu Tresor, Favoriten und Suche; die Zeile darüber zeigt, was gerade gefiltert ist, mit **„Filter zurücksetzen“**. Die Suche findet Einträge auch über ihre Tags.
+- **„Tags verwalten“** (links in der Navigation): jeder Tag mit Anzahl und Tresoren. **Umbenennen** (auf einen vorhandenen Namen: beide werden zusammengeführt) und **Entfernen** ändern alle Einträge in den Tresoren, in denen du schreiben darfst – wahlweise nur in einem Tresor. Tresore, die du nur sehen darfst, bleiben unverändert und werden genannt. Einträge im Papierkorb werden mitgeändert. Jede Änderung ist eine neue Fassung im Verlauf.
+- Tags gehören zum Eintrag: In einem geteilten Tresor sieht sie jeder, der den Tresor sieht. Beim Notfallzugriff sind sie schreibgeschützt sichtbar und filterbar.
+- **Import:** Ordner und Sammlungen aus Bitwarden, Gruppen aus KeePass(XC) (ohne die oberste Gruppe), die Tags aus 1Password und die Ordner aus LastPass werden zu Tags – abwählbar mit **„… als Tags übernehmen“**. Optional bekommt jeder importierte Eintrag zusätzlich einen Tag wie „Import 06.12.2026“. Einträge aus dem KeePass-Papierkorb werden nur übernommen, wenn du das Häkchen setzt.
+- **Export:** Die CSV-Datei enthält die Tags als Zeile `tags: Bank, Finanzen` in der Spalte `fields`. Ältere Versionen lesen sie als weiteres Feld „tags“.
+
+> **Ältere Apps** zeigen Tags noch nicht an, lassen sie beim Speichern aber unverändert. Die Apps ziehen nach.
 
 ### API-Keys und Secrets {#api-keys}
 
@@ -108,8 +122,17 @@ Die App ist älter als Android 1.175.0, Windows Pro 1.132.0 bzw. Windows Communi
 **Warum erinnert mich der Server nicht an ablaufende Schlüssel?**
 Das Ablaufdatum ist Ende-zu-Ende verschlüsselt – der Server kennt es nicht. Erinnert wird in der App und im Portal-Tab, sobald Vault entsperrt ist.
 
+**Ein Tag lässt sich nicht umbenennen.**
+Tags in Tresoren, die du nur sehen darfst, bleiben, wie sie sind – der Dialog nennt sie. Wer im Tresor bearbeiten darf, kann sie ändern.
+
 **Die WLAN-Karte auf dem Tablet zeigt ein altes Passwort.**
 Eine Freigabe ist eine Kopie. Nach einer Änderung am Eintrag bietet der Eintrag „Aktualisieren“ an.
+
+## Neu in 1.7.0
+
+- **Tags** für Einträge: Eingabe mit Vorschlägen, Anzeige in Liste und Detail, **Filter** über der Liste (mit „Ohne Tag“), **„Tags verwalten“** zum Umbenennen und Entfernen über alle Tresore. Siehe [Tags](#tags).
+- **Import:** Ordner, Sammlungen und Gruppen aus Bitwarden, KeePass, 1Password und LastPass werden zu Tags; der Export enthält sie.
+- „In API-Key umwandeln“: neue API-Keys übernehmen die Tags der Notiz.
 
 ## Neu in 1.6.0
 

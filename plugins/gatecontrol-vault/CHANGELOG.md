@@ -2,6 +2,35 @@
 
 Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüsselt.
 
+## 1.7.0
+
+- **Tags für Einträge** (`tags`, Feld auf oberster Ebene im verschlüsselten Eintrag; Server unverändert). Regeln in
+  allen Clients gleich: Unicode NFC, Steuerzeichen / Zeilenumbrüche / Tab / Komma → Leerzeichen, Leerraum
+  zusammengefasst, getrimmt, führendes `#` weg, höchstens 40 Zeichen (Codepoints) und 20 Tags je Eintrag, gleich bei
+  gleicher Kleinschreibung (`de`, erste Schreibweise bleibt), alphabetisch gespeichert, kein Schlüssel ohne Tags.
+  `tags` in einem anderen Format (spätere Version) bleibt unverändert und ist hier nicht bearbeitbar. Gemeinsame
+  Testvektoren für client-core und Android: **`test/fixtures/tag-vectors.json`**.
+- **Bearbeiten:** Feld „Tags“ vor „Favorit“ mit Chips, Vorschlägen (zuerst aus dem Zieltresor, dann aus anderen
+  Tresoren, „Neuer Tag „…““; vorhandene Schreibweise wird übernommen), Enter / Komma / Tab übernimmt, Rücktaste
+  entfernt den letzten.
+- **Anzeige:** Zeile „Tags“ im Detail (Klick filtert), bis zu zwei Tags je Listenzeile und „+n“; Tags werden
+  durchsucht.
+- **Filter über der Liste:** Tag-Chips mit Anzahl im gewählten Tresor, „Ohne Tag“, bei mehr als 8 Tags die häufigsten
+  und „Alle Tags …“; immer UND mit Tresor, Favoriten, „Läuft bald ab“, Papierkorb und Suche; Filterzeile mit „Filter
+  zurücksetzen“. Auch in der Notfallansicht (schreibgeschützt).
+- **„Tags verwalten“:** alle Tags mit Anzahl und Tresoren; Umbenennen (auf vorhandenen Namen = Zusammenführen) und
+  Entfernen in allen Tresoren mit Schreibrecht oder in einem; Tresore „nur lesen“ bleiben und werden genannt;
+  Einträge im Papierkorb werden mitgeändert; gespeichert als Stapel mit `baseRev`, Konflikt → neu laden und einmal
+  wiederholen, Rest wird gemeldet.
+- **Import:** Bitwarden-Ordner und -Sammlungen (JSON und CSV), KeePassXC-Gruppen ohne Wurzelgruppe, Einträge aus dem
+  KeePass-Papierkorb nur auf Wunsch, 1Password-Tags (`;` und `,`), LastPass `grouping` und weitere CSV-Spalten werden
+  zu Tags; Vorschau mit „… als Tags übernehmen“ und optional einem zusätzlichen Tag für alle („Import <Datum>“).
+- **Export / eigenes CSV:** Tags als Zeile `tags: A, B` in der Spalte `fields` (keine neue Spalte – ältere Versionen
+  lesen die Datei weiter und machen daraus das weitere Feld „tags“).
+- **Notiz → API-Keys:** neue API-Keys übernehmen die Tags der Notiz.
+- Tests: `logic.test.js` (Vektoren, Filter, Vorschläge, Umbenennen, Importe), `portal.test.js` (Rauchtest: Eingabe,
+  Filter, Verwalten mit nur-lesen-Tresor, Papierkorb und Konflikt, Import, Export, Sperren; Notfallansicht).
+
 ## 1.6.0
 
 - **Neue Art „API-Key / Secret“** (`type: "apikey"`) im Portal-Tab: API-Tokens, Schlüsselpaare (AWS, OAuth-Client),
