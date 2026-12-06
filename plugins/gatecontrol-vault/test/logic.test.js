@@ -648,3 +648,206 @@ test('entries of a later version: kept on reading (keepUnknown), never a draft, 
   assert.equal(L.normalizeEntry({ ...later, v: 2 }, { keepUnknown: true }), null);
   assert.equal(L.draftError({ ...L.emptyDraft('note', VID), type: 'spaceship', title: 'x' }), 'err.invalid');
 });
+
+// ── 1.7.0: tags ──────────────────────────────────────────
+// test/fixtures/tag-vectors.json is the shared file: client-core and the Android app check the same cases.
+
+const TV = require('./fixtures/tag-vectors.json');
+const sum = (id, vaultId, data, o) => L.entrySummary({ id, vaultId, rev: 1, trashed: false, ...o, data: L.normalizeEntry(data) });
+
+test('tags: the shared vectors (clean, normalise, same tag, entry JSON, CSV line, KeePass groups, cells, rename)', () => {
+  assert.deepEqual([TV.limits.maxTags, TV.limits.maxChars], [L.MAX_TAGS, L.MAX_TAG_CHARS]);
+  for (const c of TV.cleanTag) assert.equal(L.cleanTag(c.in), c.out, JSON.stringify(c.in));
+  for (const c of TV.normalizeTags) assert.deepEqual(plainObj(L.normalizeTags(c.in)), c.out, JSON.stringify(c.in));
+  for (const c of TV.sameTag) assert.equal(L.tagKey(L.cleanTag(c.a)) === L.tagKey(L.cleanTag(c.b)), c.same, `${c.a} / ${c.b}`);
+  for (const c of TV.entry) {
+    const n = L.normalizeEntry(c.in);
+    assert.equal(Object.prototype.hasOwnProperty.call(n, 'tags'), c.hasKey, c.$comment);
+    if (c.hasKey) assert.deepEqual(plainObj(n.tags), c.stored, c.$comment);
+    assert.equal(L.tagsEditable(c.in), c.editable, c.$comment);
+    assert.deepEqual(plainObj(L.entryTags(n)), c.shown, c.$comment);
+    assert.deepEqual(plainObj(L.normalizeEntry(plainObj(n))), plainObj(n), 'stable: ' + c.$comment);
+  }
+  for (const c of TV.csvLine) {
+    const csv = L.exportCsv([{ data: L.normalizeEntry({ v: 1, type: 'note', title: 'N', tags: c.tags }), vaultName: 'P' }]);
+    assert.equal(L.csvRows(csv.slice(1))[1][9], c.fields);
+    const back = L.parseImport(csv).entries[0];
+    assert.deepEqual(back.tags === undefined ? null : plainObj(back.tags), c.back);
+  }
+  for (const c of TV.ownCsvRead) {
+    const csv = L.EXPORT_COLUMNS.join(',') + '\r\n"P","note","N","","","","","","","' + c.fields.replace(/"/g, '""') + '"\r\n';
+    const e = L.parseImport(csv).entries[0];
+    assert.deepEqual(e.tags === undefined ? null : plainObj(e.tags), c.tags, c.fields);
+    assert.deepEqual(plainObj(e.custom), c.custom);
+  }
+  for (const c of TV.keepassGroup) assert.deepEqual(plainObj(L.keepassGroup(c.in)), { tag: c.tag, recycled: c.recycled }, c.in);
+  for (const c of TV.splitCell) assert.deepEqual(plainObj(L.normalizeTags(L.splitTags(c.in))), c.out, c.in);
+  for (const c of TV.retag) {
+    const d = L.normalizeEntry({ v: 1, type: 'login', title: 'X', tags: c.tags });
+    const n = L.retagEntry(d, c.from, c.to);
+    assert.equal(!!n, c.changed, JSON.stringify(c));
+    const tags = n ? n.tags : d.tags;
+    assert.deepEqual(tags === undefined ? null : plainObj(tags), c.out, JSON.stringify(c));
+  }
+});
+
+test('tags: entry JSON — no key without tags (byte for byte as before), drafts without a false change, a later format kept', () => {
+  const plain = { v: 1, type: 'login', title: 'Bank', urls: ['https://bank.example.test'], apps: [], fields: { username: 'u' }, custom: [] };
+  assert.equal(JSON.stringify(L.normalizeEntry(plain)), JSON.stringify(L.normalizeEntry(plain)));
+  assert.ok(!JSON.stringify(L.normalizeEntry(plain)).includes('tags'));
+  const e = { id: A, vaultId: VID, rev: 3, data: L.normalizeEntry({ ...plain, tags: ['Finanzen', 'Bank'] }) };
+  assert.deepEqual(plainObj(e.data.tags), ['Bank', 'Finanzen']);
+  assert.ok(JSON.stringify(e.data).endsWith('"custom":[],"tags":["Bank","Finanzen"]}'), 'after custom');
+  const dr = L.draftFrom(e);
+  assert.deepEqual(plainObj(dr.tags), ['Bank', 'Finanzen']);
+  assert.equal(L.draftChanged(dr, L.draftFrom(e)), false);
+  assert.deepEqual(plainObj(L.draftToData(dr)), plainObj(e.data), 'saved unchanged');
+  dr.tags = ['Finanzen', 'Bank'];
+  assert.equal(L.draftChanged(dr, L.draftFrom(e)), false, 'the editor\'s order is no change');
+  dr.tags = [];
+  assert.equal(L.draftChanged(dr, L.draftFrom(e)), true);
+  assert.ok(!('tags' in L.draftToData(dr)), 'the last tag removed → no key');
+  assert.deepEqual(plainObj(L.emptyDraft('note', VID).tags), []);
+  assert.ok(!('tags' in L.draftToData(L.emptyDraft('note', VID))));
+  // a later version's format: shown (strings), never edited, saved as it is
+  const later = { id: B, vaultId: VID, rev: 1, data: L.normalizeEntry({ ...plain, tags: ['Bank', { name: 'Arbeit' }] }) };
+  const ld = L.draftFrom(later);
+  assert.deepEqual(plainObj(ld.tags), []);
+  ld.title = 'Bank 2';
+  assert.deepEqual(plainObj(L.draftToData(ld).tags), ['Bank', { name: 'Arbeit' }]);
+  assert.deepEqual(plainObj(L.entrySummary(later).tags), ['Bank']);
+});
+
+test('tags: search, the filter (one tag or "Ohne Tag", always AND), favourites go while a tag is chosen', () => {
+  const list = [
+    sum(A, VID, { type: 'login', title: 'Online-Banking', fav: true, tags: ['Bank', 'Finanzen'] }),
+    sum(B, VID, { type: 'login', title: 'Router', fav: true, tags: ['Netzwerk'] }),
+    sum('Cc3333333333333333333c', V2, { type: 'note', title: 'Notiz' }),
+    sum('Dd4444444444444444444d', V2, { type: 'card', title: 'Karte', tags: ['bank'] }),
+    sum('Ee5555555555555555555e', V2, { type: 'login', title: 'Alt', tags: ['Bank'] }, { trashed: true }),
+  ];
+  assert.ok(L.matches(list[0], 'finanz'), 'tags are searched');
+  assert.ok(!L.matches(list[2], 'bank'));
+  const titles = (f) => L.listSections(list, f).map((s) => [s.key, s.items.map((x) => x.title)]);
+  assert.deepEqual(titles({ vaultId: 'all' }), [['favorites', ['Online-Banking', 'Router']], ['all', ['Online-Banking', 'Router', 'Notiz', 'Karte']]]);
+  assert.deepEqual(titles({ vaultId: 'all', tag: 'BANK' }), [['all', ['Online-Banking', 'Karte']]], 'any spelling; no favourites section');
+  assert.deepEqual(titles({ vaultId: V2, tag: 'Bank' }), [['all', ['Karte']]], 'vault AND tag');
+  assert.deepEqual(titles({ vaultId: 'favorites', tag: 'Bank' }), [['favorites', ['Online-Banking']]]);
+  assert.deepEqual(titles({ vaultId: 'all', untagged: true }), [['all', ['Notiz']]]);
+  assert.deepEqual(titles({ vaultId: 'trash', tag: 'bank' }), [['trash', ['Alt']]], 'the trash filters too');
+  assert.deepEqual(titles({ vaultId: 'all', tag: 'Bank', query: 'karte' }), [['all', ['Karte']]], 'AND the search');
+  assert.deepEqual(titles({ vaultId: 'all', tag: '#' }), titles({ vaultId: 'all' }), 'nothing left of the tag: no filter');
+});
+
+test('tags: index, the most used, suggestions (target vault first, then others, „Neuer Tag“), spelling, adding', () => {
+  const list = [
+    sum(A, VID, { type: 'login', title: 'a', tags: ['Bank', 'Versicherung'] }),
+    sum(B, VID, { type: 'login', title: 'b', tags: ['Bank'] }),
+    sum('Cc3333333333333333333c', V2, { type: 'login', title: 'c', tags: ['bank', 'Server'] }),
+    sum('Dd4444444444444444444d', V2, { type: 'login', title: 'd', tags: ['Server', 'Netzwerk'] }),
+  ];
+  const index = L.tagIndex(list);
+  assert.deepEqual(plainObj(index), [
+    { tag: 'Bank', key: 'bank', count: 3, vaults: { [VID]: 2, [V2]: 1 } },
+    { tag: 'Netzwerk', key: 'netzwerk', count: 1, vaults: { [V2]: 1 } },
+    { tag: 'Server', key: 'server', count: 2, vaults: { [V2]: 2 } },
+    { tag: 'Versicherung', key: 'versicherung', count: 1, vaults: { [VID]: 1 } },
+  ]);
+  assert.deepEqual(L.topTags(index, 2).map((x) => x.tag), ['Bank', 'Server'], 'the most used, shown A–Z');
+  const s = L.tagSuggestions(index, 'ver', { vaultId: VID, taken: [] });
+  assert.deepEqual(plainObj(s.items.map((x) => [x.tag, x.count, x.here])), [['Versicherung', 1, true], ['Server', 2, false]], 'starts with before contains; the target vault first');
+  assert.deepEqual(plainObj(s.items[1].vaults), { [V2]: 2 });
+  assert.equal(s.create, 'ver');
+  assert.equal(L.tagSuggestions(index, 'BANK', { vaultId: VID }).create, null, 'it exists: no new tag');
+  assert.deepEqual(L.tagSuggestions(index, 'ban', { vaultId: VID, taken: ['bank'] }).items.map((x) => x.tag), [], 'the entry has it');
+  assert.deepEqual(L.tagSuggestions(index, '', { vaultId: V2 }).items.map((x) => [x.tag, x.count]), [['Server', 2], ['Bank', 1], ['Netzwerk', 1]], 'empty field: the target vault\'s most used');
+  assert.equal(L.canonicalTag(index, ' #bank '), 'Bank', 'the existing spelling');
+  assert.equal(L.canonicalTag(index, 'Neu, Tag'), 'Neu Tag');
+  let r = L.addTag(['Bank'], 'bank');
+  assert.deepEqual([r.added, r.reason], [false, 'double']);
+  r = L.addTag(['Bank'], 'Zeitung');
+  assert.deepEqual(plainObj(r.tags), ['Bank', 'Zeitung'], 'the editor\'s order');
+  assert.equal(L.addTag(['Bank'], ' # ').reason, 'empty');
+  const full = Array.from({ length: 20 }, (_, i) => 'T' + i);
+  assert.equal(L.addTag(full, 'mehr').reason, 'full');
+});
+
+test('tags: renaming / removing across vaults — read-only vaults kept and named, the trash changed too, merging, one vault only', () => {
+  const RO = 'Ro9bJm0n2QwErTyUiOpAsR';
+  const mk = (id, vaultId, tags, o) => ({ id, vaultId, rev: 4, trashed: false, ...o, data: L.normalizeEntry({ v: 1, type: 'login', title: id, tags }, { keepUnknown: true }) });
+  const entries = [
+    mk(A, VID, ['Streaming', 'Filme']),
+    mk(B, V2, ['streaming']),
+    mk('Cc3333333333333333333c', V2, ['Streaming'], { trashed: true }),
+    mk('Dd4444444444444444444d', RO, ['Streaming']),
+    mk('Ee5555555555555555555e', VID, ['Bank']),
+    { id: 'Ff6666666666666666666f', vaultId: VID, rev: 1, trashed: false, data: L.normalizeEntry({ v: 1, type: 'login', title: 'f', tags: ['Streaming', { x: 1 }] }) },
+    { id: 'Gg7777777777777777777g', vaultId: VID, rev: 1, trashed: false, data: L.normalizeEntry({ v: 1, type: 'spaceship', title: 'g', tags: ['Streaming'] }, { keepUnknown: true }) },
+  ];
+  const plan = L.retagPlan(entries, { from: 'Streaming', to: 'Filme', writable: [VID, V2] });
+  assert.deepEqual(plan.changes.map((c) => [c.id, c.rev, c.trashed, plainObj(c.data.tags)]), [
+    [A, 4, false, ['Filme']], [B, 4, false, ['Filme']], ['Cc3333333333333333333c', 4, true, ['Filme']],
+  ]);
+  assert.deepEqual(plainObj(plan.kept), { [RO]: 1 }, '"1 Eintrag in „Eltern“ (nur lesen) behält …"');
+  assert.equal(plan.locked, 2, 'a later format or type stays');
+  assert.equal(plan.merge, true, 'Filme exists: merged');
+  assert.equal(L.retagPlan(entries, { from: 'Streaming', to: 'Neu', writable: [VID, V2] }).merge, false);
+  const one = L.retagPlan(entries, { from: 'streaming', to: null, writable: [VID, V2], scope: V2 });
+  assert.deepEqual(one.changes.map((c) => [c.id, c.data.tags === undefined]), [[B, true], ['Cc3333333333333333333c', true]], 'removed: no key left');
+  assert.equal(L.retagPlan(entries, { from: '', to: 'x' }), null);
+  assert.equal(L.retagPlan(entries, { from: 'Bank', to: ' # ' }), null, 'an empty new name');
+  assert.equal(L.retagEntry(entries[0].data, 'Filme', 'Filme'), null, 'nothing to change');
+});
+
+test('tags on import: Bitwarden folders and collections, its CSV, KeePassXC groups (root off, recycle bin marked), 1Password, LastPass, generic', () => {
+  const bw = L.parseImport(JSON.stringify({
+    encrypted: false,
+    folders: [{ id: 'f1', name: 'Arbeit/Server' }, { id: 'f2', name: 'Privat, Familie' }],
+    collections: [{ id: 'c1', name: 'Team' }],
+    items: [
+      { type: 1, name: 'Build', folderId: 'f1', login: { username: 'deploy', password: 'x' } },
+      { type: 2, name: 'Notiz', folderId: null, collectionIds: ['c1', 'gone'] },
+      { type: 1, name: 'Forum', folderId: 'f2', login: { username: 'u', password: 'y' } },
+      { type: 1, name: 'Ohne', login: { username: 'u', password: 'z' } },
+    ],
+  }));
+  assert.deepEqual(bw.entries.map((e) => e.tags === undefined ? null : plainObj(e.tags)), [['Arbeit/Server'], ['Team'], ['Privat Familie'], null]);
+  assert.deepEqual(plainObj(bw.tagsFrom), ['folders', 'collections']);
+  const bwCsv = L.parseImport('folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\nArbeit/Server,,login,Build,,,0,,deploy,pw,\n"Privat, Familie",,login,Forum,,,0,,u,pw,\n');
+  assert.deepEqual([bwCsv.source, ...bwCsv.entries.map((e) => plainObj(e.tags))], ['Bitwarden', ['Arbeit/Server'], ['Privat Familie']], 'a folder is one tag');
+  const org = L.parseImport('collections,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n"Team,Ops",login,Build,,,0,,deploy,pw,\n');
+  assert.deepEqual([plainObj(org.entries[0].tags), plainObj(org.tagsFrom)], [['Ops', 'Team'], ['collections']]);
+  const kp = L.parseImport('"Group","Title","Username","Password","URL","Notes","TOTP"\n"Root/Internet/Mail","Mail","u","p","","",""\n"Root","Oben","u","p","","",""\n"Root/Recycle Bin","Alt","u","p","","",""\n');
+  assert.equal(kp.source, 'KeePass');
+  assert.deepEqual(kp.entries.map((e) => e.tags === undefined ? null : plainObj(e.tags)), [['Internet/Mail'], null, null]);
+  assert.deepEqual([kp.recycled, plainObj(kp.recycledFlags), plainObj(kp.tagsFrom)], [1, [false, false, true], ['groups']]);
+  const op = L.parseImport('Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nBank,https://bank.example.test,u,p,,,,"Finanzen; Bank,Privat",\n');
+  assert.deepEqual([op.source, plainObj(op.entries[0].tags), plainObj(op.tagsFrom)], ['1Password', ['Bank', 'Finanzen', 'Privat'], ['tags']]);
+  const lp = L.parseImport('url,username,password,totp,extra,name,grouping,fav\nhttps://a.example.test,u,p,,,A,Einkaufen,0\n');
+  assert.deepEqual([plainObj(lp.entries[0].tags), plainObj(lp.tagsFrom)], [['Einkaufen'], ['folders']]);
+  const gen = L.parseImport('title,password,kategorie\nA,p,"Bank;Arbeit"\n');
+  assert.deepEqual(plainObj(gen.entries[0].tags), ['Arbeit', 'Bank']);
+  const chrome = L.parseImport('name,url,username,password,note\nA,https://a.example.test,u,p,\n');
+  assert.deepEqual([chrome.entries[0].tags, plainObj(chrome.tagsFrom)], [undefined, []], 'no folders: no tags');
+  // the preview: counts; "Als Tags übernehmen" off; one more tag for all (it always fits)
+  const t = L.importTags(bw.entries);
+  assert.deepEqual(plainObj(t), { tags: [{ tag: 'Arbeit/Server', count: 1 }, { tag: 'Privat Familie', count: 1 }, { tag: 'Team', count: 1 }], tagged: 3, untagged: 1 });
+  assert.deepEqual(L.importWithTags(bw.entries, { keep: false }).map((e) => e.tags), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(L.importWithTags(bw.entries, { keep: true, extra: 'Import 06.12.2026' }).map((e) => plainObj(e.tags)),
+    [['Arbeit/Server', 'Import 06.12.2026'], ['Import 06.12.2026', 'Team'], ['Import 06.12.2026', 'Privat Familie'], ['Import 06.12.2026']]);
+  const many = L.normalizeEntry({ v: 1, type: 'note', title: 'n', tags: Array.from({ length: 20 }, (_, i) => 'T' + i) });
+  assert.ok(L.importWithTags([many], { extra: 'Import' })[0].tags.includes('Import'));
+  assert.deepEqual(plainObj(L.duplicateFlags(bw.entries, [L.normalizeEntry({ type: 'login', title: 'Build', fields: { username: 'deploy' } })])), [true, false, false, false], 'duplicates are found without tags');
+});
+
+test('tags: a note\'s new API keys take its tags; the note keeps its own', () => {
+  const notes = 'GITHUB_TOKEN=' + fake.ghClassic();
+  const note = L.normalizeEntry({ type: 'note', title: 'Server', notes, tags: ['Arbeit'] });
+  const r = L.noteConversion(note, [{ index: 0 }], { mode: 'new', remove: true, today: '2026-12-06' });
+  assert.deepEqual(plainObj(r.entries[0].tags), ['Arbeit']);
+  assert.ok(!r.note || plainObj(r.note.tags)[0] === 'Arbeit');
+  const one = L.noteConversion(note, [{ index: 0 }], { mode: 'replace', today: '2026-12-06' });
+  assert.deepEqual(plainObj(one.note.tags), ['Arbeit']);
+  const none = L.noteConversion(L.normalizeEntry({ type: 'note', title: 'S', notes }), [{ index: 0 }], { mode: 'new', today: '2026-12-06' });
+  assert.ok(!('tags' in none.entries[0]));
+});

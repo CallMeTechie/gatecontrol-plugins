@@ -274,7 +274,7 @@ plus the plaintext. The **AD** (UTF-8) binds each ciphertext to its place, so th
 emergency's holds the grantor's user key (→ `privateKeyEnc` → the grantor's `sealedKey`s).
 
 The entry JSON (`{ "v": 1, "type": "login" | "totp" | "note" | "card" | "wifi" | "identity" | "apikey", "title", "fav",
-"notes", "urls": [], "match"?, "apps": [], "fields": {}, "custom": [{ "name", "value", "secret" }] }`) is defined in
+"notes", "urls": [], "match"?, "apps": [], "fields": {}, "custom": [{ "name", "value", "secret" }], "tags"? }`) is defined in
 client-core; apps keep keys they do not know. `fields` per type — login: `username`, `password`, `totp`; card:
 `holder`, `number`, `expiry`, `cvc`, `pin`; wifi: `ssid`, `password`, `security`, `hidden` (1.4.1: `"true"` for a hidden network — the editors' „Verstecktes Netz“, absent otherwise; the QR code then carries `H:true`); identity: `name`, `email`,
 `phone`, `address`, `birthday`; apikey (1.6.0, all strings, all optional): `service`, `secret` (may hold several
@@ -287,6 +287,39 @@ an app does not know (a later version's) is kept and shown read-only with every 
 (`encryptItem` writes only known types; trash, restore and a key change keep it as it is). The server never sees it. `rev` in the AD is the revision the save
 creates (`baseRev + 1`), so an app rejects an entry the server hands back under another revision, vault or id; it
 also never accepts a lower `rev` than the one it already has.
+
+### Tags (1.7.0)
+
+`tags` is a top-level array of strings on the entry — not in `fields` (a per-type field would show as a custom field
+in a type that does not know it). **No key when there are none** (never `[]`), so an entry without tags stays byte for
+byte as before. The server is not changed: it only sees the encrypted blob. Every client writes the same:
+
+| Rule | |
+|---|---|
+| Clean one tag | Unicode NFC; U+0000–U+001F, U+007F and `,` → a blank; runs of white space (JavaScript `\s`, so the no-break space too) → one blank; trim; leading `#` (and one blank after them) removed; the first **40 code points** (not UTF-16 units), trimmed again |
+| Same tag | `toLocaleLowerCase('de')` equal — the first spelling stays (`bank` = `Bank`, `Büro` ≠ `Buro`) |
+| Per entry | duplicates removed, at most **20** (the first 20 distinct ones), stored **sorted**: `localeCompare(…, 'de', { sensitivity: 'base' })`, equal ones by their UTF-16 code units |
+| No hierarchy | `Privat/Familie` is one tag; no colours, no list of its own — a tag exists while an entry carries it |
+| A later format | `tags` that is not an array of strings is kept exactly as it is: its strings are shown, it is not edited |
+
+`test/fixtures/tag-vectors.json` holds the cases (cleaning, normalising, same tag, entry JSON, the CSV line, KeePass
+groups, cells, renaming); **gatecontrol-client-core and the Android app copy it as it is** and check the same cases.
+`VaultLogic` (ui/logic.js): `cleanTag`, `normalizeTags`, `tagKey`, `compareTags`, `tagsEditable`, `entryTags`,
+`tagIndex` (tag → count per vault), `tagSuggestions`, `canonicalTag`, `addTag`, `retagEntry` / `retagPlan` (rename or
+remove across the vaults one may write, the trash included; read-only vaults and entries of a later format are left
+out and counted), `listSections` with `tag` / `untagged`, `importTags` / `importWithTags`, `keepassGroup`,
+`splitTags`. Older apps (portal ≤ 1.6.0, Android ≤ 1.175, client-core ≤ 1.9) keep `tags` unchanged when they save
+(unknown keys stay); they neither show nor search it.
+
+**Import:** Bitwarden JSON `folders` / `folderId` and `collections` / `collectionIds` (organisation exports), Bitwarden
+CSV `folder` (one tag) / `collections` (comma-separated), KeePass(XC) CSV `Group` without the root group (`Root/Internet/Mail`
+→ `Internet/Mail`, only the root → none; entries in `Recycle Bin` / `Papierkorb` are marked and left out unless chosen,
+then without that part), 1Password CSV `Tags` and other CSV columns `tags`, `tag`, `folder`, `group`, `grouping`
+(LastPass), `category`, `kategorie`, `ordner`, `collections` (several split by `,` or `;`). All through `normalizeTags`.
+Duplicates (`duplicateFlags`) are found without tags. **Vault's own CSV:** no new column (older versions would fall
+back to the generic CSV and lose types and fields) — the tags are the line `tags: Bank, Finanzen` in `fields`, after
+`url:` / `app:`; older versions read it as the custom field "tags", newer ones as tags (a custom field named "tags"
+becomes tags on re-import).
 
 **Recovery key** (as shown and typed): the 32 bytes plus 3 check bytes (the first 3 of BLAKE2b-256 of the key) in
 Crockford base32 — 56 characters in 14 groups of 4 joined by dashes (`7KQ2-M9ZD-…`). Apps accept lower case, spaces and dashes, and read `O` as `0`,
@@ -370,6 +403,19 @@ access (trusted people, requests, a released vault opened read-only), a new mast
   offers "In API-Key umwandeln …" (`noteConversion`: new entries, lines removed on request, or the note itself).
   The generator also makes hex / base64url from 16–64 random bytes. The frame cannot clear the clipboard — the
   detail says so (the apps clear a copied secret after 30 s).
+* **Tags (1.7.0):** in the form "Tags" before "Favorit" — chips with ×, Enter / comma / Tab take the text (an
+  existing spelling wins), Backspace on the empty field removes the last chip, suggestions below (the target vault's
+  tags first, then the others' with their vaults, then „Neuer Tag „…““; an empty field shows the target vault's six
+  most used). The detail has a row "Tags" (a chip filters the list), a list row up to two chips and "+n". Above the
+  list a chip bar (`#vp-tagbar`) with the counts of what the vault / favourites / search leave (0 hidden except the
+  chosen one; more than 8 → the 8 most used and „Alle Tags …“), „Ohne Tag“ and „Verwalten“; one tag at a time, AND with
+  the rest; the line `#vp-filterline` names the filter with „Filter zurücksetzen“; with a tag chosen the favourites
+  section goes. The choice lasts while the tab is unlocked. „Tags verwalten“ (navigation) lists every tag with its
+  vaults; rename (onto an existing name: merged) and remove change the entries of every vault one may write (or one
+  of them) in batches of `POST items` on top of their revisions, the trash included; `conflict` → the newer version is
+  changed again and saved once more, what still fails is reported. The emergency view filters by tags too, read-only.
+  Import: the preview's „… als Tags übernehmen“ (on), one more tag for all (optional, „Vorschlag“ = „Import <date>“)
+  and „Einträge aus dem KeePass-Papierkorb übernehmen“ (off). „In API-Key umwandeln“: new keys take the note's tags.
 * **Online only:** `GET sync` pages fill an encrypted copy in memory (smaller pages when an answer is too large for
   the host), every minute again; saves go straight to `POST items` (device `Portal`). `conflict` → the newer version is
   loaded and the person chooses "Meine Fassung speichern" (on top of it; the other stays in the history) or "Als Kopie

@@ -1,4 +1,4 @@
-<!-- version: 1.6.0 -->
+<!-- version: 1.7.0 -->
 # Vault
 
 ## What the plugin does
@@ -8,6 +8,7 @@
 - **Personal vault** and **shared vaults** (e.g. family, team) with roles.
 - **Offline** in the apps, sync without the VPN through the server's normal address.
 - **Recovery key** for a forgotten master password and **emergency access** for trusted people.
+- **Tags** such as “Bank” or “Work” to sort and filter – folders from Bitwarden and groups from KeePass become tags on import.
 - **Trash** (30 days) and the last 10 versions of every entry.
 - **2FA from a QR code** – from a picture, a screenshot or with the camera.
 - **Share a Wi-Fi** on the wall tablet and the portal's start page, for a time you choose.
@@ -38,6 +39,19 @@ Administrators have nothing to set up. The admin page **“Overview”** only sh
 - Wi-Fi entries show a **QR code** to connect; “Hidden network” for a network that does not broadcast its name.
 - **Trash:** deleted entries stay 30 days. **History:** the last 10 versions of an entry.
 - **Import / export:** import from other password managers; the CSV export is **not encrypted** – the portal warns first and asks for the master password once more.
+
+### Tags {#tags}
+
+- While editing, the field **“Tags”** sits before “Favourite”: type a name, **Enter**, **comma** or **Tab** adds it, **Backspace** in the empty field removes the last tag, the **×** on a tag removes that one. Below the field Vault suggests existing tags – first those of the chosen vault, then those of your other vaults. If a tag exists already, its spelling is used (“bank” becomes “Bank”).
+- At most **20 tags** per entry of **40 characters** each. A comma is never part of a tag; “Private/Family” is **one** tag (no folders). Upper and lower case count as the same, umlauts do not (“Büro” ≠ “Buro”).
+- The list shows up to two tags per entry, the detail the row **“Tags”** – clicking a tag filters the list.
+- **Filter:** above the list are the tags with their count in the chosen vault, plus **“No tag”**. One tag at a time; clicking it again lifts the filter. It applies on top of the vault, favourites and search; the line above says what is filtered, with **“Reset filter”**. The search finds entries by their tags too.
+- **“Manage tags”** (in the navigation): every tag with its count and vaults. **Rename** (onto an existing name: both are merged) and **Remove** change every entry in the vaults you may write to – or in one vault only. Vaults you may only view stay unchanged and are named. Entries in the trash change too. Each change is a new version in the history.
+- Tags belong to the entry: in a shared vault everyone who sees the vault sees them. With emergency access they are shown read-only and can be filtered.
+- **Import:** folders and collections from Bitwarden, groups from KeePass(XC) (without the top group), tags from 1Password and folders from LastPass become tags – switch off with **“Take … as tags”**. Optionally every imported entry also gets a tag like “Import 06.12.2026”. Entries in KeePass's recycle bin are only imported when you tick the box.
+- **Export:** the CSV file holds the tags as the line `tags: Bank, Finance` in the column `fields`. Older versions read it as the custom field “tags”.
+
+> **Older apps** do not show tags yet but keep them unchanged when saving. The apps follow.
 
 ### API keys and secrets {#api-keys}
 
@@ -108,8 +122,17 @@ The app is older than Android 1.175.0, Windows Pro 1.132.0 or Windows Community 
 **Why does the server not remind me of expiring keys?**
 The expiry date is end-to-end encrypted – the server does not know it. Reminders come from the app and the portal tab once Vault is unlocked.
 
+**A tag cannot be renamed.**
+Tags in vaults you may only view stay as they are – the dialog names them. Whoever may edit in that vault can change them.
+
 **The Wi-Fi card on the tablet shows an old password.**
 A share is a copy. After changing the entry, the entry offers to update the share.
+
+## New in 1.7.0
+
+- **Tags** for entries: input with suggestions, shown in the list and the detail, a **filter** above the list (with “No tag”), **“Manage tags”** to rename and remove across all vaults. See [Tags](#tags).
+- **Import:** folders, collections and groups from Bitwarden, KeePass, 1Password and LastPass become tags; the export holds them.
+- “Turn into API key”: new API keys take the note's tags.
 
 ## New in 1.6.0
 

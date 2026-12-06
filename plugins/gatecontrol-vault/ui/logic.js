@@ -13,7 +13,10 @@
  *   - 1.6.0: the type "apikey" (API key / secret) — fields, the formats recognised in this tab, the expiry and its
  *     reminder, "Als Umgebungsvariablen kopieren", notes with keys in them, random bytes (hex / base64url), and
  *     entries of a type a later version brings (kept, shown read-only, never saved here). The same rules and
- *     formats as client-core (src/utils/vault.js) and Android (VaultApiKey.kt), so an export moves between them.
+ *     formats as client-core (src/utils/vault.js) and Android (VaultApiKey.kt), so an export moves between them;
+ *   - 1.7.0: tags — the top-level `tags` (normalizeTags; test/fixtures/tag-vectors.json holds the cases every client
+ *     checks), the tag index, suggestions, the filter, renaming / removing a tag across vaults (retagPlan), tags from
+ *     the folders / groups / collections / tags of an import and the line `tags: …` of Vault's own CSV.
  * Random numbers: crypto.getRandomValues. Nothing in here is sent anywhere or kept.
  */
 (function (root) {
@@ -302,7 +305,7 @@
 
   // ── entry JSON v1 ────────────────────────────────────────
 
-  var ENTRY_KNOWN = new Set(['v', 'type', 'title', 'fav', 'notes', 'urls', 'match', 'apps', 'fields', 'custom']);
+  var ENTRY_KNOWN = new Set(['v', 'type', 'title', 'fav', 'notes', 'urls', 'match', 'apps', 'fields', 'custom', 'tags']);
   var strings = function (a) { return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && x.trim() !== ''; }) : []; };
 
   /**
@@ -338,6 +341,13 @@
     out.custom = (Array.isArray(input.custom) ? input.custom : []).filter(isObj)
       .map(function (c) { return { name: typeof c.name === 'string' ? c.name : '', value: typeof c.value === 'string' ? c.value : '', secret: c.secret === true }; })
       .filter(function (c) { return c.name.trim() !== '' || c.value !== ''; });
+    // 1.7.0: a list of strings is normalised (none left: no key — never []); anything else is kept exactly as it is
+    if (input.tags !== undefined) {
+      if (tagsEditable(input)) {
+        var tags = normalizeTags(input.tags);
+        if (tags.length) out.tags = tags;
+      } else out.tags = clone(input.tags);
+    }
     return out;
   }
 
@@ -370,11 +380,187 @@
       id: e.id, vaultId: e.vaultId, rev: e.rev, type: d.type, title: d.title, subtitle: sub, username: entryUsername(d),
       urls: d.urls.slice(0, 20), host: host, fav: d.fav === true, trashed: e.trashed === true,
       sub: [sub, host && host !== sub ? host : ''].filter(Boolean).join(' · '),
-      known: isKnownType(d.type),
+      known: isKnownType(d.type), tags: entryTags(d).slice(0, MAX_TAGS),
     };
     if (d.type === 'apikey') Object.assign(out, apikeySummary(d), { sub: sub });
     if (d.type === 'note') out.secretNotes = noteSecrets(d.notes).items.length;
     return out;
+  }
+
+  // ── tags (1.7.0) ─────────────────────────────────────────
+  //
+  // `tags`: a top-level array of strings on the entry, missing when there are none (never []). No hierarchy
+  // ("Privat/Familie" is one tag), no colours, no list of its own: a tag exists while an entry carries it. The same
+  // rules in every client (client-core src/utils/vault.js, Android VaultTags.kt); test/fixtures/tag-vectors.json holds
+  // the cases each of them checks:
+  //   - Unicode NFC; control characters (line breaks, tab) and commas → a blank; runs of white space (JavaScript \s,
+  //     the no-break space too) → one blank; trimmed; a leading # (and the blanks after it) gone;
+  //   - at most 40 characters (code points, not UTF-16 units) — longer is cut (and trimmed again); at most 20 a entry;
+  //   - two tags are the same when toLocaleLowerCase('de') is: the first spelling stays, later ones go;
+  //   - stored in order: localeCompare('de', { sensitivity: 'base' }), equal ones by their code units;
+  //   - `tags` that is not an array of strings (a later version's format) is kept exactly as it is: its strings are
+  //     shown, it is not edited here.
+
+  var MAX_TAGS = 20;
+  var MAX_TAG_CHARS = 40;
+  var TAG_BLANK_RE = /[\u0000-\u001f\u007f,]/g;
+  var isString = function (x) { return typeof x === 'string'; };
+
+  /** One tag as every client writes it ('' when nothing is left). */
+  function cleanTag(raw) {
+    if (typeof raw !== 'string') return '';
+    var t = raw.normalize('NFC').replace(TAG_BLANK_RE, ' ').replace(/\s+/g, ' ').trim().replace(/^#+ ?/, '').trim();
+    return Array.from(t).slice(0, MAX_TAG_CHARS).join('').trim();
+  }
+
+  /** The key two tags are the same by ("Bank" = "bank"; "Büro" ≠ "Buro"). */
+  var tagKey = function (t) { return str(t).toLocaleLowerCase('de'); };
+  /** The stored order (and the order shown): German collation, base letters; equal ones by code units. */
+  function compareTags(a, b) {
+    var c = str(a).localeCompare(str(b), 'de', { sensitivity: 'base' });
+    return c || (a < b ? -1 : a > b ? 1 : 0);
+  }
+
+  /** A list → the tags to store: cleaned, without doubles (the first spelling), at most 20, sorted. */
+  function normalizeTags(list) {
+    var out = [];
+    var seen = new Set();
+    var src = Array.isArray(list) ? list : [];
+    for (var i = 0; i < src.length && out.length < MAX_TAGS; i++) {
+      var t = cleanTag(src[i]);
+      var k = tagKey(t);
+      if (t && !seen.has(k)) { seen.add(k); out.push(t); }
+    }
+    return out.sort(compareTags);
+  }
+
+  /** Can this version change an entry's tags? (none, or an array of strings; anything else is a later format) */
+  var tagsEditable = function (d) { return !d || d.tags === undefined || (Array.isArray(d.tags) && d.tags.every(isString)); };
+  /** The tags to show: the strings of `tags` (also of a later format). */
+  var entryTags = function (d) { return d && Array.isArray(d.tags) ? d.tags.filter(function (t) { return isString(t) && t !== ''; }) : []; };
+  var hasTagKey = function (tags, key) { return (tags || []).some(function (t) { return tagKey(cleanTag(t)) === key; }); };
+
+  /**
+   * The tags of list summaries (their `tags`, `vaultId`) → [{ tag, key, count, vaults: { vaultId: n } }] in the stored
+   * order. The name is the spelling most entries use (the first one seen on a tie).
+   */
+  function tagIndex(summaries) {
+    var byKey = new Map();
+    (summaries || []).forEach(function (e) {
+      var seen = new Set();
+      (e && e.tags ? e.tags : []).forEach(function (raw) {
+        var t = cleanTag(raw);
+        var k = tagKey(t);
+        if (!t || seen.has(k)) return;
+        seen.add(k);
+        var it = byKey.get(k);
+        if (!it) { it = { tag: t, key: k, count: 0, vaults: {}, spell: new Map() }; byKey.set(k, it); }
+        it.count++;
+        it.vaults[e.vaultId] = (it.vaults[e.vaultId] || 0) + 1;
+        it.spell.set(t, (it.spell.get(t) || 0) + 1);
+      });
+    });
+    return Array.from(byKey.values()).map(function (it) {
+      var best = it.tag;
+      it.spell.forEach(function (n, t) { if (n > it.spell.get(best)) best = t; });
+      return { tag: best, key: it.key, count: it.count, vaults: it.vaults };
+    }).sort(function (a, b) { return compareTags(a.tag, b.tag); });
+  }
+
+  /** The n tags with the most entries (the filter's chips beyond 8), shown in the stored order. */
+  function topTags(index, n) {
+    return (index || []).slice().sort(function (a, b) { return b.count - a.count || compareTags(a.tag, b.tag); }).slice(0, n)
+      .sort(function (a, b) { return compareTags(a.tag, b.tag); });
+  }
+
+  /** The spelling a typed tag takes: an existing tag's ("bank" → "Bank"), else the cleaned text. */
+  function canonicalTag(index, text) {
+    var t = cleanTag(text);
+    var k = tagKey(t);
+    var hit = t ? (index || []).filter(function (it) { return it.key === k; })[0] : null;
+    return hit ? hit.tag : t;
+  }
+
+  /**
+   * Suggestions below the tag field → { items: [{ tag, count, here, vaults }], create }. Typed text: the tags that
+   * start with it, then those that contain it — first the target vault's (count there, here: true), then the other
+   * vaults' (count and vaults: { vaultId: n }); create: the new tag ("Neuer Tag „…“") unless it exists. An empty field:
+   * the 6 most used tags of the target vault. Tags the entry has are left out.
+   */
+  function tagSuggestions(index, text, o) {
+    var x = o || {};
+    var vid = x.vaultId || null;
+    var taken = new Set((x.taken || []).map(function (t) { return tagKey(cleanTag(t)); }));
+    var q = cleanTag(text);
+    var k = tagKey(q);
+    var free = (index || []).filter(function (it) { return !taken.has(it.key); });
+    var inVault = function (it) { return !!(vid && it.vaults[vid]); };
+    var asHere = function (it) { return { tag: it.tag, count: it.vaults[vid], here: true, vaults: null }; };
+    if (!q) {
+      return { items: free.filter(inVault).sort(function (a, b) { return b.vaults[vid] - a.vaults[vid] || compareTags(a.tag, b.tag); }).slice(0, 6).map(asHere), create: null };
+    }
+    var rank = function (a, b) { return (a.key.indexOf(k) === 0 ? 0 : 1) - (b.key.indexOf(k) === 0 ? 0 : 1) || compareTags(a.tag, b.tag); };
+    var hits = free.filter(function (it) { return it.key.indexOf(k) >= 0; });
+    var here = hits.filter(inVault).sort(rank).map(asHere);
+    var other = hits.filter(function (it) { return !inVault(it); }).sort(rank).map(function (it) { return { tag: it.tag, count: it.count, here: false, vaults: it.vaults }; });
+    var exists = taken.has(k) || (index || []).some(function (it) { return it.key === k; });
+    return { items: here.concat(other).slice(0, x.limit || 8), create: exists ? null : q };
+  }
+
+  /** A tag added to an entry's list (the editor's order kept) → { tags, added, reason: null | 'empty' | 'double' | 'full' }. */
+  function addTag(list, raw) {
+    var tags = (list || []).slice();
+    var t = cleanTag(raw);
+    if (!t) return { tags: tags, added: false, reason: 'empty' };
+    if (hasTagKey(tags, tagKey(t))) return { tags: tags, added: false, reason: 'double' };
+    if (tags.length >= MAX_TAGS) return { tags: tags, added: false, reason: 'full' };
+    tags.push(t);
+    return { tags: tags, added: true, reason: null };
+  }
+
+  /**
+   * An entry with tag `from` renamed to `to` (null: removed) → its new data, or null when nothing changes (it does not
+   * carry the tag, its tags are of a later format, or its type is one this version does not save). Renaming onto an
+   * existing tag merges them: an entry with both keeps one.
+   */
+  function retagEntry(d, from, to) {
+    var key = tagKey(cleanTag(from));
+    var target = to == null ? '' : cleanTag(to);
+    if (!d || !key || (to != null && !target) || !isKnownType(d.type) || !tagsEditable(d)) return null;
+    var now = normalizeTags(d.tags);
+    if (!hasTagKey(now, key)) return null;
+    var next = normalizeTags((target ? [target] : []).concat(now.filter(function (t) { return tagKey(t) !== key; })));
+    if (JSON.stringify(next) === JSON.stringify(now)) return null;
+    var out = clone(d);
+    if (next.length) out.tags = next; else delete out.tags;
+    return normalizeEntry(out);
+  }
+
+  /**
+   * "Umbenennen" / "Entfernen" in "Tags verwalten": decrypted entries [{ id, vaultId, rev, trashed, data }] (the trash
+   * too: a restored entry shows no old name) and { from, to (null: remove), writable: [vault ids], scope: vault id |
+   * null } → { changes: [{ id, vaultId, rev, trashed, data }], kept: { vaultId: n } (vaults one may only read),
+   * locked: n (a later format or type), merge: does `to` exist already } or null for an invalid request.
+   */
+  function retagPlan(entries, o) {
+    var x = o || {};
+    var key = tagKey(cleanTag(x.from));
+    if (!key || (x.to != null && !cleanTag(x.to))) return null;
+    var toKey = x.to == null ? null : tagKey(cleanTag(x.to));
+    var writable = new Set(x.writable || []);
+    var plan = { changes: [], kept: {}, locked: 0, merge: false };
+    (entries || []).forEach(function (e) {
+      var d = e && e.data;
+      if (!d || (x.scope && e.vaultId !== x.scope)) return;
+      var tags = entryTags(d);
+      if (toKey && toKey !== key && hasTagKey(tags, toKey)) plan.merge = true;
+      if (!hasTagKey(tags, key)) return;
+      if (!writable.has(e.vaultId)) { plan.kept[e.vaultId] = (plan.kept[e.vaultId] || 0) + 1; return; }
+      var data = retagEntry(d, x.from, x.to);
+      if (data) plan.changes.push({ id: e.id, vaultId: e.vaultId, rev: e.rev, trashed: e.trashed === true, data: data });
+      else if (!tagsEditable(d) || !isKnownType(d.type)) plan.locked++;
+    });
+    return plan;
   }
 
   // ── API key / secret (type 'apikey', 1.6.0) ──────────────
@@ -667,7 +853,8 @@
   /**
    * "In API-Key umwandeln" — what becomes of a note (client-core VaultService.convertNote, the same fields): mode 'new'
    * → one new API key per pick (title, service as picked or found), and with `remove` the picked lines leave the note;
-   * mode 'replace' → the note itself becomes the API key (exactly one pick), the other lines stay its note.
+   * mode 'replace' → the note itself becomes the API key (exactly one pick), the other lines stay its note. 1.7.0:
+   * new API keys get the note's tags; the converted note keeps its own.
    * picks: [{ index, title?, service? }] → { entries: [data], note: data | null } or null (nothing valid to do).
    */
   function noteConversion(noteData, picks, o) {
@@ -698,8 +885,10 @@
       if (rest) base.notes = rest; else delete base.notes;
       return { entries: [], note: normalizeEntry(base) };
     }
+    // 1.7.0: the new API keys take the note's tags
+    var tags = entryTags(noteData);
     var entries = chosen.map(function (c) {
-      return normalizeEntry({ v: 1, type: 'apikey', title: c.title || c.it.title || c.it.service || 'API-Key', fields: fieldsOf(c) });
+      return normalizeEntry({ v: 1, type: 'apikey', title: c.title || c.it.title || c.it.service || 'API-Key', fields: fieldsOf(c), tags: tags.length ? tags : undefined });
     });
     var note = null;
     if (x.remove !== false) {
@@ -1219,9 +1408,22 @@
   var numText = function (o, k) { return typeof o[k] === 'string' ? o[k] : typeof o[k] === 'number' ? String(o[k]) : ''; };
   var assign = function (a, b) { return Object.assign({}, a, b); };
 
-  function bitwardenItem(i) {
+  /** 1.7.0: the names of Bitwarden's folders / collections by id (a JSON export's `folders`, `collections`). */
+  function namesById(list) {
+    var m = new Map();
+    (Array.isArray(list) ? list : []).filter(isObj).forEach(function (f) { if (typeof f.id === 'string' && typeof f.name === 'string') m.set(f.id, f.name); });
+    return m;
+  }
+
+  function bitwardenItem(i, groups) {
     var name = sget(i, 'name') || '';
+    var g = groups || { folders: new Map(), collections: new Map() };
+    // 1.7.0: the folder (folderId null: none) and the collections become tags; "Arbeit/Server" stays one tag
+    var tags = [];
+    if (typeof i.folderId === 'string' && g.folders.has(i.folderId)) tags.push(g.folders.get(i.folderId));
+    (Array.isArray(i.collectionIds) ? i.collectionIds : []).forEach(function (id) { if (typeof id === 'string' && g.collections.has(id)) tags.push(g.collections.get(id)); });
     var base = {
+      tags: tags.length ? tags : undefined,
       fav: i.favorite === true,
       notes: sget(i, 'notes') || '',
       custom: (Array.isArray(i.fields) ? i.fields : []).filter(isObj)
@@ -1279,7 +1481,13 @@
     if (!isObj(o)) return { ok: false, code: 'unknown' };
     if (o.encrypted === true) return { ok: false, code: 'encrypted' };
     if (!Array.isArray(o.items)) return { ok: false, code: 'unknown' };
-    return { ok: true, source: 'Bitwarden', entries: o.items.filter(isObj).map(bitwardenItem).filter(Boolean) };
+    var groups = { folders: namesById(o.folders), collections: namesById(o.collections) };
+    var items = o.items.filter(isObj);
+    var entries = items.map(function (i) { return bitwardenItem(i, groups); });
+    var kinds = [];
+    if (items.some(function (i, n) { return entries[n] && entries[n].tags && typeof i.folderId === 'string' && groups.folders.has(i.folderId); })) kinds.push('folders');
+    if (items.some(function (i, n) { return entries[n] && entries[n].tags && Array.isArray(i.collectionIds) && i.collectionIds.some(function (id) { return groups.collections.has(id); }); })) kinds.push('collections');
+    return { ok: true, source: 'Bitwarden', entries: entries.filter(Boolean), tagsFrom: kinds, recycled: 0 };
   }
 
   /** RFC 4180 rows: quotes, doubled quotes, line breaks inside quotes; comma or semicolon separated. */
@@ -1317,6 +1525,26 @@
     type: ['type'],
     favorite: ['favorite', 'favourite'],
   };
+  // 1.7.0: the column a CSV keeps its folder / group / tags in (the first one found), and what it is called
+  var TAG_COLUMNS = ['tags', 'tag', 'folder', 'group', 'grouping', 'category', 'kategorie', 'ordner', 'collections'];
+  var TAG_COLUMN_KIND = { tags: 'tags', tag: 'tags', category: 'tags', kategorie: 'tags', folder: 'folders', grouping: 'folders', ordner: 'folders', group: 'groups', collections: 'collections' };
+  var RECYCLE_RE = /^(recycle bin|papierkorb)$/i;
+
+  /** A cell with several tags ("Bank; Finanzen", "Bank, Finanzen") → the tags (1Password, generic CSV). */
+  function splitTags(cell) { return str(cell).split(/[,;]/).map(function (t) { return t.trim(); }).filter(Boolean); }
+
+  /**
+   * A KeePass(XC) group path ("Root/Internet/Mail") → { tag, recycled }: the root group (the first part) goes, so
+   * "Internet/Mail"; only the root → no tag (''); an entry in the recycle bin ("Recycle Bin" / "Papierkorb" below
+   * the root) is marked, its tag is the rest of the path without the bin.
+   */
+  function keepassGroup(path) {
+    var parts = str(path).split('/').map(function (x) { return x.trim(); });
+    var rest = parts.slice(1).filter(Boolean);
+    var recycled = rest.length > 0 && RECYCLE_RE.test(rest[0]);
+    if (recycled) rest = rest.slice(1);
+    return { tag: rest.join('/'), recycled: recycled };
+  }
 
   function csv(text) {
     var rows = csvRows(text);
@@ -1329,6 +1557,8 @@
       col[k] = n === undefined ? -1 : header.indexOf(n);
     });
     if (col.password < 0 && col.notes < 0) return { ok: false, code: 'unknown' };
+    var tagName = TAG_COLUMNS.filter(function (x) { return header.indexOf(x) >= 0; })[0];
+    var tagCol = tagName === undefined ? -1 : header.indexOf(tagName);
     var source = 'CSV';
     if (header.indexOf('login_uri') >= 0) source = 'Bitwarden';
     else if (header.indexOf('httprealm') >= 0) source = 'Firefox';
@@ -1337,7 +1567,16 @@
     else if (header.slice(0, 5).join(',') === 'name,url,username,password,note') source = 'Chrome / Edge';
     var raw = function (r, k) { return col[k] >= 0 && r[col[k]] !== undefined ? r[col[k]] : ''; };
     var get = function (r, k) { return raw(r, k).trim(); };
+    // 1.7.0: a Bitwarden folder and a KeePass group are one tag each (a comma in it becomes a blank); the other
+    // columns may hold several, split by "," or ";"
+    var tagsOf = function (r) {
+      var cell = tagCol >= 0 && r[tagCol] !== undefined ? r[tagCol].trim() : '';
+      if (!cell) return { tags: [], recycled: false };
+      if (tagName === 'group') { var g = keepassGroup(cell); return { tags: g.tag ? [g.tag] : [], recycled: g.recycled }; }
+      return { tags: source === 'Bitwarden' && tagName === 'folder' ? [cell] : splitTags(cell), recycled: false };
+    };
     var out = [];
+    var recycled = [];
     rows.slice(1).forEach(function (r) {
       var url = get(r, 'url');
       var password = raw(r, 'password');
@@ -1346,10 +1585,16 @@
       var title = get(r, 'title') || urlHost(url) || '';
       var isNote = get(r, 'type') === 'note' || (!password.trim() && !username && !url);
       if (!title.trim() && !password.trim() && !notes.trim()) return;
-      if (isNote) out.push(entry('note', title.trim() ? title : notes.slice(0, 40), { notes: notes }));
-      else out.push(entry('login', title, { notes: notes, fav: get(r, 'favorite') === '1', urls: url ? [url] : [], fields: nonEmpty({ username: username, password: password, totp: get(r, 'totp') }) }));
+      var tg = tagsOf(r);
+      var tags = tg.tags.length ? tg.tags : undefined;
+      var e = isNote ? entry('note', title.trim() ? title : notes.slice(0, 40), { notes: notes, tags: tags })
+        : entry('login', title, { notes: notes, fav: get(r, 'favorite') === '1', urls: url ? [url] : [], fields: nonEmpty({ username: username, password: password, totp: get(r, 'totp') }), tags: tags });
+      if (!e) return;
+      out.push(e);
+      recycled.push(tg.recycled);
     });
-    return { ok: true, source: source, entries: out.filter(Boolean) };
+    var kinds = tagName !== undefined && out.some(function (e) { return e.tags; }) ? [TAG_COLUMN_KIND[tagName]] : [];
+    return { ok: true, source: source, entries: out, tagsFrom: kinds, recycled: recycled.filter(Boolean).length, recycledFlags: recycled };
   }
 
   /**
@@ -1380,9 +1625,12 @@
         else if (pairs.length) pairs[pairs.length - 1][1] += '\n' + line;
       });
       var known = Object.prototype.hasOwnProperty.call(TYPE_FIELDS, type) ? TYPE_FIELDS[type] : null;
+      var tags = [];
       pairs.forEach(function (kv) {
         if (kv[0] === 'url') urls.push(kv[1]);
         else if (kv[0] === 'app') apps.push(kv[1]);
+        // 1.7.0: "tags: Bank, Finanzen" (no column of its own: older versions read it as the custom field "tags")
+        else if (kv[0] === 'tags') tags = tags.concat(kv[1].split(','));
         else if (known && known.indexOf(kv[0]) >= 0) fields[kv[0]] = kv[1];
         else custom.push({ name: kv[0], value: kv[1], secret: false });
       });
@@ -1396,14 +1644,14 @@
         if (pass && known && known.indexOf('password') >= 0) fields.password = pass;
       }
       if (at(r, 'totp') && known && known.indexOf('totp') >= 0) fields.totp = at(r, 'totp');
-      var base = { title: title, fav: at(r, 'favorite').trim() === '1', notes: at(r, 'notes'), urls: urls, apps: apps, custom: custom };
+      var base = { title: title, fav: at(r, 'favorite').trim() === '1', notes: at(r, 'notes'), urls: urls, apps: apps, custom: custom, tags: tags.length ? tags : undefined };
       if (known) out.push(entry(type, title, assign(base, { fields: nonEmpty(fields) })));
       else {
         var rest = [at(r, 'fields'), user && 'username: ' + user, pass && 'password: ' + pass].filter(Boolean).join('\n');
         out.push(entry('note', title, assign(base, { notes: [base.notes, rest].filter(function (x) { return x.trim(); }).join('\n\n') })));
       }
     });
-    return { ok: true, source: 'Vault', entries: out.filter(function (e) { return e && (e.title.trim() || Object.keys(e.fields).length || e.notes); }) };
+    return { ok: true, source: 'Vault', entries: out.filter(function (e) { return e && (e.title.trim() || Object.keys(e.fields).length || e.notes); }), tagsFrom: [], recycled: 0 };
   }
 
   /** An export of another password manager → { ok: true, source, entries } | { ok: false, code: 'encrypted' | 'unknown' }. */
@@ -1442,6 +1690,30 @@
     });
   }
 
+  /**
+   * 1.7.0: the tags an import brings → { tags: [{ tag, count }] (stored order), tagged, untagged } for the preview.
+   */
+  function importTags(entries) {
+    var index = tagIndex((entries || []).map(function (e) { return { tags: entryTags(e), vaultId: '' }; }));
+    var tagged = (entries || []).filter(function (e) { return entryTags(e).length; }).length;
+    return { tags: index.map(function (it) { return { tag: it.tag, count: it.count }; }), tagged: tagged, untagged: (entries || []).length - tagged };
+  }
+
+  /**
+   * 1.7.0: the entries an import saves: o.keep false drops the tags it brought ("Als Tags übernehmen" off), o.extra
+   * adds one tag to every entry ("Allen importierten Einträgen zusätzlich …"; it always fits — it is taken first).
+   */
+  function importWithTags(entries, o) {
+    var x = o || {};
+    var extra = cleanTag(x.extra);
+    return (entries || []).map(function (e) {
+      var d = clone(e);
+      var tags = (extra ? [extra] : []).concat(x.keep === false ? [] : entryTags(e));
+      d.tags = tags.length ? tags : undefined;
+      return normalizeEntry(d);
+    });
+  }
+
   // ── export ───────────────────────────────────────────────
 
   var EXPORT_COLUMNS = ['vault', 'type', 'title', 'favorite', 'url', 'username', 'password', 'totp', 'notes', 'fields'];
@@ -1463,7 +1735,8 @@
    * Decrypted entries [{ data, vaultName }] → CSV text (UTF-8 with BOM, CRLF): one row per entry; a login's user
    * name, password, 2FA key and first web address in their own columns (other password managers and this
    * importer read them); 1.6.0: an API key's secret in `password` and its key id in `username` (client-core and
-   * Android the same); everything else of the entry as "name: value" lines in `fields`.
+   * Android the same); everything else of the entry as "name: value" lines in `fields` — 1.7.0 the tags as the line
+   * "tags: Bank, Finanzen" (after url: / app:, before the custom fields).
    */
   function exportCsv(list) {
     var lines = [EXPORT_COLUMNS.join(',')];
@@ -1476,6 +1749,9 @@
       Object.keys(d.fields || {}).forEach(function (k) { if (own.indexOf(k) < 0) rest.push(k + ': ' + d.fields[k]); });
       (d.urls || []).slice(1).forEach(function (u) { rest.push('url: ' + u); });
       (d.apps || []).forEach(function (a) { rest.push('app: ' + a); });
+      // 1.7.0: the tags as one line (a tag holds no comma); no column of its own, so older versions still know the file
+      var tags = entryTags(d);
+      if (tags.length) rest.push('tags: ' + tags.join(', '));
       (d.custom || []).forEach(function (c) { rest.push((c.name || 'field') + ': ' + c.value); });
       lines.push([x.vaultName || '', d.type, d.title, d.fav ? '1' : '', (d.urls || [])[0] || '', field(d, api ? 'keyId' : 'username'), field(d, api ? 'secret' : 'password'), api ? '' : field(d, 'totp'), d.notes || '', rest.join('\n')]
         .map(function (v, i) { return csvCell(v, EXPORT_COLUMNS[i]); }).join(','));
@@ -1579,37 +1855,46 @@
 
   /**
    * Does a summary match the search (every word in title, sub line, user name, host or a web address; 1.6.0 an API
-   * key's service, variable name and environment too — never its secret)?
+   * key's service, variable name and environment too — never its secret; 1.7.0 its tags)?
    */
   function matches(e, query) {
     var words = fold(query).split(/\s+/).filter(Boolean);
     if (!words.length) return true;
-    var hay = fold([e.title, e.subtitle, e.username, e.host, e.service, e.envName, e.environment].concat(e.urls || []).join('\n'));
+    var hay = fold([e.title, e.subtitle, e.username, e.host, e.service, e.envName, e.environment].concat(e.urls || [], e.tags || []).join('\n'));
     return words.every(function (w) { return hay.indexOf(w) >= 0; });
   }
 
   var FILTERS = ['all', 'favorites', 'trash', 'expiring'];
 
+  /** 1.7.0: does a summary pass the tag filter ({ tag: a tag (any spelling) } or { untagged: true }; neither: all)? */
+  function tagMatch(e, f) {
+    if (f && f.untagged) return !(e.tags || []).length;
+    var key = f && f.tag ? tagKey(cleanTag(f.tag)) : '';
+    return !key || hasTagKey(e.tags, key);
+  }
+
   /**
    * The middle list: { vaultId | 'all' | 'favorites' | 'trash' | 'expiring', query, now } over summaries → sections
    * [{ key: 'favorites' | 'all' | 'trash' | 'expiring', items }]; favourites first (no search, all or one vault).
-   * 1.6.0 'expiring' ("Läuft bald ab"): API keys whose reminder is due, by their day.
+   * 1.6.0 'expiring' ("Läuft bald ab"): API keys whose reminder is due, by their day. 1.7.0: `tag` / `untagged` too
+   * (always AND); with a tag chosen the favourites section goes, as with a search.
    */
   function listSections(summaries, filter) {
     var f = filter || {};
     var q = str(f.query).trim();
-    if (f.vaultId === 'expiring') return [{ key: 'expiring', items: dueSummaries(summaries, f.now).filter(function (e) { return matches(e, q); }) }];
+    var tagged = !!(f.untagged || (f.tag && cleanTag(f.tag)));
+    if (f.vaultId === 'expiring') return [{ key: 'expiring', items: dueSummaries(summaries, f.now).filter(function (e) { return matches(e, q) && tagMatch(e, f); }) }];
     var trash = f.vaultId === 'trash';
     var list = summaries.filter(function (e) {
       if (e.trashed !== trash) return false;
       if (f.vaultId === 'favorites' && !e.fav) return false;
       if (f.vaultId && FILTERS.indexOf(f.vaultId) < 0 && e.vaultId !== f.vaultId) return false;
-      return matches(e, q);
+      return matches(e, q) && tagMatch(e, f);
     });
     if (trash) return [{ key: 'trash', items: list }];
     if (f.vaultId === 'favorites') return [{ key: 'favorites', items: list }];
     var favs = list.filter(function (e) { return e.fav; });
-    if (!favs.length || q) return [{ key: 'all', items: list }];
+    if (!favs.length || q || tagged) return [{ key: 'all', items: list }];
     return [{ key: 'favorites', items: favs }, { key: 'all', items: list }];
   }
 
@@ -1629,10 +1914,13 @@
       fields.preset = APIKEY_PRESETS.indexOf(x.preset) >= 0 ? x.preset : 'generic';
       fields.created = x.today || localDay();
     }
-    return { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], match: null, apps: [], fields: fields, custom: [], extra: {} };
+    return { id: null, vaultId: vaultId || null, type: tp, title: '', fav: false, notes: '', urls: tp === 'login' ? [''] : [], match: null, apps: [], fields: fields, custom: [], tags: [], extra: {} };
   }
 
-  /** A decrypted entry ({ id, vaultId, data }) → draft (unknown keys kept in `extra`). */
+  /**
+   * A decrypted entry ({ id, vaultId, data }) → draft (unknown keys kept in `extra`). 1.7.0: `tags` in the editor's
+   * order; tags of a later format stay as they are in `tagsRaw` (shown, not edited).
+   */
   function draftFrom(e) {
     var d = (e && e.data) || {};
     var extra = {};
@@ -1647,6 +1935,8 @@
       match: d.match === undefined || d.match === null || d.match === 'domain' ? null : clone(d.match), apps: Array.isArray(d.apps) ? d.apps.map(str) : [],
       fields: fields,
       custom: Array.isArray(d.custom) ? d.custom.filter(isObj).map(function (c) { return { name: str(c.name), value: str(c.value), secret: c.secret === true }; }) : [],
+      tags: tagsEditable(d) ? entryTags(d) : [],
+      tagsRaw: tagsEditable(d) ? undefined : clone(d.tags),
       extra: extra,
     };
   }
@@ -1680,6 +1970,8 @@
     out.fields = fields;
     out.custom = (d.custom || []).map(function (c) { return { name: str(c.name).trim(), value: str(c.value), secret: c.secret === true }; })
       .filter(function (c) { return c.name !== '' || c.value !== ''; });
+    if (d.tagsRaw !== undefined) out.tags = clone(d.tagsRaw);
+    else out.tags = normalizeTags(d.tags);
     return normalizeEntry(out);
   }
 
@@ -1757,7 +2049,7 @@
     passwordStrength: passwordStrength, wordCount: wordCount, goodMasterPassword: goodMasterPassword, masterCheck: masterCheck,
     urlHost: urlHost, siteOf: siteOf, openableUrl: openableUrl, exactHost: exactHost, pageMatch: pageMatch, forPage: forPage,
     csvRows: csvRows, parseImport: parseImport, importCounts: importCounts, duplicateFlags: duplicateFlags,
-    exportCsv: exportCsv, fieldOn: fieldOn, wifiQrText: wifiQrText, wifiOf: wifiOf, wifiText: wifiText, wifiSame: wifiSame, parseShares: parseShares, shareLeft: shareLeft, qrMatrix: qrMatrix,
+    exportCsv: exportCsv, importTags: importTags, importWithTags: importWithTags, fieldOn: fieldOn, wifiQrText: wifiQrText, wifiOf: wifiOf, wifiText: wifiText, wifiSame: wifiSame, parseShares: parseShares, shareLeft: shareLeft, qrMatrix: qrMatrix,
     letter: letter, tone: tone, matches: matches, listSections: listSections, mask: mask, maskedNumber: maskedNumber,
     isKnownType: isKnownType, APIKEY_FIELDS: APIKEY_FIELDS, APIKEY_ENVIRONMENTS: APIKEY_ENVIRONMENTS, APIKEY_PRESETS: APIKEY_PRESETS,
     REMIND_CHOICES: REMIND_CHOICES, REMIND_DEFAULT: REMIND_DEFAULT, TYPE_FIELDS: TYPE_FIELDS, KEY_KINDS: KEY_KINDS,
@@ -1767,5 +2059,8 @@
     noteConversion: noteConversion, rotateEntry: rotateEntry, expiryChoice: expiryChoice, dueSummaries: dueSummaries, base64url: base64url,
     emptyDraft: emptyDraft, draftFrom: draftFrom, draftToData: draftToData, draftError: draftError, draftChanged: draftChanged,
     recoveryGroups: recoveryGroups, recoveryComplete: recoveryComplete, waitParts: waitParts, remaining: remaining, candidates: candidates,
+    MAX_TAGS: MAX_TAGS, MAX_TAG_CHARS: MAX_TAG_CHARS, cleanTag: cleanTag, tagKey: tagKey, compareTags: compareTags, normalizeTags: normalizeTags,
+    tagsEditable: tagsEditable, entryTags: entryTags, tagIndex: tagIndex, topTags: topTags, canonicalTag: canonicalTag, tagSuggestions: tagSuggestions,
+    addTag: addTag, retagEntry: retagEntry, retagPlan: retagPlan, tagMatch: tagMatch, splitTags: splitTags, keepassGroup: keepassGroup,
   });
 }(typeof window !== 'undefined' ? window : globalThis));

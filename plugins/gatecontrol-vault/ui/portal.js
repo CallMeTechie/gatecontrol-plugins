@@ -11,6 +11,9 @@
  * 1.6.0: the seventh type "API-Key / Secret" (templates, formats recognised in this frame, expiry with a reminder
  * after the unlock, "Läuft bald ab", rotate, "Als Umgebungsvariablen kopieren", a note's keys turned into API keys)
  * and a read-only view of entries whose type a later version brings (every field masked, never saved over).
+ * 1.7.0: tags — chips with suggestions in the form, a row in the detail, up to two in a list row, a filter bar over
+ * the list (one tag or „Ohne Tag“, AND with the vault, favourites and the search; also in the emergency view), „Tags
+ * verwalten“ (rename / remove across the vaults one may write, the trash included), tags from an import's folders.
  *
  * Keys and decrypted data live only in this script's memory: nothing is stored (the frame has no storage), the tab
  * locks after 5 minutes without input and on "Jetzt sperren" — keys are zeroed, every decrypted value and the DOM
@@ -73,6 +76,7 @@
     globe: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18|M3 12h18|M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9s1.3-6.5 3.8-9',
     clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18|M12 7v5l3 3',
     terminal: 'M4 5h16v14H4z|M8 10l3 2-3 2|M13 15h3',
+    tag: 'M3 12V4h8l10 10-7 7z|M7.5 7.5h.01',
   };
 
   function icon(name, size) {
@@ -255,7 +259,7 @@
     decrypted: new Map(),
     epoch: 0,             // +1 on every lock / unlock: late answers of an earlier session are dropped
     lastInput: Date.now(),
-    filter: { vaultId: 'all', query: '' },
+    filter: { vaultId: 'all', query: '', tag: null, untagged: false }, // 1.7.0: tag (as shown) or untagged ("Ohne Tag")
     selected: null,
     pane: { kind: 'none' },
     reveal: {},
@@ -352,7 +356,7 @@
     S.selected = null;
     S.pane = { kind: 'none' };
     S.reveal = {};
-    S.filter = { vaultId: 'all', query: '' };
+    S.filter = { vaultId: 'all', query: '', tag: null, untagged: false };
     S.shares = null;
     S.hideNoteHint = false;
     S.epoch++;
@@ -364,8 +368,10 @@
     stopTicker();
     stopQr();
     wipeAll();
-    ['vp-nav', 'vp-rows', 'vp-detail', 'vp-screen', 'vp-dialog'].forEach(function (id) { clear($(id)); });
+    ['vp-nav', 'vp-rows', 'vp-detail', 'vp-screen', 'vp-dialog', 'vp-tagbar', 'vp-filterline'].forEach(function (id) { clear($(id)); });
     $('vp-dialog').hidden = true;
+    $('vp-tagbar').hidden = true;
+    $('vp-filterline').hidden = true;
     $('vp-q').value = '';
     // a toast may name an entry or a person: gone with the rest
     clearTimeout(toastTimer);
@@ -550,6 +556,85 @@
     });
   }
 
+  /**
+   * 1.7.0: entries changed in place (a tag renamed or removed in „Tags verwalten“) in batches ≤ 48 KB / ≤ 100, each on
+   * top of its revision; one in the trash stays there. conflict → the newer version goes into the copy, redo(entry)
+   * changes it again and it is saved once more; stale_key → sync, encrypt again, once. → { saved, failed }
+   */
+  function saveUpdates(changes, redo, onProgress) {
+    var epoch = S.epoch;
+    var saved = 0;
+    var failed = 0;
+    var total = changes.length;
+    var progress = function () { if (onProgress) onProgress((saved + failed) / Math.max(1, total)); };
+    function encrypt(list) {
+      var out = [];
+      list.forEach(function (c) {
+        var v = vaultOf(c.vaultId);
+        var keyRev = v ? L.wantedKeyRev(v) : 0;
+        var key = v && L.canWrite(v) ? keysOf(v).get(keyRev) : null;
+        if (!key || !c.data || !L.isKnownType(c.data.type)) { failed++; return; }
+        try {
+          out.push({ id: c.id, vaultId: c.vaultId, blob: VC.encryptItem(key, { vaultId: c.vaultId, itemId: c.id, rev: c.rev + 1 }, c.data), keyRev: keyRev, baseRev: c.rev });
+        } catch (e) { failed++; }
+      });
+      return out;
+    }
+    function run(list, again) {
+      if (epoch !== S.epoch) return Promise.reject(codeErr('locked'));
+      var redoIds = [];
+      var needSync = false;
+      var groups = L.batches(encrypt(list));
+      progress();
+      return groups.reduce(function (p, batch) {
+        return p.then(function () {
+          if (epoch !== S.epoch) throw codeErr('locked');
+          return api('POST', 'items', { items: batch, device: DEVICE }).then(function (raw) {
+            if (epoch !== S.epoch) throw codeErr('locked');
+            var got = new Map((L.parseSaveResults(raw) || []).map(function (r) { return [r.id, r]; }));
+            batch.forEach(function (sent) {
+              var r = got.get(sent.id);
+              var echoed = !!(r && !r.ok && r.code === 'conflict' && r.current && r.current.blob === sent.blob);
+              if (r && (r.ok || echoed)) {
+                saved++;
+                S.data = L.savedItem(S.data, sent, echoed ? { rev: r.current.rev, seq: r.current.seq } : r, { updatedAt: new Date().toISOString(), updatedBy: me(), device: DEVICE });
+              } else if (r && !again && r.code === 'conflict' && r.current) {
+                S.data = L.putItem(S.data, r.current);
+                redoIds.push(sent.id);
+              } else if (r && !again && r.code === 'stale_key') {
+                needSync = true;
+                redoIds.push(sent.id);
+              } else failed++;
+            });
+            progress();
+          }, function (e) {
+            if (e.code === 'locked') throw e;
+            failed += batch.length;
+            progress();
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        if (!redoIds.length) return null;
+        return (needSync ? syncAll() : Promise.resolve()).then(function () {
+          rebuild();
+          var next = [];
+          redoIds.forEach(function (id) {
+            var e = entryOf(id);
+            var data = e ? redo(e) : null;
+            if (data) next.push({ id: id, vaultId: e.vaultId, rev: e.rev, data: data });
+            else if (e) total--; // changed meanwhile so that nothing is left to do
+            else failed++;
+          });
+          return run(next, true);
+        });
+      });
+    }
+    return run(changes, false).then(function () {
+      rebuild();
+      return { saved: saved, failed: failed };
+    });
+  }
+
   function itemCall(method, path) {
     var epoch = S.epoch;
     return api(method, path, method === 'POST' ? {} : undefined).then(function (raw) {
@@ -728,7 +813,7 @@
       return;
     }
     app.hidden = true;
-    clear($('vp-nav')); clear($('vp-rows')); clear($('vp-detail'));
+    clear($('vp-nav')); clear($('vp-rows')); clear($('vp-detail')); clear($('vp-tagbar')); clear($('vp-filterline'));
     screen.hidden = phase === 'login';
     clear(screen);
     var body = ({
@@ -1147,6 +1232,7 @@
     nav.appendChild(h('div', { class: 'vp-nav-sep' }));
     var k = S.pane.kind;
     nav.appendChild(navItem(T('p.manage_vaults'), null, k === 'vaults' || k === 'vault', function () { setPane('vaults'); }, 'users'));
+    nav.appendChild(navItem(T('tags.manage'), null, k === 'tags', function () { setPane('tags'); }, 'tag'));
     nav.appendChild(navItem(T('p.emergency'), null, k === 'emergency', function () { setPane('emergency'); }, 'lifebuoy'));
     nav.appendChild(navItem(T('p.import_export'), null, k === 'transfer', function () { setPane('transfer'); }, 'swap'));
     nav.appendChild(navItem(T('p.change_pw'), null, k === 'password', function () { setPane('password'); }, 'key'));
@@ -1197,6 +1283,121 @@
     return (expired ? P('exp.banner_expired', expired) : P('exp.banner_soon', soon)) + '.';
   }
 
+  // ── tags in the list (1.7.0) ─────────────────────────────
+
+  /** Up to two tags of a list row and "+n" (the chosen tag marked). */
+  function rowTags(tags, hitKey) {
+    var list = tags || [];
+    if (!list.length) return null;
+    var kids = list.slice(0, 2).map(function (t) { return h('span', { class: 'vp-rtag' + (hitKey && L.tagKey(L.cleanTag(t)) === hitKey ? ' is-hit' : ''), text: t }); });
+    if (list.length > 2) kids.push(h('span', { class: 'vp-rtag is-more', text: '+' + (list.length - 2) }));
+    return h('span', { class: 'vp-rtags', attrs: { title: list.join(', ') } }, kids);
+  }
+
+  /** One tag at a time (null: none); "Ohne Tag" is its own choice. The vault, favourites and search stay (AND). */
+  function pickTag(tag, untagged) {
+    S.filter.tag = tag || null;
+    S.filter.untagged = !tag && untagged === true;
+    renderList();
+  }
+
+  function tagChip(label, count, on, onClick, cls) {
+    return h('button', { type: 'button', class: 'vp-tchip' + (cls ? ' ' + cls : ''), attrs: { 'aria-pressed': String(!!on) }, on: { click: onClick } }, [
+      label, ' ', h('span', { class: 'n', text: String(count) }),
+    ]);
+  }
+
+  /**
+   * The chips over the list: the tags of what the vault / favourites / search leave, with their counts (0: hidden,
+   * except the chosen one); more than 8 → the 8 most used and „Alle Tags …“; „Ohne Tag“; „Verwalten“. No bar while no
+   * entry has a tag.
+   */
+  function renderTagBar(stock, base) {
+    var bar = $('vp-tagbar');
+    clear(bar);
+    var selKey = S.filter.tag ? L.tagKey(L.cleanTag(S.filter.tag)) : null;
+    if (!L.tagIndex(stock).length && !selKey && !S.filter.untagged) { bar.hidden = true; return; }
+    var index = L.tagIndex(base);
+    var shown = index.length > 8 ? L.topTags(index, 8) : index;
+    if (selKey && !shown.some(function (it) { return it.key === selKey; })) {
+      var sel = index.filter(function (it) { return it.key === selKey; })[0] || { tag: S.filter.tag, key: selKey, count: 0 };
+      shown = shown.concat([sel]).sort(function (a, b) { return L.compareTags(a.tag, b.tag); });
+    }
+    bar.appendChild(h('span', { class: 'vp-tagbar-ic', attrs: { 'aria-hidden': 'true' } }, [icon('tag', 15)]));
+    shown.forEach(function (it) {
+      var on = it.key === selKey;
+      bar.appendChild(tagChip(it.tag, it.count, on, function () { pickTag(on ? null : it.tag); }));
+    });
+    if (index.length > 8) bar.appendChild(h('button', { type: 'button', class: 'vp-tchip is-more', text: T('tags.all_tags'), on: { click: function () { allTagsDialog(index); } } }));
+    var none = base.filter(function (e) { return !(e.tags || []).length; }).length;
+    if (none || S.filter.untagged) bar.appendChild(tagChip(T('tags.none'), none, S.filter.untagged, function () { pickTag(null, !S.filter.untagged); }, 'is-none'));
+    if (!S.emergency) bar.appendChild(h('button', { type: 'button', class: 'vp-link vp-tagbar-manage', text: T('tags.manage_short'), on: { click: function () { setPane('tags'); } } }));
+    bar.hidden = false;
+  }
+
+  /** „Alle Tags …“: every tag of the current choice with a search field; a click filters. */
+  function allTagsDialog(index) {
+    var list = h('div', { class: 'vp-tpick' });
+    var q = h('input', { type: 'search', placeholder: T('tags.search'), attrs: { 'aria-label': T('tags.search'), autocomplete: 'off', spellcheck: 'false', 'data-autofocus': true }, on: { input: function () { draw(); } } });
+    var close;
+    function draw() {
+      clear(list);
+      var k = L.tagKey(q.value.trim());
+      var hits = index.filter(function (it) { return !k || it.key.indexOf(k) >= 0; });
+      if (!hits.length) list.appendChild(h('p', { class: 'vp-hint', text: T('p.no_results') }));
+      hits.forEach(function (it) {
+        var on = !!S.filter.tag && L.tagKey(L.cleanTag(S.filter.tag)) === it.key;
+        list.appendChild(tagChip(it.tag, it.count, on, function () { close(); pickTag(on ? null : it.tag); }));
+      });
+    }
+    draw();
+    close = openDialog(function (closeIt) {
+      return [
+        h('h3', { text: T('tags.all_title') }),
+        h('label', { class: 'vp-search vp-search-pane' }, [h('span', { class: 'vp-search-ic', attrs: { 'aria-hidden': 'true' } }, [icon('search', 16)]), q]),
+        list,
+        h('div', { class: 'vp-actions' }, [btn(T('p.close'), closeIt)]),
+      ];
+    }, { label: T('tags.all_title') });
+  }
+
+  /** The name of the list's scope for the filter line / the empty text: a vault, „Favoriten“, … (null: all). */
+  function scopeName(vid) {
+    if (!vid || vid === 'all') return null;
+    if (vid === 'favorites') return T('p.favorites');
+    if (vid === 'trash') return T('p.trash');
+    if (vid === 'expiring') return T('exp.nav');
+    if (S.emergency) {
+      var v = S.emergency.vaults.filter(function (x) { return x.id === vid; })[0];
+      return v ? v.name || (v.kind === 'personal' ? T('p.personal') : '…') : '…';
+    }
+    return vaultName(vid);
+  }
+
+  /** „Tresor Haushalt · Tag Netzwerk · 2 von 6 Einträgen · Filter zurücksetzen“ while a tag is chosen. */
+  function renderFilterLine(vid, shown, of) {
+    var line = $('vp-filterline');
+    clear(line);
+    if (!(S.filter.tag && L.cleanTag(S.filter.tag)) && !S.filter.untagged) { line.hidden = true; return; }
+    var name = scopeName(vid);
+    var isVault = name && ['favorites', 'trash', 'expiring'].indexOf(vid) < 0;
+    var parts = [isVault ? T('tags.line_vault') + ' ' : null, h('b', { text: name || T('tags.line_all') }), ' · '];
+    if (S.filter.untagged) parts.push(h('b', { text: T('tags.none') }));
+    else parts.push(T('tags.line_tag') + ' ', h('b', { text: L.cleanTag(S.filter.tag) }));
+    parts.push(' · ' + P('tags.line_count', of, { shown: shown }));
+    line.appendChild(icon('tag', 14));
+    line.appendChild(h('span', null, parts));
+    line.appendChild(h('button', { type: 'button', class: 'vp-link', text: T('tags.reset'), on: { click: function () { pickTag(null); } } }));
+    line.hidden = false;
+  }
+
+  function emptyTagText(vid) {
+    var name = scopeName(vid);
+    if (S.filter.untagged) return name ? T('tags.empty_none_in', { vault: name }) : T('tags.empty_none');
+    var tag = L.cleanTag(S.filter.tag);
+    return name ? T('tags.empty_tag_in', { tag: tag, vault: name }) : T('tags.empty_tag', { tag: tag });
+  }
+
   function renderList() {
     var rows = $('vp-rows');
     clear(rows);
@@ -1233,12 +1434,26 @@
       }
       banner.hidden = !banner.firstChild;
     }
-    var sections = L.listSections(currentList(), { vaultId: S.emergency && ['all'].indexOf(f) < 0 && !S.emergency.vaults.some(function (v) { return v.id === f; }) ? 'all' : f, query: S.filter.query, now: Date.now() });
+    var stock = currentList();
+    var vid = S.emergency && ['all'].indexOf(f) < 0 && !S.emergency.vaults.some(function (v) { return v.id === f; }) ? 'all' : f;
+    var listFilter = { vaultId: vid, query: S.filter.query, now: Date.now() };
+    var plainSections = L.listSections(stock, listFilter);
+    // 1.7.0: what the vault / favourites / search leave (the tag chips count in it), then the tag on top (AND)
+    var base = plainSections.length ? plainSections[plainSections.length - 1].items : [];
+    var tagOn = !!((S.filter.tag && L.cleanTag(S.filter.tag)) || S.filter.untagged);
+    var sections = tagOn ? L.listSections(stock, Object.assign({ tag: S.filter.tag, untagged: S.filter.untagged }, listFilter)) : plainSections;
     var total = sections.reduce(function (n, s) { return n + s.items.length; }, 0);
+    renderTagBar(stock, base);
+    renderFilterLine(vid, total, base.length);
     if (!total) {
+      if (tagOn && !S.filter.query) {
+        rows.appendChild(h('div', { class: 'vp-empty' }, [h('p', { text: emptyTagText(vid) }), h('button', { type: 'button', class: 'vp-link', text: T('tags.reset'), on: { click: function () { pickTag(null); } } })]));
+        return;
+      }
       rows.appendChild(h('p', { class: 'vp-empty', text: S.filter.query ? T('p.no_results') : f === 'trash' ? T('trash.empty') : f === 'expiring' ? T('exp.empty') : T('p.empty') }));
       return;
     }
+    var hitKey = S.filter.tag ? L.tagKey(L.cleanTag(S.filter.tag)) : null;
     sections.forEach(function (s) {
       if (sections.length > 1 || s.key === 'favorites' || s.key === 'expiring') rows.appendChild(h('div', { class: 'vp-rows-h', text: T('p.section_' + s.key) }));
       var box = h('div', { class: 'vp-rows-box' });
@@ -1250,6 +1465,7 @@
         }, [
           avatar(e.title, false, e.type),
           h('span', { class: 'vp-row-tx' }, [h('span', { class: 'vp-row-t', text: e.title || T('p.untitled') }), h('span', { class: 'vp-row-s', text: line[0] })]),
+          rowTags(e.tags, hitKey),
           line[1] ? h('span', { class: 'vp-tag is-' + line[1][0], text: line[1][1] }) : null,
           e.fav ? h('span', { class: 'vp-row-fav', attrs: { 'aria-label': T('fav.on') } }, [icon('star', 14)]) : null,
         ]));
@@ -1280,6 +1496,7 @@
     else if (k === 'emergency') node = paneEmergency();
     else if (k === 'transfer') node = paneTransfer();
     else if (k === 'password') node = panePassword();
+    else if (k === 'tags') node = paneTags();
     else node = h('div', { class: 'vp-placeholder' }, [heroIcon('shield'), h('b', { text: T('p.pick_title') }), h('span', { class: 'vp-muted', text: T('p.pick_text') })]);
     d.appendChild(node);
     var f = d.querySelector('[data-autofocus]');
@@ -1337,8 +1554,12 @@
     return fieldRow(label, h('span', { class: [multiline ? 'vp-pre' : '', mono ? 'vp-mono' : ''].filter(Boolean).join(' '), text: value }), [ibtn('copy', T('p.copy_label', { label: label }), function () { copyText(value, label); })]);
   }
 
-  /** The rows of an entry's fields, URLs, apps, custom fields and notes (read view, also in history). */
-  function entryRows(data, prefix) {
+  /**
+   * The rows of an entry's fields, URLs, apps, custom fields, tags and notes (read view, also in history). 1.7.0
+   * o.onTag(tag): a tag chip filters the list; o.onEdit: „Tags bearbeiten“.
+   */
+  function entryRows(data, prefix, o) {
+    var x = o || {};
     var rows = [];
     var fields = data.fields || {};
     var defs = L.FIELDS[data.type] || [];
@@ -1386,6 +1607,13 @@
       var label = c.name || T('custom.unnamed');
       rows.push(c.secret ? secretRow(prefix + ':custom:' + i, label, c.value) : plainRow(label, c.value, c.value.indexOf('\n') >= 0));
     });
+    var tags = L.entryTags(data);
+    if (tags.length) {
+      rows.push(fieldRow(T('field.tags'), h('span', { class: 'vp-chips' }, tags.map(function (t) {
+        if (!x.onTag) return h('span', { class: 'vp-rtag', text: t });
+        return h('button', { type: 'button', class: 'vp-rtag', attrs: { title: T('tags.filter_by', { tag: t }) }, on: { click: function () { x.onTag(t); } } }, [icon('tag', 12), t]);
+      })), x.onEdit ? [ibtn('edit', T('tags.edit'), x.onEdit)] : []));
+    }
     if (data.notes) {
       // 1.6.0: a note whose lines hold API keys shows those values masked until "Anzeigen"
       var found = data.type === 'note' ? L.noteSecrets(data.notes).items : [];
@@ -1612,7 +1840,11 @@
         }, { small: true, danger: true }),
       ]) : null));
     }
-    var grid = h('div', { class: 'vp-fields' }, entryRows(d, ''));
+    var grid = h('div', { class: 'vp-fields' }, entryRows(d, '', {
+      // 1.7.0: a tag filters the list (the entry stays open; at phone width the list shows)
+      onTag: function (t) { S.filter.tag = t; S.filter.untagged = false; $('vp-cols').setAttribute('data-pane', 'list'); renderList(); },
+      onEdit: editable && !e.trashed && L.tagsEditable(d) ? function () { startEdit(e); } : null,
+    }));
     var body = h('div', { class: 'vp-ebody' }, [grid, d.type === 'wifi' ? wifiQr(d) : null]);
     kids.push(body);
     if (d.type === 'wifi' && !S.emergency) kids.push(sharePanel(e, writable));
@@ -2353,6 +2585,130 @@
     ]);
   }
 
+  // ── the tag field (1.7.0) ────────────────────────────────
+
+  /** A tag's name with the typed part marked (suggestions). */
+  function markMatch(tag, typed) {
+    var k = L.tagKey(L.cleanTag(typed));
+    var low = L.tagKey(tag);
+    var i = k ? low.indexOf(k) : -1;
+    if (i < 0 || low.length !== tag.length) return [tag];
+    return [tag.slice(0, i), h('mark', { text: tag.slice(i, i + k.length) }), tag.slice(i + k.length)].filter(function (x) { return x !== ''; });
+  }
+
+  /**
+   * „Tags“ in the form: chips with ×, a text field and suggestions below it (the target vault's tags first, then the
+   * other vaults', at the end „Neuer Tag „…““). Enter, comma or Tab take the text (an existing spelling wins); Backspace
+   * on an empty field removes the last chip; at most 20. Tags of a later format are shown, not edited.
+   * → { node, flush() } — flush takes what is still typed (before saving).
+   */
+  function tagField(dr) {
+    var label = h('span', { class: 'vp-label', text: T('field.tags') });
+    if (dr.tagsRaw !== undefined) {
+      var shownRaw = L.entryTags({ tags: dr.tagsRaw });
+      return { node: h('div', { class: 'vp-field', attrs: { 'data-field': 'tags' } }, [label, h('span', { class: 'vp-chips' }, shownRaw.map(function (t) { return h('span', { class: 'vp-rtag', text: t }); })), h('span', { class: 'vp-hint', text: T('tags.foreign') })]), flush: function () {} };
+    }
+    var stock = function () { return L.tagIndex(S.entries.filter(function (e) { return !e.trashed; }).map(summaryOf)); };
+    var chips = h('span', { class: 'vp-tagin-chips' });
+    var input = h('input', { type: 'text', attrs: { 'aria-label': T('tags.add'), autocomplete: 'off', spellcheck: 'false', maxlength: '200', 'aria-autocomplete': 'list' } });
+    var box = h('div', { class: 'vp-tagin', on: { click: function (ev) { if (ev.target === box) input.focus(); } } }, [chips, input]);
+    var sugg = h('div', { class: 'vp-sugg', hidden: true, attrs: { role: 'listbox', 'aria-label': T('tags.suggestions') } });
+    var hint = h('span', { class: 'vp-hint' });
+    var options = [];
+    var active = -1;
+    function draw() {
+      clear(chips);
+      dr.tags.forEach(function (t, i) {
+        chips.appendChild(h('span', { class: 'vp-rtag' }, [t, h('button', { type: 'button', attrs: { 'aria-label': T('tags.remove_one', { tag: t }), title: T('tags.remove_one', { tag: t }) }, on: { click: function () {
+          dr.tags.splice(i, 1);
+          draw();
+          input.focus();
+        } } }, [icon('close', 12)])]));
+      });
+      var full = dr.tags.length >= L.MAX_TAGS;
+      input.disabled = full;
+      input.placeholder = full ? T('tags.full') : dr.tags.length ? T('tags.add_more') : T('tags.add');
+      hint.textContent = full ? T('tags.full_hint') : stock().length || dr.tags.length ? T('tags.hint') : T('tags.empty_hint');
+    }
+    function hide() { sugg.hidden = true; clear(sugg); options = []; active = -1; }
+    function take(raw) {
+      var r = L.addTag(dr.tags, L.canonicalTag(stock(), raw));
+      if (r.added) dr.tags = r.tags;
+      else if (r.reason === 'full') toast(T('tags.full'), 'error');
+      input.value = '';
+      draw();
+    }
+    function show() {
+      clear(sugg);
+      options = [];
+      active = -1;
+      if (input.disabled) { sugg.hidden = true; return; }
+      var r = L.tagSuggestions(stock(), input.value, { vaultId: dr.vaultId, taken: dr.tags });
+      var here = r.items.filter(function (x) { return x.here; });
+      var other = r.items.filter(function (x) { return !x.here; });
+      var option = function (kids, sub, onPick) {
+        var b = h('button', { type: 'button', attrs: { role: 'option', 'aria-selected': 'false' }, on: { mousedown: function (ev) { ev.preventDefault(); }, click: function () { onPick(); input.focus(); show(); } } }, kids.concat([h('span', { class: 's', text: sub })]));
+        options.push({ node: b, pick: onPick });
+        sugg.appendChild(b);
+      };
+      if (here.length) sugg.appendChild(h('div', { class: 'vp-sugg-h', text: T('tags.sugg_here', { vault: dr.vaultId ? vaultName(dr.vaultId) : '' }) }));
+      here.forEach(function (x) { option([icon('tag', 14), h('span', null, markMatch(x.tag, input.value))], P('tags.n_entries', x.count), function () { take(x.tag); }); });
+      if (other.length) sugg.appendChild(h('div', { class: 'vp-sugg-h', text: T('tags.sugg_other') }));
+      other.forEach(function (x) {
+        var where = vaultOrder(x.vaults).map(function (vid) { return vaultName(vid) + ' ' + x.vaults[vid]; }).join(' · ');
+        option([icon('tag', 14), h('span', null, markMatch(x.tag, input.value))], where, function () { take(x.tag); });
+      });
+      if (r.create) option([icon('plus', 14), h('span', { text: T('tags.new_tag', { tag: r.create }) })], T('tags.enter'), function () { take(r.create); });
+      sugg.hidden = !options.length;
+    }
+    function move(d) {
+      if (!options.length) return;
+      if (active >= 0) options[active].node.setAttribute('aria-selected', 'false');
+      active = (active + d + options.length) % options.length;
+      options[active].node.setAttribute('aria-selected', 'true');
+    }
+    input.addEventListener('keydown', function (ev) {
+      var typed = input.value.trim();
+      if (ev.key === 'Enter' || ev.key === ',') {
+        ev.preventDefault();
+        if (ev.key === 'Enter' && active >= 0 && options[active]) options[active].pick();
+        else if (typed) take(input.value);
+        show();
+      } else if (ev.key === 'Tab' && typed) {
+        ev.preventDefault();
+        take(input.value);
+        show();
+      } else if (ev.key === 'Backspace' && input.value === '' && dr.tags.length) {
+        dr.tags.pop();
+        draw();
+        show();
+      } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        move(ev.key === 'ArrowDown' ? 1 : -1);
+      } else if (ev.key === 'Escape' && !sugg.hidden) {
+        ev.preventDefault();
+        hide();
+      }
+    });
+    input.addEventListener('input', function () {
+      // a pasted "Bank, Finanzen": every part before the last comma becomes a tag
+      if (input.value.indexOf(',') >= 0) {
+        var parts = input.value.split(',');
+        var last = parts.pop();
+        parts.forEach(function (x) { if (x.trim()) take(x); });
+        input.value = last;
+      }
+      show();
+    });
+    input.addEventListener('focus', show);
+    input.addEventListener('blur', hide);
+    draw();
+    return {
+      node: h('div', { class: 'vp-field', attrs: { 'data-field': 'tags' } }, [label, box, sugg, hint]),
+      flush: function () { if (input.value.trim()) take(input.value); hide(); },
+    };
+  }
+
   function paneEdit() {
     var p = S.pane;
     var dr = p.draft;
@@ -2487,11 +2843,14 @@
     };
     drawCustom();
     form.push(h('div', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: T('custom.title') }), customBox]));
+    var tagUi = tagField(dr);
+    form.push(tagUi.node);
     var fav = h('input', { type: 'checkbox', checked: dr.fav, on: { change: function () { dr.fav = fav.checked; } } });
     form.push(h('label', { class: 'vp-check' }, [fav, h('span', { text: T('fav.label') })]));
 
     var saveBtn;
     function doSave(baseRev, asCopy) {
+      tagUi.flush();
       var problem = L.draftError(dr);
       if (problem) { err.textContent = T(problem); return; }
       var data = L.draftToData(dr);
@@ -2869,7 +3228,7 @@
         if (epoch !== S.epoch) return;
         entries.sort(function (a, b) { return String(a.data.title).localeCompare(String(b.data.title), 'de', { sensitivity: 'base' }); });
         S.emergency = { id: x.id, grantor: { id: access.grantor.id, name: access.grantor.name }, vaults: vaults, entries: entries };
-        S.filter = { vaultId: 'all', query: '' };
+        S.filter = { vaultId: 'all', query: '', tag: null, untagged: false };
         $('vp-q').value = '';
         S.selected = null;
         setPane('none');
@@ -2881,11 +3240,171 @@
 
   function closeEmergencyView() {
     S.emergency = null;
-    S.filter = { vaultId: 'all', query: '' };
+    S.filter = { vaultId: 'all', query: '', tag: null, untagged: false };
     $('vp-q').value = '';
     S.selected = null;
     setPane('emergency');
     renderList();
+  }
+
+  // ── „Tags verwalten“ (1.7.0) ─────────────────────────────
+
+  /** The list filtered by one tag (from „Tags verwalten“), all vaults. */
+  function showTag(tag, untagged) {
+    S.filter = { vaultId: 'all', query: '', tag: tag || null, untagged: !tag && untagged === true };
+    $('vp-q').value = '';
+    S.selected = null;
+    setPane('none');
+    renderList();
+  }
+
+  /** The vault ids of a tag in the order of the navigation (personal first). */
+  function vaultOrder(vaults) {
+    var order = S.views.map(function (x) { return x.vault.id; });
+    return Object.keys(vaults).sort(function (a, b) { return order.indexOf(a) - order.indexOf(b); });
+  }
+
+  /** Where a tag is: „Persönlich 3 · Eltern 1 (nur lesen)“. */
+  function tagWhere(vaults) {
+    return vaultOrder(vaults).map(function (vid) {
+      var v = vaultOf(vid);
+      return vaultName(vid) + ' ' + vaults[vid] + (v && !L.canWrite(v) ? ' ' + T('tags.read_only_suffix') : '');
+    }).join(' · ');
+  }
+
+  function paneTags() {
+    var sums = S.entries.filter(function (e) { return !e.trashed; }).map(summaryOf);
+    var index = L.tagIndex(sums);
+    var head = paneHead(T('tags.manage'));
+    if (!index.length) {
+      return h('div', { class: 'vp-pane' }, [head, h('div', { class: 'vp-placeholder' }, [
+        heroIcon('tag'), h('b', { text: T('tags.manage_empty_title') }), h('span', { class: 'vp-muted', text: T('tags.manage_empty_text') }),
+        h('div', { class: 'vp-actions vp-actions-center' }, [btn(T('tags.import'), function () { setPane('transfer'); }, { icon: 'swap' })]),
+      ])]);
+    }
+    var tagged = sums.filter(function (e) { return e.tags.length; }).length;
+    var rowsBox = h('div', { class: 'vp-tbox' });
+    var q = h('input', { type: 'search', placeholder: T('tags.search'), attrs: { 'aria-label': T('tags.search'), autocomplete: 'off', spellcheck: 'false' }, on: { input: function () { draw(); } } });
+    function draw() {
+      clear(rowsBox);
+      var k = L.tagKey(q.value.trim());
+      var list = index.filter(function (it) { return !k || it.key.indexOf(k) >= 0; });
+      if (!list.length) rowsBox.appendChild(h('p', { class: 'vp-empty', text: T('p.no_results') }));
+      list.forEach(function (it) {
+        var canChange = Object.keys(it.vaults).some(function (vid) { return L.canWrite(vaultOf(vid)); });
+        rowsBox.appendChild(h('div', { class: 'vp-trow', attrs: { 'data-tag': it.tag } }, [
+          h('span', { class: 'vp-trow-tx' }, [h('b', null, [h('span', { class: 'vp-rtag', text: it.tag })]), h('span', { text: P('tags.n_entries', it.count) + ' · ' + tagWhere(it.vaults) })]),
+          h('button', { type: 'button', class: 'vp-link', text: T('tags.show'), on: { click: function () { showTag(it.tag); } } }),
+          h('span', { class: 'vp-facts' }, canChange ? [
+            ibtn('edit', T('tags.rename'), function () { retagDialog(it, true); }),
+            ibtn('trash', T('tags.remove'), function () { retagDialog(it, false); }),
+          ] : []),
+        ]));
+      });
+    }
+    draw();
+    var untagged = sums.length - tagged;
+    return h('div', { class: 'vp-pane' }, [
+      head,
+      h('p', { class: 'vp-hint', text: P('tags.manage_count', index.length, { entries: P('tags.in_entries', tagged) }) + ' ' + T('tags.manage_text') }),
+      h('label', { class: 'vp-search vp-search-pane' }, [h('span', { class: 'vp-search-ic', attrs: { 'aria-hidden': 'true' } }, [icon('search', 16)]), q]),
+      rowsBox,
+      untagged ? notice('info', P('tags.untagged_n', untagged), h('div', { class: 'vp-actions vp-actions-left' }, [
+        h('button', { type: 'button', class: 'vp-link', text: T('tags.show_untagged'), on: { click: function () { showTag(null, true); } } }),
+      ])) : null,
+    ]);
+  }
+
+  /**
+   * Rename (onto an existing name: merged) or remove a tag in every vault one may write — or in one of them. Read-only
+   * vaults are left out and named; entries in the trash change too; each change is a new version in the history.
+   */
+  function retagDialog(it, rename) {
+    var writable = S.views.filter(function (x) { return L.canWrite(x.vault); }).map(function (x) { return x.vault.id; });
+    var holders = Object.keys(it.vaults).filter(function (vid) { return writable.indexOf(vid) >= 0; });
+    var scope = null;
+    var busy = false;
+    var name = rename ? h('input', { type: 'text', class: 'vp-input', value: it.tag, attrs: { maxlength: '200', autocomplete: 'off', spellcheck: 'false', 'data-autofocus': true }, on: { input: function () { draw(); } } }) : null;
+    var seg = holders.length > 1 ? h('div', { class: 'vp-seg' }) : null;
+    var info = h('div', { class: 'vp-form' });
+    var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
+    var bar = progressBar();
+    bar.hidden = true;
+    var go = btn('', function () { run(); }, rename ? { primary: true } : { danger: true });
+    clear(go);
+    go.appendChild(document.createTextNode(''));
+    var plan = function () { return L.retagPlan(S.entries, { from: it.tag, to: rename ? name.value : null, writable: writable, scope: scope }); };
+    function shared(vid) { var v = vaultOf(vid); return v && v.kind === 'shared' ? Math.max(0, v.members.length - 1) : 0; }
+    function draw() {
+      if (seg) {
+        clear(seg);
+        [null].concat(holders).forEach(function (vid) {
+          seg.appendChild(h('button', { type: 'button', attrs: { 'aria-pressed': String(scope === vid) }, text: vid ? T('tags.scope_one', { vault: vaultName(vid) }) : T('tags.scope_all'), on: { click: function () { scope = vid; draw(); } } }));
+        });
+      }
+      clear(info);
+      // the name as it is (the dialog's start): what a rename would touch, the button stays off
+      var same = rename && L.cleanTag(name.value) === it.tag;
+      var p = same ? L.retagPlan(S.entries, { from: it.tag, to: null, writable: writable, scope: scope }) : plan();
+      var n = p ? p.changes.length : 0;
+      go.lastChild.textContent = rename ? T('tags.rename_go') : P('tags.remove_go', n);
+      go.disabled = busy || !n || same;
+      if (!p) return;
+      var byVault = {};
+      p.changes.forEach(function (c) { byVault[c.vaultId] = (byVault[c.vaultId] || 0) + 1; });
+      var vids = Object.keys(byVault);
+      var main;
+      var pre = rename ? 'tags.change' : 'tags.drop';
+      if (!n) main = T('tags.nothing');
+      else if (vids.length === 1) main = P(pre + '_in', n, { vault: vaultName(vids[0]) }) + (shared(vids[0]) ? ' – ' + P('p.shared_with', shared(vids[0])) : '') + '.';
+      else {
+        main = P(pre + '_n', n) + ': ' + vids.map(function (vid) {
+          return '„' + vaultName(vid) + '“ ' + byVault[vid] + (shared(vid) ? ' (' + P('p.shared_with', shared(vid)) + ')' : '');
+        }).join(' · ') + '.';
+      }
+      var more = [];
+      if (!rename && n) more.push(T('tags.drop_keep'));
+      Object.keys(p.kept).forEach(function (vid) { more.push(P('tags.kept_ro', p.kept[vid], { vault: vaultName(vid), tag: it.tag })); });
+      if (p.locked) more.push(P('tags.kept_locked', p.locked, { tag: it.tag }));
+      if (n) more.push(T('tags.history_note'));
+      info.appendChild(notice('info', main, more.length ? h('span', { class: 'vp-hint', text: more.join(' ') }) : null));
+      if (rename) info.appendChild(h('p', { class: 'vp-hint', text: p.merge ? T('tags.merge_now', { tag: L.cleanTag(name.value) }) : T('tags.merge_hint') }));
+    }
+    var close;
+    function run() {
+      var p = plan();
+      if (!p || !p.changes.length || busy) return;
+      busy = true;
+      go.disabled = true;
+      bar.hidden = false;
+      err.textContent = '';
+      var from = it.tag;
+      var to = rename ? name.value : null;
+      saveUpdates(p.changes, function (e) { return L.retagEntry(e.data, from, to); }, bar.set).then(function (res) {
+        close();
+        toast(P(rename ? 'tags.renamed' : 'tags.removed', res.saved) + (res.failed ? ' ' + P('tags.failed', res.failed) : ''), res.failed ? 'error' : null);
+        if (S.filter.tag && L.tagKey(L.cleanTag(S.filter.tag)) === it.key) S.filter.tag = rename ? L.cleanTag(to) : null;
+        refresh();
+        if (S.pane.kind === 'tags') renderDetail();
+      }, function (e) {
+        busy = false;
+        bar.hidden = true;
+        err.textContent = errText(e);
+        draw();
+        refresh();
+      });
+    }
+    draw();
+    var title = rename ? T('tags.rename_title', { tag: it.tag }) : T('tags.remove_title', { tag: it.tag });
+    close = openDialog(function (closeIt) {
+      return [
+        h('h3', { text: title }),
+        rename ? inputRow(T('tags.new_name'), name) : null,
+        seg ? h('div', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: T('tags.where') }), seg]) : null,
+        info, bar, err,
+        h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), closeIt), go]),
+      ];
+    }, { wide: true, label: title });
   }
 
   // ── import / export ──────────────────────────────────────
@@ -2935,15 +3454,40 @@
     var writable = S.views.filter(function (x) { return L.canWrite(x.vault); });
     var target = writable[0].vault.id;
     var skipDup = true;
-    var counts = L.importCounts(r.entries);
+    // 1.7.0: folders / groups / collections → tags (on), one more tag for all (optional), KeePass's recycle bin (off)
+    var keepTags = true;
+    var extraTag = '';
+    var takeRecycled = false;
+    var flagsOf = r.recycledFlags || [];
+    var kinds = r.tagsFrom || [];
     var flags;
+    var list;
     var info = h('div');
     var go = btn('', function () {}, { primary: true });
     function existingIn(vid) { return S.entries.filter(function (e) { return !e.trashed && e.vaultId === vid; }).map(function (e) { return e.data; }); }
+    var source = function () { return r.entries.filter(function (e, i) { return takeRecycled || !flagsOf[i]; }); };
+    var tagHint = h('span', { class: 'vp-hint' });
+    var tagMap = h('dl', { class: 'vp-map vp-map-indent' });
+    function drawTags() {
+      var t = L.importTags(source());
+      tagHint.textContent = ' · ' + P('import.tag_count', t.tags.length) + ', ' + P('import.tag_entries', t.tagged);
+      clear(tagMap);
+      var chips = t.tags.slice(0, 30).map(function (x) { return h('span', { class: 'vp-rtag', text: x.tag + ' · ' + x.count }); });
+      if (t.tags.length > 30) chips.push(h('span', { class: 'vp-rtag is-more', text: '+' + (t.tags.length - 30) }));
+      tagMap.appendChild(h('dt', { text: T('field.tags') }));
+      tagMap.appendChild(h('dd', null, [h('span', { class: 'vp-chips' }, chips)]));
+      if (t.untagged) {
+        tagMap.appendChild(h('dt', { text: T('import.untagged') }));
+        tagMap.appendChild(h('dd', { text: P('import.untagged_n', t.untagged) }));
+      }
+      tagMap.hidden = !keepTags;
+    }
     function update() {
-      flags = L.duplicateFlags(r.entries, existingIn(target));
+      list = L.importWithTags(source(), { keep: keepTags, extra: extraTag });
+      flags = L.duplicateFlags(list, existingIn(target));
+      var counts = L.importCounts(list);
       var dups = flags.filter(Boolean).length;
-      var n = skipDup ? r.entries.length - dups : r.entries.length;
+      var n = skipDup ? list.length - dups : list.length;
       clear(info);
       var chips = [];
       if (counts.logins) chips.push(P('import.logins', counts.logins));
@@ -2954,17 +3498,19 @@
       info.appendChild(h('p', {}, [h('b', { text: P('import.found', counts.total) + ' · ' + r.source })]));
       info.appendChild(h('div', { class: 'vp-chips' }, chips.map(function (c) { return h('span', { class: 'vp-chip', text: c }); })));
       if (dups) info.appendChild(h('p', { class: 'vp-hint', text: P(skipDup ? 'import.dupes' : 'import.dupes_kept', dups) }));
-      var list = h('div', { class: 'vp-preview' });
-      r.entries.slice(0, 50).forEach(function (e, i) {
+      var rowsBox = h('div', { class: 'vp-preview' });
+      list.slice(0, 50).forEach(function (e, i) {
         var sub = L.entrySubtitle(e);
-        list.appendChild(h('div', { class: 'vp-prow' + (flags[i] && skipDup ? ' is-dup' : '') }, [
+        rowsBox.appendChild(h('div', { class: 'vp-prow' + (flags[i] && skipDup ? ' is-dup' : '') }, [
           avatar(e.title, false, e.type),
           h('span', { class: 'vp-row-tx' }, [h('span', { class: 'vp-row-t', text: e.title || T('p.untitled') }), h('span', { class: 'vp-row-s', text: [T('type.' + e.type), sub].filter(Boolean).join(' · ') })]),
+          rowTags(L.entryTags(e), null),
           flags[i] ? h('span', { class: 'vp-tag', text: T('import.duplicate') }) : null,
         ]));
       });
-      if (r.entries.length > 50) list.appendChild(h('p', { class: 'vp-hint', text: T('import.more', { count: r.entries.length - 50 }) }));
-      info.appendChild(list);
+      if (list.length > 50) rowsBox.appendChild(h('p', { class: 'vp-hint', text: T('import.more', { count: list.length - 50 }) }));
+      info.appendChild(rowsBox);
+      if (kinds.length) drawTags();
       go.lastChild.textContent = P('import.button', n);
       go.disabled = !n;
     }
@@ -2977,13 +3523,14 @@
     clear(go);
     go.appendChild(document.createTextNode(''));
     go.addEventListener('click', function () {
-      var list = r.entries.filter(function (e, i) { return !(skipDup && flags[i]); });
-      if (!list.length) return;
+      var chosen = list.filter(function (e, i) { return !(skipDup && flags[i]); });
+      if (!chosen.length) return;
       go.disabled = true;
       bar.hidden = false;
       status.textContent = T('import.saving');
-      saveMany(target, list, function (done, total) { bar.set(done / Math.max(1, total)); }).then(function (res) {
+      saveMany(target, chosen, function (done, total) { bar.set(done / Math.max(1, total)); }).then(function (res) {
         r.entries = [];
+        list = [];
         toast(P('import.done', res.saved) + (res.failed ? ' ' + P('import.failed', res.failed) : ''), res.failed ? 'error' : null);
         S.filter.vaultId = target;
         drawImportStart(box);
@@ -2996,11 +3543,28 @@
     });
     box.appendChild(h('div', { class: 'vp-grid2' }, [inputRow(T('import.into'), vaultSel), h('span')]));
     box.appendChild(h('label', { class: 'vp-check' }, [dupBox, h('span', { text: T('import.skip_dupes') })]));
+    if (r.recycled) {
+      var binBox = h('input', { type: 'checkbox', checked: false, attrs: { 'data-option': 'recycled' }, on: { change: function () { takeRecycled = binBox.checked; update(); } } });
+      box.appendChild(h('label', { class: 'vp-check' }, [binBox, h('span', null, [T('import.recycled'), h('span', { class: 'vp-hint', text: ' · ' + P('import.recycled_n', r.recycled) })])]));
+    }
+    if (kinds.length) {
+      var tagBox = h('input', { type: 'checkbox', checked: true, attrs: { 'data-option': 'tags' }, on: { change: function () { keepTags = tagBox.checked; update(); } } });
+      box.appendChild(h('div', { class: 'vp-field' }, [
+        h('label', { class: 'vp-check' }, [tagBox, h('span', null, [h('b', { text: T('import.take_' + (kinds.length > 1 ? 'mixed' : kinds[0])) }), tagHint])]),
+        tagMap,
+      ]));
+    }
+    var suggestion = T('import.extra_value', { date: fmtDay(today()) });
+    var extraIn = h('input', { type: 'text', class: 'vp-input', placeholder: T('import.extra_ph', { tag: suggestion }), attrs: { maxlength: '200', autocomplete: 'off', spellcheck: 'false', 'aria-label': T('import.extra') }, on: { input: function () { extraTag = extraIn.value; update(); } } });
+    box.appendChild(h('div', { class: 'vp-field' }, [
+      h('span', { class: 'vp-label', text: T('import.extra') }),
+      h('div', { class: 'vp-pw' }, [extraIn, btn(T('import.extra_suggest'), function () { extraIn.value = suggestion; extraTag = suggestion; update(); }, { small: true })]),
+    ]));
     box.appendChild(info);
     box.appendChild(notice('info', T('import.info')));
     box.appendChild(bar);
     box.appendChild(status);
-    box.appendChild(h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), function () { r.entries = []; drawImportStart(box); }), go]));
+    box.appendChild(h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), function () { r.entries = []; list = []; drawImportStart(box); }), go]));
     update();
   }
 
