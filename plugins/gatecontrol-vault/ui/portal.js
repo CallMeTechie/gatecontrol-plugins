@@ -4,10 +4,13 @@
  * key shown, copied or saved as a text file, "Ich habe ihn sicher aufbewahrt" before the account is sent), unlock
  * (master password, or the recovery key → a new password and a new recovery key), the vaults with counts, entries
  * with search and favourites, the detail per type (secrets masked until revealed, copy, 2FA code with countdown,
- * Wi-Fi QR code), edit and create all six types with custom fields and the password generator, trash and history,
+ * Wi-Fi QR code), edit and create all seven types (1.6.0: API keys) with custom fields and the password generator, trash and history,
  * vaults and sharing (roles, safety number before adding someone), emergency access (trusted people, requests,
  * opening a released vault read-only), a new master password, import and a plaintext CSV export; 1.2.0: a 2FA key
  * read from a QR code in a picture (chosen, pasted or dropped — decoded in this frame, never sent or kept).
+ * 1.6.0: the seventh type "API-Key / Secret" (templates, formats recognised in this frame, expiry with a reminder
+ * after the unlock, "Läuft bald ab", rotate, "Als Umgebungsvariablen kopieren", a note's keys turned into API keys)
+ * and a read-only view of entries whose type a later version brings (every field masked, never saved over).
  *
  * Keys and decrypted data live only in this script's memory: nothing is stored (the frame has no storage), the tab
  * locks after 5 minutes without input and on "Jetzt sperren" — keys are zeroed, every decrypted value and the DOM
@@ -68,6 +71,8 @@
     camera: 'M4 8h3l2-3h6l2 3h3v11H4z|M12 16.5a3.5 3.5 0 1 0 0-7a3.5 3.5 0 1 0 0 7',
     tablet: 'M6 3h12v18H6z|M11 18h2',
     globe: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18|M3 12h18|M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9s1.3-6.5 3.8-9',
+    clock: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18|M12 7v5l3 3',
+    terminal: 'M4 5h16v14H4z|M8 10l3 2-3 2|M13 15h3',
   };
 
   function icon(name, size) {
@@ -291,7 +296,8 @@
   function decryptBlob(v, id, rev, keyRev, blob) {
     var key = keysOf(v).get(keyRev);
     if (!key || !blob) return null;
-    try { return L.normalizeEntry(VC.decryptItem(key, { id: id, vaultId: v.id, rev: rev, blob: blob })); } catch (e) { return null; }
+    // 1.6.0: a type of a later version is kept (read-only), not counted as unreadable
+    try { return L.normalizeEntry(VC.decryptItem(key, { id: id, vaultId: v.id, rev: rev, blob: blob }), { keepUnknown: true }); } catch (e) { return null; }
   }
 
   /** The decrypted lists from the encrypted copy (an unchanged blob is not decrypted again). */
@@ -348,6 +354,7 @@
     S.reveal = {};
     S.filter = { vaultId: 'all', query: '' };
     S.shares = null;
+    S.hideNoteHint = false;
     S.epoch++;
   }
 
@@ -455,6 +462,10 @@
       var v = vaultOf(vaultId);
       if (!v) return Promise.reject(codeErr('not_found'));
       if (!L.canWrite(v)) return Promise.reject(codeErr('read_only'));
+      // 1.6.0: an entry of a later version's type is never saved over here; an unknown type is never written
+      var before = entryOf(id);
+      if (before && !L.isKnownType(before.data.type)) return Promise.reject(codeErr('read_only'));
+      if (!data || !L.isKnownType(data.type)) return Promise.reject(codeErr('invalid'));
       var keyRev = L.wantedKeyRev(v);
       var key = keysOf(v).get(keyRev);
       if (!key) {
@@ -1078,14 +1089,22 @@
     ]);
   }
 
+  /** A decrypted entry's list summary, worked out once per decrypted copy (rebuild makes new entry objects). */
+  function summaryOf(e) {
+    if (!e.summary) Object.defineProperty(e, 'summary', { value: L.entrySummary(e), enumerable: false });
+    return e.summary;
+  }
+
   function counts() {
-    var c = { all: 0, favorites: 0, trash: 0, byVault: {} };
+    var c = { all: 0, favorites: 0, trash: 0, byVault: {}, apikeys: 0, expiring: 0 };
     S.entries.forEach(function (e) {
       if (e.trashed) { c.trash++; return; }
       c.all++;
       if (e.data.fav) c.favorites++;
+      if (e.data.type === 'apikey') c.apikeys++;
       c.byVault[e.vaultId] = (c.byVault[e.vaultId] || 0) + 1;
     });
+    c.expiring = L.dueSummaries(S.entries.map(summaryOf), Date.now()).length;
     return c;
   }
 
@@ -1120,6 +1139,11 @@
       nav.appendChild(navItem(vaultName(x.vault.id), c.byVault[x.vault.id] || 0, f === x.vault.id, function () { pickFilter(x.vault.id); }));
     });
     nav.appendChild(navItem(T('p.trash'), c.trash, f === 'trash', function () { pickFilter('trash'); }, 'trash'));
+    // 1.6.0: "Läuft bald ab" — API keys whose reminder is due (worked out here after the unlock; the server knows no date)
+    if (c.apikeys || f === 'expiring') {
+      nav.appendChild(h('div', { class: 'vp-nav-sep' }));
+      nav.appendChild(navItem(T('exp.nav'), c.expiring, f === 'expiring', function () { pickFilter('expiring'); }, 'clock'));
+    }
     nav.appendChild(h('div', { class: 'vp-nav-sep' }));
     var k = S.pane.kind;
     nav.appendChild(navItem(T('p.manage_vaults'), null, k === 'vaults' || k === 'vault', function () { setPane('vaults'); }, 'users'));
@@ -1128,15 +1152,49 @@
     nav.appendChild(navItem(T('p.change_pw'), null, k === 'password', function () { setPane('password'); }, 'key'));
   }
 
-  function avatar(title, big) {
-    return h('span', { class: 'vp-av vp-tone-' + L.tone(title) + (big ? ' is-big' : ''), attrs: { 'aria-hidden': 'true' }, text: L.letter(title) });
+  /** The round letter of an entry; 1.6.0: an API key shows a key, an entry of a later version a "?". */
+  function avatar(title, big, type) {
+    var cls = big ? ' is-big' : '';
+    if (type === 'apikey') return h('span', { class: 'vp-av vp-tone-4' + cls, attrs: { 'aria-hidden': 'true' } }, [icon('key', big ? 24 : 18)]);
+    if (type && !L.isKnownType(type)) return h('span', { class: 'vp-av vp-tone-2' + cls, attrs: { 'aria-hidden': 'true' }, text: '?' });
+    return h('span', { class: 'vp-av vp-tone-' + L.tone(title) + cls, attrs: { 'aria-hidden': 'true' }, text: L.letter(title) });
   }
 
   function currentList() {
     if (S.emergency) {
-      return S.emergency.entries.map(L.entrySummary).filter(function (e) { return !e.trashed; });
+      return S.emergency.entries.map(summaryOf).filter(function (e) { return !e.trashed; });
     }
-    return S.entries.map(L.entrySummary);
+    return S.entries.map(summaryOf);
+  }
+
+  /** The expiry of a list summary (an API key), or null. */
+  function summaryExpiry(e) {
+    return e.type === 'apikey' && e.expires ? L.expiryInfo({ type: 'apikey', fields: { expires: e.expires, remind: String(e.remind) } }, Date.now()) : null;
+  }
+
+  /** A list row's second line and its mark: [text, tag] where tag = null | [kind, text]. */
+  function rowLine(e, expiringList) {
+    if (!e.known) return [T('unknown.sub'), ['warn', T('unknown.tag')]];
+    if (e.type !== 'apikey') return [e.sub || T('type.' + e.type), null];
+    var x = summaryExpiry(e);
+    var parts = [e.service || e.envName, envLabel(e.environment)];
+    if (expiringList && x) parts.push(x.state === 'expired' ? T('exp.since', { date: fmtDay(x.expires) }) : fmtDay(x.expires));
+    else parts.push(e.keyIdHint);
+    var line = parts.filter(Boolean).join(' · ') || T('type.apikey');
+    if (!x || x.state === 'ok') return [line, null];
+    if (x.state === 'expired') return [line, ['crit', T('exp.tag_expired')]];
+    if (x.days === 0) return [line, ['warn', expiringList ? T('exp.today') : T('exp.tag_today')]];
+    return [line, ['warn', expiringList ? P('exp.in_days', x.days) : P('exp.tag_soon', x.days)]];
+  }
+
+  /** "1 API-Key ist abgelaufen, 2 laufen bald ab." — the notice above the list, or ''. */
+  function expiryBannerText(list) {
+    var due = L.dueSummaries(list, Date.now());
+    if (!due.length) return '';
+    var expired = due.filter(function (e) { var x = summaryExpiry(e); return x && x.state === 'expired'; }).length;
+    var soon = due.length - expired;
+    if (expired && soon) return P('exp.banner_expired', expired) + ', ' + P('exp.banner_soon_more', soon) + '.';
+    return (expired ? P('exp.banner_expired', expired) : P('exp.banner_soon', soon)) + '.';
   }
 
   function renderList() {
@@ -1144,7 +1202,7 @@
     clear(rows);
     var q = $('vp-q');
     var f = S.filter.vaultId;
-    var placeholder = f === 'all' || f === 'favorites' || S.emergency ? T('p.search') : f === 'trash' ? T('p.search_in', { name: T('p.trash') }) : T('p.search_in', { name: vaultName(f) });
+    var placeholder = f === 'all' || f === 'favorites' || S.emergency ? T('p.search') : f === 'trash' ? T('p.search_in', { name: T('p.trash') }) : f === 'expiring' ? T('p.search_in', { name: T('exp.nav') }) : T('p.search_in', { name: vaultName(f) });
     q.placeholder = placeholder;
     q.setAttribute('aria-label', placeholder);
     var writable = S.views.some(function (x) { return L.canWrite(x.vault); });
@@ -1155,26 +1213,44 @@
     if (S.emergency) {
       banner.hidden = false;
       banner.appendChild(notice('info', T('em.read_only')));
-    } else if (S.unreadable) {
-      banner.hidden = false;
-      banner.appendChild(notice('warn', P('p.unreadable', S.unreadable)));
+    } else {
+      if (S.unreadable) banner.appendChild(notice('warn', P('p.unreadable', S.unreadable)));
+      // 1.6.0: API keys that expired or expire soon — reminded here after the unlock, never by the server
+      var all = currentList();
+      var expText = expiryBannerText(all);
+      if (expText) {
+        banner.appendChild(notice('warn', expText, f === 'expiring' ? null : h('div', { class: 'vp-actions vp-actions-left' }, [
+          h('button', { type: 'button', class: 'vp-link', text: T('exp.show'), on: { click: function () { pickFilter('expiring'); } } }),
+        ])));
+      }
+      // notes that seem to hold API keys ("In API-Key umwandeln"), in vaults one may write
+      var keyNotes = S.hideNoteHint ? [] : all.filter(function (e) { return !e.trashed && e.secretNotes > 0 && L.canWrite(vaultOf(e.vaultId)); });
+      if (keyNotes.length && f !== 'trash') {
+        banner.appendChild(notice('info', P('conv.banner', keyNotes.length), h('div', { class: 'vp-actions vp-actions-left' }, [
+          h('button', { type: 'button', class: 'vp-link', text: T('conv.check'), on: { click: function () { S.selected = keyNotes[0].id; setPane('entry', { id: keyNotes[0].id }); renderList(); } } }),
+          h('button', { type: 'button', class: 'vp-link', text: T('conv.hide'), on: { click: function () { S.hideNoteHint = true; renderList(); } } }),
+        ])));
+      }
+      banner.hidden = !banner.firstChild;
     }
-    var sections = L.listSections(currentList(), { vaultId: S.emergency && ['all'].indexOf(f) < 0 && !S.emergency.vaults.some(function (v) { return v.id === f; }) ? 'all' : f, query: S.filter.query });
+    var sections = L.listSections(currentList(), { vaultId: S.emergency && ['all'].indexOf(f) < 0 && !S.emergency.vaults.some(function (v) { return v.id === f; }) ? 'all' : f, query: S.filter.query, now: Date.now() });
     var total = sections.reduce(function (n, s) { return n + s.items.length; }, 0);
     if (!total) {
-      rows.appendChild(h('p', { class: 'vp-empty', text: S.filter.query ? T('p.no_results') : f === 'trash' ? T('trash.empty') : T('p.empty') }));
+      rows.appendChild(h('p', { class: 'vp-empty', text: S.filter.query ? T('p.no_results') : f === 'trash' ? T('trash.empty') : f === 'expiring' ? T('exp.empty') : T('p.empty') }));
       return;
     }
     sections.forEach(function (s) {
-      if (sections.length > 1 || s.key === 'favorites') rows.appendChild(h('div', { class: 'vp-rows-h', text: T('p.section_' + s.key) }));
+      if (sections.length > 1 || s.key === 'favorites' || s.key === 'expiring') rows.appendChild(h('div', { class: 'vp-rows-h', text: T('p.section_' + s.key) }));
       var box = h('div', { class: 'vp-rows-box' });
       s.items.forEach(function (e) {
+        var line = rowLine(e, s.key === 'expiring');
         box.appendChild(h('button', {
           type: 'button', class: 'vp-row', attrs: { role: 'listitem', 'aria-current': S.selected === e.id && S.pane.kind !== 'none' ? 'true' : null },
           on: { click: function () { S.selected = e.id; setPane('entry', { id: e.id }); renderList(); } },
         }, [
-          avatar(e.title),
-          h('span', { class: 'vp-row-tx' }, [h('span', { class: 'vp-row-t', text: e.title || T('p.untitled') }), h('span', { class: 'vp-row-s', text: e.sub || T('type.' + e.type) })]),
+          avatar(e.title, false, e.type),
+          h('span', { class: 'vp-row-tx' }, [h('span', { class: 'vp-row-t', text: e.title || T('p.untitled') }), h('span', { class: 'vp-row-s', text: line[0] })]),
+          line[1] ? h('span', { class: 'vp-tag is-' + line[1][0], text: line[1][1] }) : null,
           e.fav ? h('span', { class: 'vp-row-fav', attrs: { 'aria-label': T('fav.on') } }, [icon('star', 14)]) : null,
         ]));
       });
@@ -1233,19 +1309,22 @@
     return fieldRow(label, h('span', { class: 'vp-totp' }, [code, ring, left]), [ibtn('copy', T('p.copy_label', { label: label }), function () { copyText(cur, label); })]);
   }
 
-  function fieldRow(label, valueNode, actions) {
-    return h('div', { class: 'vp-frow' }, [h('span', { class: 'vp-flabel', text: label }), h('span', { class: 'vp-fval' }, [valueNode]), h('span', { class: 'vp-facts' }, actions || [])]);
+  function fieldRow(label, valueNode, actions, cls) {
+    return h('div', { class: 'vp-frow' }, [h('span', { class: 'vp-flabel', text: label }), h('span', { class: 'vp-fval' + (cls ? ' ' + cls : '') }, [valueNode]), h('span', { class: 'vp-facts' }, actions || [])]);
   }
 
+  /** o: { card (•••• 1234), multiline (a private key: its lines kept when shown), masked (the text shown concealed) } */
   function secretRow(revealKey, label, value, o) {
     var x = o || {};
     var shown = !!S.reveal[revealKey];
-    var val = h('span', { class: 'vp-secret' + (shown ? ' is-shown' : ''), text: shown ? value : (x.card ? L.maskedNumber(value) : L.mask(value)) });
+    var hidden = function () { return x.masked != null ? x.masked : x.card ? L.maskedNumber(value) : L.mask(value); };
+    var cls = function (now) { return (x.masked != null ? 'vp-pre' : 'vp-secret') + (now ? ' is-shown' : '') + (x.multiline && now ? ' vp-pre' : ''); };
+    var val = h('span', { class: cls(shown), text: shown ? value : hidden() });
     var toggle = ibtn(shown ? 'eyeOff' : 'eye', shown ? T('p.conceal') : T('p.reveal'), function () {
       S.reveal[revealKey] = !S.reveal[revealKey];
       var now = !!S.reveal[revealKey];
-      val.textContent = now ? value : (x.card ? L.maskedNumber(value) : L.mask(value));
-      val.className = 'vp-secret' + (now ? ' is-shown' : '');
+      val.textContent = now ? value : hidden();
+      val.className = cls(now);
       clear(toggle);
       toggle.appendChild(icon(now ? 'eyeOff' : 'eye', 16));
       toggle.setAttribute('aria-label', now ? T('p.conceal') : T('p.reveal'));
@@ -1254,8 +1333,8 @@
     return fieldRow(label, val, [toggle, ibtn('copy', T('p.copy_label', { label: label }), function () { copyText(value, label); })]);
   }
 
-  function plainRow(label, value, multiline) {
-    return fieldRow(label, h('span', { class: multiline ? 'vp-pre' : '', text: value }), [ibtn('copy', T('p.copy_label', { label: label }), function () { copyText(value, label); })]);
+  function plainRow(label, value, multiline, mono) {
+    return fieldRow(label, h('span', { class: [multiline ? 'vp-pre' : '', mono ? 'vp-mono' : ''].filter(Boolean).join(' '), text: value }), [ibtn('copy', T('p.copy_label', { label: label }), function () { copyText(value, label); })]);
   }
 
   /** The rows of an entry's fields, URLs, apps, custom fields and notes (read view, also in history). */
@@ -1264,21 +1343,38 @@
     var fields = data.fields || {};
     var defs = L.FIELDS[data.type] || [];
     var known = new Set();
+    // 1.6.0: an entry of a later version's type — every field masked (its notes and custom fields as usual)
+    if (!L.isKnownType(data.type)) {
+      Object.keys(fields).forEach(function (k) { if (fields[k]) rows.push(secretRow(prefix + ':' + k, k, fields[k], { multiline: fields[k].indexOf('\n') >= 0 })); });
+      defs = [];
+    }
     defs.forEach(function (f) {
       known.add(f.key);
       var v = fields[f.key];
-      if (!v) return;
-      var label = T('field.' + f.key);
+      if (!v || f.quiet) return;
+      var label = data.type === 'apikey' ? apiLabel(data, f.key) : T('field.' + f.key);
       if (f.check) { if (L.fieldOn(v)) rows.push(plainRow(label, T('field.on'))); return; }
+      if (f.env) { rows.push(fieldRow(label, h('span', { class: 'vp-chip', text: envLabel(v) || v }), [])); return; }
+      if (f.chips) {
+        var chips = v.split(/[,\n]/).map(function (x) { return x.trim(); }).filter(Boolean);
+        rows.push(fieldRow(label, h('span', { class: 'vp-chips' }, chips.map(function (c) { return h('span', { class: 'vp-chip', text: c }); })), [ibtn('copy', T('p.copy_label', { label: label }), function () { copyText(v, label); })]));
+        return;
+      }
+      if (f.expiry) {
+        var x = L.expiryInfo(data, Date.now());
+        rows.push(fieldRow(label, h('span', { text: x ? fmtDay(x.expires) + ' · ' + daysText(x) : v }), [], x && x.state === 'expired' ? 'is-crit' : x && x.state === 'soon' ? 'is-warn' : ''));
+        return;
+      }
+      if (f.day) { rows.push(fieldRow(label, h('span', { text: fmtDay(v) }), [])); return; }
       if (f.totp) rows.push(prefix ? secretRow(prefix + ':' + f.key, label, v) : totpRow(label, v));
-      else if (f.secret) rows.push(secretRow(prefix + ':' + f.key, label, v, { card: f.key === 'number' }));
-      else rows.push(plainRow(label, v, f.multiline));
+      else if (f.secret) rows.push(secretRow(prefix + ':' + f.key, label, v, { card: f.key === 'number', multiline: f.multiline }));
+      else rows.push(plainRow(label, v, f.multiline || v.indexOf('\n') >= 0, f.mono));
     });
-    // fields of another type (the type was changed in an app) stay visible
-    Object.keys(fields).forEach(function (k) {
+    // fields of another type (the type was changed in an app) stay visible (an unknown type's are all masked above)
+    if (L.isKnownType(data.type)) Object.keys(fields).forEach(function (k) {
       if (known.has(k) || !fields[k]) return;
       var label = CTX.texts['field.' + k] ? T('field.' + k) : k;
-      if (/password|pin|cvc|totp|number/.test(k)) rows.push(secretRow(prefix + ':' + k, label, fields[k]));
+      if (/password|pin|cvc|totp|number|secret/.test(k)) rows.push(secretRow(prefix + ':' + k, label, fields[k]));
       else rows.push(plainRow(label, fields[k]));
     });
     (data.urls || []).forEach(function (u, i) {
@@ -1290,7 +1386,12 @@
       var label = c.name || T('custom.unnamed');
       rows.push(c.secret ? secretRow(prefix + ':custom:' + i, label, c.value) : plainRow(label, c.value, c.value.indexOf('\n') >= 0));
     });
-    if (data.notes) rows.push(fieldRow(T('field.notes'), h('span', { class: 'vp-pre', text: data.notes }), [ibtn('copy', T('p.copy_label', { label: T('field.notes') }), function () { copyText(data.notes, T('field.notes')); })]));
+    if (data.notes) {
+      // 1.6.0: a note whose lines hold API keys shows those values masked until "Anzeigen"
+      var found = data.type === 'note' ? L.noteSecrets(data.notes).items : [];
+      if (found.length) rows.push(secretRow(prefix + ':notes', T('field.notes'), data.notes, { masked: L.noteMasked(data.notes, found) }));
+      else rows.push(fieldRow(T('field.notes'), h('span', { class: 'vp-pre', text: data.notes }), [ibtn('copy', T('p.copy_label', { label: T('field.notes') }), function () { copyText(data.notes, T('field.notes')); })]));
+    }
     return rows;
   }
 
@@ -1466,24 +1567,41 @@
     if (over && S.shares && S.selected === S.shares.itemId && S.shares.list && Date.now() - (S.shares.at || 0) > 15000) loadShares(S.shares.itemId);
   }, 1000);
 
-  var PRIMARY = { login: 'password', wifi: 'password', card: 'number', totp: 'totp' };
+  var PRIMARY = { login: 'password', wifi: 'password', card: 'number', totp: 'totp', apikey: 'secret' };
 
   function paneEntry(id) {
     var e = S.emergency ? S.emergency.entries.filter(function (x) { return x.id === id; })[0] : entryOf(id);
     if (!e) return h('div', { class: 'vp-placeholder' }, [h('span', { class: 'vp-muted', text: T('err.not_found') })]);
     var d = e.data;
+    var known = L.isKnownType(d.type);
     var v = S.emergency ? null : vaultOf(e.vaultId);
     var writable = !S.emergency && L.canWrite(v);
+    // 1.6.0: an entry of a later version: read-only (trash / restore stay — they keep it as it is)
+    var editable = writable && known;
     var sub = S.emergency ? T('em.read_only_short') : vaultName(e.vaultId) + (v && v.kind === 'shared' ? ' · ' + P('p.shared_with', Math.max(0, v.members.length - 1)) : '');
+    var typeText = known ? T('type.' + d.type) : T('unknown.type', { type: d.type });
     var head = h('div', { class: 'vp-ehead' }, [
       h('button', { type: 'button', class: 'vp-ib vp-back', attrs: { 'aria-label': T('p.back'), title: T('p.back') }, on: { click: function () { S.selected = null; setPane('none'); renderList(); } } }, [icon('back', 18)]),
-      avatar(d.title, true),
-      h('div', { class: 'vp-ehead-tx' }, [h('h2', { text: d.title || T('p.untitled') }), h('span', { class: 'vp-muted', text: T('type.' + d.type) + ' · ' + sub })]),
-      writable && !e.trashed ? ibtn('star', d.fav ? T('fav.remove') : T('fav.add'), function () { toggleFav(e); }, { on: !!d.fav, pressed: !!d.fav }) : null,
-      writable && !e.trashed ? btn(T('p.edit'), function () { startEdit(e); }, { icon: 'edit', small: true }) : null,
-      !writable && !S.emergency ? h('span', { class: 'vp-tag', text: T('p.read_only') }) : null,
+      avatar(d.title, true, d.type),
+      h('div', { class: 'vp-ehead-tx' }, [h('h2', { text: d.title || T('p.untitled') }), h('span', { class: 'vp-muted', text: typeText + ' · ' + sub })]),
+      editable && !e.trashed ? ibtn('star', d.fav ? T('fav.remove') : T('fav.add'), function () { toggleFav(e); }, { on: !!d.fav, pressed: !!d.fav }) : null,
+      editable && !e.trashed ? btn(T('p.edit'), function () { startEdit(e); }, { icon: 'edit', small: true }) : null,
+      !editable && !S.emergency ? h('span', { class: 'vp-tag', text: T('p.read_only') }) : null,
     ]);
     var kids = [head];
+    if (!known) kids.push(notice('warn', T('unknown.title'), h('span', { class: 'vp-hint', text: T('unknown.text') })));
+    if (d.type === 'apikey' && !e.trashed) {
+      var ex = L.expiryInfo(d, Date.now());
+      if (ex && ex.state !== 'ok') kids.push(expiryNotice(e, ex, editable));
+    }
+    if (d.type === 'note' && editable && !e.trashed) {
+      var keys = L.noteSecrets(d.notes).items;
+      if (keys.length) {
+        kids.push(notice('info', P('conv.note_has', keys.length), h('div', { class: 'vp-actions vp-actions-left' }, [
+          btn(T('conv.action'), function () { convertDialog(e); }, { small: true, icon: 'key' }),
+        ])));
+      }
+    }
     if (e.trashed) {
       kids.push(notice('warn', T('trash.info'), writable ? h('div', { class: 'vp-actions vp-actions-left' }, [
         btn(T('trash.restore'), function () { act(itemCall('POST', 'items/' + encodeURIComponent(e.id) + '/restore'), T('trash.restored')); }, { small: true }),
@@ -1502,7 +1620,7 @@
     var primaryVal = primaryKey ? (d.fields || {})[primaryKey] : '';
     var actions = [];
     if (primaryVal) {
-      var pLabel = T('field.' + primaryKey);
+      var pLabel = d.type === 'apikey' ? apiLabel(d, primaryKey) : T('field.' + primaryKey);
       actions.push(btn(T('p.copy_label', { label: pLabel }), function () {
         if (primaryKey === 'totp') {
           var p = L.parseTotp(primaryVal);
@@ -1510,7 +1628,15 @@
         } else copyText(primaryVal, pLabel);
       }, { primary: true, icon: 'copy' }));
     }
+    if (d.type === 'apikey') {
+      var kid = String((d.fields || {}).keyId || '');
+      if (kid) actions.push(btn(T('p.copy_label', { label: apiLabel(d, 'keyId') }), function () { copyText(kid, apiLabel(d, 'keyId')); }, { icon: 'copy' }));
+      var env = L.envText(d);
+      if (env) actions.push(btn(T('apikey.copy_env'), function () { copyText(env, T('apikey.env_label')); }, { icon: 'terminal' }));
+    }
     if (actions.length) kids.push(h('div', { class: 'vp-actions vp-actions-left' }, actions));
+    // honest: the apps clear a copied secret after 30 s; a sandboxed frame cannot clear the clipboard
+    if (d.type === 'apikey' && primaryVal) kids.push(notice('info', T('apikey.clip_title'), h('span', { class: 'vp-hint', text: T('apikey.clip_text') })));
     var meta = fmtWhen(e.updatedAt);
     var metaText = !meta ? vaultName(e.vaultId) : e.device ? T('p.changed', { vault: S.emergency ? '' : vaultName(e.vaultId), when: meta, device: e.device }) : T('p.changed_short', { vault: S.emergency ? '' : vaultName(e.vaultId), when: meta });
     kids.push(h('div', { class: 'vp-meta' }, [
@@ -1541,6 +1667,383 @@
     act(saveEntry(e.id, e.vaultId, data, e.rev), null).then(function () { renderDetail(); });
   }
 
+  // ── API key / secret (1.6.0) ─────────────────────────────
+  //
+  // Templates (preset) only change labels and suggestions; the formats are recognised in this frame (L.detectSecret)
+  // and nothing about a key leaves it except the encrypted entry. The expiry is worked out here after the unlock:
+  // the server never learns a date and sends no reminder.
+
+  var presetKey = function (p) { return String(p || 'generic').replace(/-/g, '_'); };
+  function presetOf(d) { var p = d && d.fields ? d.fields.preset : ''; return L.APIKEY_PRESETS.indexOf(p) >= 0 ? p : 'generic'; }
+  /** The label of an API key's field: the secret and the key id are named by the template ("Token", "Access Key ID"). */
+  function apiLabel(d, key) {
+    if (key === 'secret') return T('apikey.secret.' + presetKey(presetOf(d)));
+    if (key === 'keyId') return T('apikey.keyid.' + presetKey(presetOf(d)));
+    return T('field.' + key);
+  }
+  function envLabel(env) { return L.APIKEY_ENVIRONMENTS.indexOf(env) >= 0 ? T('env.' + env) : ''; }
+  /** "2027-03-05" → "05.03.2027" (the tab's language). */
+  function fmtDay(iso) {
+    var day = L.isoDay(String(iso || ''));
+    if (!day) return String(iso || '');
+    var p = day.split('-').map(Number);
+    return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString(LOCALE, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+  /** "in 9 Tagen" · "heute" · "abgelaufen" of L.expiryInfo. */
+  function daysText(x) {
+    if (x.state === 'expired') return T('exp.expired_short');
+    return x.days === 0 ? T('exp.today') : P('exp.in_days', x.days);
+  }
+
+  /** The notice at the top of an API key that expired or expires soon, with "Als rotiert markieren …". */
+  function expiryNotice(e, x, editable) {
+    var d = e.data;
+    var expired = x.state === 'expired';
+    var text = expired ? P('exp.note_expired', -x.days, { date: fmtDay(x.expires) }) : x.days === 0 ? T('exp.note_today', { date: fmtDay(x.expires) }) : P('exp.note_soon', x.days, { date: fmtDay(x.expires) });
+    var acts = editable ? h('div', { class: 'vp-actions vp-actions-left' }, [
+      btn(expired ? T('exp.new_value') : T('exp.mark_rotated'), function () { rotateDialog(e); }, { small: true, icon: 'refresh' }),
+      expired && x.remind > 0 ? btn(T('exp.remind_off'), function () {
+        var data = L.normalizeEntry(Object.assign({}, d, { fields: Object.assign({}, d.fields, { remind: '0' }) }));
+        act(saveEntry(e.id, e.vaultId, data, e.rev), T('exp.remind_off_done')).then(function () { renderDetail(); });
+      }, { small: true }) : null,
+    ]) : null;
+    return notice(expired ? 'error' : 'warn', text, [h('span', { class: 'vp-hint', text: expired ? T('exp.note_expired_hint') : T('exp.note_soon_hint') }), acts]);
+  }
+
+  /** An own modal over the tab (sandboxed frames have none) → close(). Escape and a click beside it close it. */
+  function openDialog(kids, o) {
+    var x = o || {};
+    var back = $('vp-dialog');
+    clear(back);
+    var onKey = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); close(); } };
+    var close = function () { back.hidden = true; back.onclick = null; clear(back); document.removeEventListener('keydown', onKey, true); };
+    back.appendChild(h('div', { class: 'vp-dialog' + (x.wide ? ' is-wide' : ''), attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': x.label || null } }, kids(close)));
+    back.hidden = false;
+    back.onclick = function (ev) { if (ev.target === back) close(); };
+    document.addEventListener('keydown', onKey, true);
+    var first = back.querySelector('[data-autofocus]') || back.querySelector('button');
+    if (first) first.focus();
+    return close;
+  }
+
+  /** The quick choices below "Läuft ab am": 30 Tage, 90 Tage, 1 Jahr, Läuft nicht ab → onPick(iso | ''). */
+  function expirySeg(current, onPick) {
+    var base = L.localDay();
+    var choices = ['30d', '90d', '1y', 'never'];
+    var buttons = choices.map(function (c) {
+      return h('button', { type: 'button', attrs: { 'aria-pressed': 'false', 'data-choice': c }, text: T('exp.choice_' + c), on: { click: function () { onPick(L.expiryChoice(c, base)); mark(L.expiryChoice(c, base)); } } });
+    });
+    function mark(value) {
+      buttons.forEach(function (b, i) {
+        var c = choices[i];
+        b.setAttribute('aria-pressed', String(c === 'never' ? !value : value === L.expiryChoice(c, base)));
+      });
+    }
+    mark(current || '');
+    return { node: h('div', { class: 'vp-seg' }, buttons), mark: mark };
+  }
+
+  /** The hint below a pasted secret: what its format looks like (checked in this frame only). */
+  function detectHint(det, suggested) {
+    if (!det) return '';
+    var what = T('detect.' + det.kind.replace(/-/g, '_'));
+    return suggested ? T('detect.hint_service', { what: what }) : T('detect.hint', { what: what });
+  }
+
+  /** "Schlüssel erneuert?" — a new value and expiry; "Zuletzt rotiert" = today; the earlier value stays in the history. */
+  function rotateDialog(e) {
+    var d = e.data;
+    var label = apiLabel(d, 'secret');
+    var old = String((d.fields || {}).secret || '');
+    var day = L.localDay();
+    var expires = '';
+    var multi = presetOf(d) === 'ssh' || old.indexOf('\n') >= 0;
+    var input = multi ? h('textarea', { class: 'vp-input vp-mono', rows: 4, attrs: { autocomplete: 'off', spellcheck: 'false', 'data-autofocus': true, 'aria-label': T('rotate.new', { label: label }) } })
+      : h('input', { type: 'password', class: 'vp-input vp-mono', attrs: { autocomplete: 'off', spellcheck: 'false', 'data-autofocus': true, 'aria-label': T('rotate.new', { label: label }) } });
+    var hint = h('span', { class: 'vp-hint' });
+    var date = h('input', { type: 'date', class: 'vp-input', attrs: { 'aria-label': T('field.expires') } });
+    var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
+    var seg = expirySeg('', function (v) { expires = v; date.value = v; });
+    var setDate = function () { expires = L.isoDay(date.value) || ''; seg.mark(expires); };
+    date.addEventListener('input', setDate);
+    date.addEventListener('change', setDate);
+    input.addEventListener('input', function () {
+      var v = input.value;
+      var det = L.detectSecret(v);
+      if (!v.trim()) { hint.textContent = ''; hint.className = 'vp-hint'; return; }
+      var same = v === old;
+      hint.className = 'vp-hint ' + (same ? 'is-bad' : 'is-good');
+      hint.textContent = same ? T('rotate.same') : T('rotate.different') + (det ? ' · ' + T('detect.' + det.kind.replace(/-/g, '_')) : '');
+    });
+    var save;
+    var close = openDialog(function (closeIt) {
+      save = btn(T('p.save'), function () {
+        var v = input.value;
+        if (!v.trim()) { err.textContent = T('rotate.empty'); return; }
+        if (v === old) { err.textContent = T('rotate.same'); return; }
+        var data = L.rotateEntry(d, v, expires, day);
+        save.disabled = true;
+        saveEntry(e.id, e.vaultId, data, e.rev).then(function () {
+          input.value = '';
+          closeIt();
+          toast(T('rotate.done'));
+          setPane('entry', { id: e.id });
+          refresh();
+        }, function (ex) { save.disabled = false; err.textContent = errText(ex); });
+      }, { primary: true });
+      return [
+        h('h3', { text: T('rotate.title') }),
+        h('p', { text: T('rotate.text', { title: d.title }) }),
+        h('div', { class: 'vp-form' }, [
+          h('div', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: T('rotate.new', { label: label }) }), h('span', { class: 'vp-pw' }, [input,
+            multi ? null : ibtn('eye', T('p.reveal'), function () { input.type = input.type === 'password' ? 'text' : 'password'; })]), hint]),
+          h('div', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: T('field.expires') }), date, seg.node]),
+          h('span', { class: 'vp-hint', text: T('rotate.rotated_hint', { date: fmtDay(day) }) }),
+        ]),
+        err,
+        h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), function () { input.value = ''; closeIt(); }), save]),
+      ];
+    }, { label: T('rotate.title') });
+    return close;
+  }
+
+  /** "In API-Key umwandeln": the keys found in a note → new API keys (lines removed on request) or the note itself. */
+  function convertDialog(e) {
+    var found = L.noteSecrets(e.data.notes).items;
+    if (!found.length) return null;
+    var picks = found.map(function (it, i) { return { index: i, on: true, service: it.service }; });
+    var mode = found.length === 1 ? 'replace' : 'new';
+    var remove = true;
+    var busy = false;
+    var box = h('div', { class: 'vp-form' });
+    var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
+    var go = btn('', function () { run(); }, { primary: true });
+    clear(go);
+    go.appendChild(document.createTextNode(''));
+    var chosen = function () { return picks.filter(function (p) { return p.on; }); };
+    function draw() {
+      clear(box);
+      var n = chosen().length;
+      if (mode === 'replace' && n !== 1) mode = 'new';
+      var segBtn = function (m, text, disabled) {
+        return h('button', { type: 'button', disabled: disabled, attrs: { 'aria-pressed': String(mode === m) }, text: text, on: { click: function () { mode = m; draw(); } } });
+      };
+      box.appendChild(h('div', { class: 'vp-seg' }, [segBtn('replace', T('conv.mode_replace'), n !== 1), segBtn('new', P('conv.mode_new', Math.max(n, 1)), false)]));
+      var list = h('div', { class: 'vp-preview' });
+      found.forEach(function (it, i) {
+        var p = picks[i];
+        var check = h('input', { type: 'checkbox', checked: p.on, attrs: { 'aria-label': it.title || it.service || T('type.apikey') }, on: { change: function () { p.on = check.checked; draw(); } } });
+        var item = { fields: { preset: it.preset } };
+        var service = it.kind && it.service ? h('span', { text: it.service + ' ' + T('conv.by_prefix') })
+          : h('input', { type: 'text', class: 'vp-input', value: p.service, attrs: { 'aria-label': T('field.service') }, on: { input: function (ev) { p.service = ev.target.value; } } });
+        var rows = [
+          h('dt', { text: T('field.title') }), h('dd', { text: it.title || it.service || T('type.apikey') }),
+          h('dt', { text: T('field.service') }), h('dd', null, [service]),
+          h('dt', { text: apiLabel(item, 'secret') }), h('dd', { class: 'vp-mono', text: L.maskSecret(it.secret) }),
+        ];
+        if (it.envName) rows.push(h('dt', { text: T('field.envName') }), h('dd', { class: 'vp-mono', text: it.envName }));
+        if (it.expires) rows.push(h('dt', { text: T('field.expires') }), h('dd', null, [fmtDay(it.expires) + ' ', h('span', { class: 'vp-hint', text: T('conv.from_line') })]));
+        list.appendChild(h('div', { class: 'vp-prow' }, [check, h('dl', { class: 'vp-map' }, rows)]));
+      });
+      box.appendChild(list);
+      box.appendChild(h('p', { class: 'vp-hint', text: T('conv.rest', { vault: vaultName(e.vaultId) }) }));
+      if (mode === 'new') {
+        var rm = h('input', { type: 'checkbox', checked: remove, on: { change: function () { remove = rm.checked; } } });
+        box.appendChild(h('label', { class: 'vp-check' }, [rm, h('span', null, [T('conv.remove'), h('span', { class: 'vp-hint', text: ' · ' + T('conv.remove_hint') })])]));
+      }
+      go.lastChild.textContent = mode === 'replace' ? T('conv.replace_go') : P('conv.create', n);
+      go.disabled = busy || !n;
+    }
+    var close;
+    function run() {
+      var list = chosen().map(function (p) { return { index: p.index, service: p.service }; });
+      var plan = L.noteConversion(e.data, list, { mode: mode, remove: remove, today: L.localDay() });
+      if (!plan) { err.textContent = T('err.invalid'); return; }
+      busy = true;
+      go.disabled = true;
+      err.textContent = '';
+      var ids = [];
+      var chain = plan.entries.reduce(function (pr, data) {
+        return pr.then(function () { var id = VC.newId(); return saveEntry(id, e.vaultId, data, 0).then(function () { ids.push(id); }); });
+      }, Promise.resolve());
+      chain.then(function () {
+        if (!plan.note) return null;
+        var cur = entryOf(e.id);
+        return saveEntry(e.id, e.vaultId, plan.note, cur ? cur.rev : e.rev);
+      }).then(function () {
+        close();
+        toast(mode === 'replace' ? T('conv.replaced') : P('conv.done', ids.length));
+        S.selected = mode === 'replace' ? e.id : ids[0];
+        setPane('entry', { id: S.selected });
+        refresh();
+      }, function (ex) {
+        busy = false;
+        draw();
+        err.textContent = (ids.length ? P('conv.partial', ids.length) + ' ' : '') + errText(ex);
+        refresh();
+      });
+    }
+    draw();
+    close = openDialog(function (closeIt) {
+      return [
+        h('h3', { text: T('conv.title') }),
+        h('p', { class: 'vp-hint', text: T('conv.text', { title: e.data.title }) }),
+        box, err,
+        h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), closeIt), go]),
+      ];
+    }, { wide: true, label: T('conv.title') });
+    return close;
+  }
+
+  /** "Vorlage": the six templates of an API key; switching one only changes labels and suggestions. */
+  function presetField(dr) {
+    var cur = presetOf(dr);
+    return h('div', { class: 'vp-field' }, [
+      h('span', { class: 'vp-label', text: T('tpl.label') }),
+      h('div', { class: 'vp-seg', attrs: { role: 'group', 'aria-label': T('tpl.label') } }, L.APIKEY_PRESETS.map(function (p) {
+        return h('button', { type: 'button', attrs: { 'aria-pressed': String(p === cur), 'data-preset': p }, text: T('preset.' + presetKey(p)), on: { click: function () {
+          dr.fields.preset = p;
+          if (p === 'ssh') S.pane.multiSecret = true;
+          renderDetail();
+        } } });
+      })),
+      h('span', { class: 'vp-hint', text: T('tpl.hint') }),
+    ]);
+  }
+
+  /** The fields of an API key's form (after the title), in the order of the mockup. */
+  function apikeyFields(dr, form) {
+    var f = dr.fields;
+    var val = function (k) { return f[k] == null ? '' : String(f[k]); };
+    var text = function (k, o) {
+      var x = o || {};
+      var inp = h('input', { type: 'text', class: 'vp-input' + (x.mono ? ' vp-mono' : ''), value: val(k), placeholder: x.ph || null, attrs: { autocomplete: 'off', spellcheck: 'false', 'data-field': k }, on: { input: function () { f[k] = inp.value; } } });
+      return inp;
+    };
+    var service = text('service');
+    form.push(inputRow(T('field.service_long'), service, T('apikey.service_hint')));
+
+    // the secret: one line (masked) or several (a private key: shown only after "Anzeigen")
+    var multi = S.pane.multiSecret || presetOf(dr) === 'ssh' || val('secret').indexOf('\n') >= 0;
+    var hint = h('span', { class: 'vp-hint' });
+    var genBox = h('div', { hidden: true });
+    var envSel;
+    var keyIdIn;
+    var secretIn;
+    var detect = function () {
+      var v = secretIn.value;
+      var det = L.detectSecret(v);
+      hint.className = 'vp-hint';
+      clear(hint);
+      if (!det) return;
+      if (L.isKeyIdKind(det.kind)) {
+        // an AWS access key ID is the key's name: it belongs in "Access Key ID"
+        hint.appendChild(document.createTextNode(T('detect.keyid_hint') + ' '));
+        hint.appendChild(h('button', { type: 'button', class: 'vp-link', text: T('detect.move'), on: { click: function () {
+          f.keyId = v.trim();
+          f.secret = '';
+          if (presetOf(dr) === 'generic') f.preset = 'aws';
+          if (!val('service').trim()) f.service = det.service;
+          renderDetail();
+        } } }));
+        return;
+      }
+      var suggested = false;
+      if (det.service && !val('service').trim()) { f.service = det.service; service.value = det.service; suggested = true; }
+      if (det.environment && !val('environment')) { f.environment = det.environment; if (envSel) envSel.value = det.environment; }
+      if (det.preset !== 'generic' && presetOf(dr) === 'generic') {
+        f.preset = det.preset;
+        // the labels follow the template
+        secretLabel.textContent = apiLabel(dr, 'secret');
+        keyIdLabel.textContent = apiLabel(dr, 'keyId');
+        var seg = form.filter(Boolean).map(function (n) { return n.querySelectorAll ? n.querySelectorAll('button') : []; });
+        seg.forEach(function (list) { list.forEach(function (b) { if (b.getAttribute('data-preset')) b.setAttribute('aria-pressed', String(b.getAttribute('data-preset') === det.preset)); }); });
+      }
+      hint.className = 'vp-hint is-good';
+      hint.textContent = detectHint(det, suggested);
+    };
+    if (multi) {
+      secretIn = h('textarea', { class: 'vp-input vp-mono', rows: 5, value: val('secret'), attrs: { autocomplete: 'off', spellcheck: 'false', 'data-field': 'secret' }, on: { input: function () { f.secret = secretIn.value; detect(); } } });
+    } else {
+      secretIn = h('input', { type: 'password', class: 'vp-input vp-mono', value: val('secret'), attrs: { autocomplete: 'off', spellcheck: 'false', 'data-field': 'secret' }, on: {
+        input: function () { f.secret = secretIn.value; detect(); },
+        // a key of several lines (a private key) pasted into the one-line field would lose its line breaks
+        paste: function (ev) {
+          var t = ev.clipboardData && typeof ev.clipboardData.getData === 'function' ? ev.clipboardData.getData('text') : '';
+          if (t && /\n/.test(t)) { ev.preventDefault(); f.secret = t; S.pane.multiSecret = true; renderDetail(); }
+        },
+      } });
+    }
+    // several lines are masked by hiding them until "Anzeigen" (a text area cannot mask)
+    var masked = h('span', { class: 'vp-secret-block', text: L.mask(val('secret')) });
+    var shown = !multi || !val('secret');
+    if (multi) { secretIn.hidden = !shown; masked.hidden = shown; }
+    var eye = ibtn('eye', T('p.reveal'), function () {
+      if (multi) { shown = !shown; secretIn.hidden = !shown; masked.hidden = shown; return; }
+      secretIn.type = secretIn.type === 'password' ? 'text' : 'password';
+    });
+    var dice = ibtn('dice', T('apikey.generate'), function () {
+      genBox.hidden = !genBox.hidden;
+      if (!genBox.hidden && !genBox.firstChild) {
+        genBox.appendChild(genPanel(function (pw) {
+          secretIn.value = pw;
+          f.secret = pw;
+          if (!multi) secretIn.type = 'text';
+          else { shown = true; secretIn.hidden = false; masked.hidden = true; }
+          genBox.hidden = true;
+          detect();
+        }, { bytes: true }));
+      }
+    });
+    var secretLabel = h('span', { class: 'vp-label', text: apiLabel(dr, 'secret') });
+    form.push(h('div', { class: 'vp-field' }, [secretLabel, h('span', { class: 'vp-pw' }, [secretIn, multi ? masked : null, eye, dice]), hint, genBox]));
+
+    envSel = h('select', { class: 'vp-input', attrs: { 'data-field': 'environment' }, on: { change: function () { f.environment = envSel.value; } } },
+      [h('option', { value: '', text: '—', selected: !val('environment') })].concat(L.APIKEY_ENVIRONMENTS.map(function (x) { return h('option', { value: x, text: T('env.' + x), selected: val('environment') === x }); })));
+    if (val('environment') && L.APIKEY_ENVIRONMENTS.indexOf(val('environment')) < 0) envSel.appendChild(h('option', { value: val('environment'), text: val('environment'), selected: true }));
+    keyIdIn = text('keyId', { ph: T('apikey.optional'), mono: true });
+    var keyIdLabel = h('span', { class: 'vp-label', text: apiLabel(dr, 'keyId') });
+    form.push(h('div', { class: 'vp-grid2' }, [inputRow(T('field.environment'), envSel), h('label', { class: 'vp-field' }, [keyIdLabel, keyIdIn])]));
+    form.push(inputRow(T('field.scopes_long'), text('scopes', { ph: T('apikey.scopes_ph') }), T('apikey.scopes_hint')));
+
+    // expiry and reminder: worked out after the unlock, never by the server
+    var date = h('input', { type: 'date', class: 'vp-input', value: val('expires'), attrs: { 'data-field': 'expires', 'aria-label': T('field.expires_on') } });
+    var remindSel = h('select', { class: 'vp-input', attrs: { 'data-field': 'remind', 'aria-label': T('apikey.remind') }, on: { change: function () { f.remind = remindSel.value; } } },
+      L.REMIND_CHOICES.map(function (n) { return h('option', { value: String(n), text: n ? P('apikey.remind_days', n) : T('apikey.remind_off'), selected: L.remindDays(val('remind')) === n }); }));
+    var seg = expirySeg(L.isoDay(val('expires')), function (v) { f.expires = v; date.value = v; });
+    var onDate = function () { f.expires = date.value; seg.mark(L.isoDay(date.value)); };
+    date.addEventListener('input', onDate);
+    date.addEventListener('change', onDate);
+    form.push(h('div', { class: 'vp-field' }, [
+      h('span', { class: 'vp-label', text: T('field.expires_on') }),
+      h('div', { class: 'vp-grid2' }, [date, remindSel]),
+      seg.node,
+      h('span', { class: 'vp-hint', text: T('apikey.expires_hint') }),
+    ]));
+    var created = h('input', { type: 'date', class: 'vp-input', value: val('created'), attrs: { 'data-field': 'created' } });
+    var onCreated = function () { f.created = created.value; };
+    created.addEventListener('input', onCreated);
+    created.addEventListener('change', onCreated);
+    form.push(h('div', { class: 'vp-grid2' }, [inputRow(T('field.created_on'), created), inputRow(presetOf(dr) === 'github-actions' ? T('apikey.envname_actions') : T('field.envName'), text('envName', { ph: T('apikey.envname_ph.' + presetKey(presetOf(dr))), mono: true }))]));
+  }
+
+  /** "Welche Art von Schlüssel?" after "API-Key / Secret" in the type choice. */
+  function templateDialog() {
+    openDialog(function (close) {
+      return [
+        h('h3', { text: T('tpl.title') }),
+        h('div', { class: 'vp-tpls' }, L.APIKEY_PRESETS.map(function (p) {
+          return h('button', { type: 'button', class: 'vp-vrow', attrs: { 'data-preset': p }, on: { click: function () { close(); startNew('apikey', p); } } }, [
+            avatar(T('preset.' + presetKey(p)), false, p === 'generic' ? 'apikey' : null),
+            h('span', { class: 'vp-tpl-tx' }, [h('b', { text: T('preset.' + presetKey(p)) }), h('span', { text: T('preset_hint.' + presetKey(p)) })]),
+          ]);
+        })),
+        h('p', { class: 'vp-hint', text: T('tpl.tip') }),
+        h('div', { class: 'vp-actions' }, [btn(T('p.back'), function () { close(); newMenu(); })]),
+      ];
+    }, { label: T('tpl.title') });
+  }
+
   // ── edit ─────────────────────────────────────────────────
 
   function startEdit(e) {
@@ -1548,15 +2051,16 @@
     setPane('edit', { draft: draft, orig: L.draftFrom(e), baseRev: e.rev, conflict: null });
   }
 
-  function startNew(type) {
+  function startNew(type, preset) {
     var f = S.filter.vaultId;
     var target = vaultOf(f) && L.canWrite(vaultOf(f)) ? f : null;
     if (!target) {
       var w = S.views.filter(function (x) { return L.canWrite(x.vault); })[0];
       target = w ? w.vault.id : null;
     }
-    var draft = L.emptyDraft(type || 'login', target);
-    setPane('edit', { draft: draft, orig: L.emptyDraft(type || 'login', target), baseRev: 0, conflict: null });
+    var o = { preset: preset, today: L.localDay() };
+    var draft = L.emptyDraft(type || 'login', target, o);
+    setPane('edit', { draft: draft, orig: L.emptyDraft(type || 'login', target, o), baseRev: 0, conflict: null });
   }
 
   // ── 2FA key from a QR code (1.2.0) ───────────────────────
@@ -1796,27 +2300,46 @@
     ]);
   }
 
-  function genPanel(onUse) {
-    var opts = { words: false, length: 20, upper: true, digits: true, symbols: true, avoidAmbiguous: false, wordCount: 4 };
+  /**
+   * The generator below a secret field. 1.6.0: "Hex (Bytes)" / "Base64url (Bytes)" — random bytes for a secret of
+   * one's own (webhook, signature); o.bytes starts there (an API key's secret).
+   */
+  function genPanel(onUse, o) {
+    var x = o || {};
+    var opts = { format: x.bytes ? 'hex' : 'chars', bytes: 32, words: false, length: 20, upper: true, digits: true, symbols: true, avoidAmbiguous: false, wordCount: 4 };
     var out = h('input', { type: 'text', class: 'vp-input vp-mono', readOnly: true, attrs: { 'aria-label': T('gen.title'), spellcheck: 'false' } });
     var strength = h('span', { class: 'vp-hint' });
     var lenLabel = h('span', { class: 'vp-label' });
     var range = h('input', { type: 'range', class: 'vp-range' });
+    var byteHint = x.bytes ? h('span', { class: 'vp-hint', text: T('gen.bytes_hint') }) : null;
     function regen() {
+      var bytes = opts.format !== 'chars';
       out.value = L.generatePassword(opts);
-      strength.textContent = T('strength.' + L.passwordStrength(out.value)) + ' · ' + T('strength.chars', { chars: Array.from(out.value).length });
-      lenLabel.textContent = opts.words ? T('gen.word_count', { n: opts.wordCount }) : T('gen.length', { n: opts.length });
-      range.min = opts.words ? 3 : 8;
-      range.max = opts.words ? 8 : 64;
-      range.value = String(opts.words ? opts.wordCount : opts.length);
+      strength.textContent = bytes ? T('strength.very_strong') + ' · ' + T('gen.bits', { n: opts.bytes * 8 }) + ' · ' + T('strength.chars', { chars: out.value.length })
+        : T('strength.' + L.passwordStrength(out.value)) + ' · ' + T('strength.chars', { chars: Array.from(out.value).length });
+      lenLabel.textContent = bytes ? T('gen.bytes', { n: opts.bytes }) : opts.words ? T('gen.word_count', { n: opts.wordCount }) : T('gen.length', { n: opts.length });
+      range.min = bytes ? 16 : opts.words ? 3 : 8;
+      range.max = bytes ? 64 : opts.words ? 8 : 64;
+      range.value = String(bytes ? opts.bytes : opts.words ? opts.wordCount : opts.length);
+      charOpts.hidden = opts.words || bytes;
     }
-    range.addEventListener('input', function () { if (opts.words) opts.wordCount = Number(range.value); else opts.length = Number(range.value); regen(); });
+    range.addEventListener('input', function () {
+      if (opts.format !== 'chars') opts.bytes = Number(range.value);
+      else if (opts.words) opts.wordCount = Number(range.value);
+      else opts.length = Number(range.value);
+      regen();
+    });
     function check(key, label) {
       var c = h('input', { type: 'checkbox', checked: opts[key], on: { change: function () { opts[key] = c.checked; regen(); } } });
       return h('label', { class: 'vp-check', attrs: { 'data-chars': true } }, [c, h('span', { text: label })]);
     }
-    var modeSel = h('select', { class: 'vp-input', attrs: { 'aria-label': T('gen.mode') }, on: { change: function () { opts.words = modeSel.value === 'words'; charOpts.hidden = opts.words; regen(); } } }, [
+    var modeSel = h('select', { class: 'vp-input', attrs: { 'aria-label': T('gen.mode') }, on: { change: function () {
+      opts.words = modeSel.value === 'words';
+      opts.format = modeSel.value === 'hex' || modeSel.value === 'base64url' ? modeSel.value : 'chars';
+      regen();
+    } } }, [
       h('option', { value: 'random', text: T('gen.random') }), h('option', { value: 'words', text: T('gen.words') }),
+      h('option', { value: 'hex', text: T('gen.hex'), selected: opts.format === 'hex' }), h('option', { value: 'base64url', text: T('gen.base64url') }),
     ]);
     var charOpts = h('div', { class: 'vp-gen-opts' }, [check('upper', T('gen.upper')), check('digits', T('gen.digits')), check('symbols', T('gen.symbols')), check('avoidAmbiguous', T('gen.ambiguous'))]);
     regen();
@@ -1825,6 +2348,7 @@
       strength,
       h('div', { class: 'vp-gen-row' }, [modeSel, h('div', { class: 'vp-gen-len' }, [lenLabel, range])]),
       charOpts,
+      byteHint,
       h('div', { class: 'vp-actions vp-actions-left' }, [btn(T('gen.use'), function () { onUse(out.value); }, { primary: true, small: true })]),
     ]);
   }
@@ -1836,18 +2360,26 @@
     var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
     var conflictBox = h('div');
     var writable = S.views.filter(function (x) { return L.canWrite(x.vault); });
-    var typeSel = h('select', { class: 'vp-input', on: { change: function () { dr.type = typeSel.value; if (dr.type === 'login' && !dr.urls.length) dr.urls = ['']; renderDetail(); } } },
+    var typeSel = h('select', { class: 'vp-input', on: { change: function () {
+      dr.type = typeSel.value;
+      if (dr.type === 'login' && !dr.urls.length) dr.urls = [''];
+      if (dr.type === 'apikey' && !dr.fields.preset) dr.fields.preset = 'generic';
+      renderDetail();
+    } } },
       L.TYPES.map(function (t) { return h('option', { value: t, text: T('type.' + t), selected: dr.type === t }); }));
     var vaultSel = h('select', { class: 'vp-input', on: { change: function () { dr.vaultId = vaultSel.value; } } },
       writable.map(function (x) { return h('option', { value: x.vault.id, text: vaultName(x.vault.id), selected: dr.vaultId === x.vault.id }); }));
     if (!dr.vaultId && writable[0]) dr.vaultId = writable[0].vault.id;
     var title = h('input', { type: 'text', class: 'vp-input', value: dr.title, attrs: { maxlength: '300', 'data-autofocus': isNew ? true : null }, on: { input: function () { dr.title = title.value; } } });
+    var api = dr.type === 'apikey';
     var form = [
       h('div', { class: 'vp-grid2' }, [inputRow(T('edit.type'), typeSel), inputRow(T('field.vault'), vaultSel)]),
+      api ? presetField(dr) : null,
       inputRow(T('field.title'), title),
     ];
+    if (api) apikeyFields(dr, form);
     var inputs = {};
-    (L.FIELDS[dr.type] || []).forEach(function (f) {
+    (api ? [] : L.FIELDS[dr.type] || []).forEach(function (f) {
       var val = dr.fields[f.key] || '';
       var label = f.totp ? T('field.totp_secret') : T('field.' + f.key);
       var input;
@@ -1915,7 +2447,7 @@
         form.push(h('label', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: label }), input]));
       }
     });
-    if (dr.type === 'login' || dr.urls.length) {
+    if (dr.type === 'login' || dr.urls.length || api) {
       var urlBox = h('div', { class: 'vp-list-edit' });
       var drawUrls = function () {
         clear(urlBox);
@@ -1926,7 +2458,9 @@
         urlBox.appendChild(btn(T('edit.add_url'), function () { dr.urls.push(''); drawUrls(); }, { icon: 'plus', small: true, ghost: true }));
       };
       drawUrls();
-      form.push(h('div', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: T('field.urls') }), urlBox]));
+      form.push(h('div', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: T('field.urls') }), urlBox, api ? h('span', { class: 'vp-hint', text: T('apikey.urls_hint') }) : null]));
+    }
+    if (dr.type === 'login' || (dr.urls.length && !api)) {
       // 1.5.0: „Passt zu“ — the whole domain (default, no key) or only this exact address (match "exact");
       // a value of a later version shows as the default and stays until it is changed here
       var matchSel = h('select', { class: 'vp-input', attrs: { 'data-field': 'match' }, on: { change: function () { dr.match = matchSel.value === 'exact' ? 'exact' : null; } } }, [
@@ -1946,7 +2480,10 @@
         var sec = h('input', { type: 'checkbox', checked: c.secret, on: { change: function () { c.secret = sec.checked; val.type = c.secret ? 'password' : 'text'; } } });
         customBox.appendChild(h('div', { class: 'vp-custom' }, [n, val, h('label', { class: 'vp-check' }, [sec, h('span', { text: T('custom.secret') })]), ibtn('close', T('custom.remove'), function () { dr.custom.splice(i, 1); drawCustom(); })]));
       });
-      customBox.appendChild(btn(T('custom.add'), function () { dr.custom.push({ name: '', value: '', secret: false }); drawCustom(); }, { icon: 'plus', small: true, ghost: true }));
+      customBox.appendChild(h('div', { class: 'vp-actions vp-actions-left' }, [
+        btn(T('custom.add'), function () { dr.custom.push({ name: '', value: '', secret: false }); drawCustom(); }, { icon: 'plus', small: true, ghost: true }),
+        api ? btn(T('custom.add_secret'), function () { dr.custom.push({ name: '', value: '', secret: true }); drawCustom(); }, { icon: 'key', small: true, ghost: true }) : null,
+      ]));
     };
     drawCustom();
     form.push(h('div', { class: 'vp-field' }, [h('span', { class: 'vp-label', text: T('custom.title') }), customBox]));
@@ -2023,7 +2560,7 @@
           h('div', { class: 'vp-hist-head' }, [
             h('div', { class: 'vp-hist-tx' }, [h('b', { text: T('history.version', { rev: x.rev }) + ' · ' + (x.data.title || T('p.untitled')) }), h('span', { class: 'vp-muted', text: meta })]),
             toggle,
-            writable ? btn(T('history.restore'), function () {
+            writable && L.isKnownType(x.data.type) && e && L.isKnownType(e.data.type) ? btn(T('history.restore'), function () {
               var cur = entryOf(id);
               if (!cur) return;
               act(saveEntry(id, cur.vaultId, x.data, cur.rev).then(function () { setPane('entry', { id: id }); }), T('history.restored'));
@@ -2317,7 +2854,7 @@
             var k = keysByVault.has(it.vaultId) ? keysByVault.get(it.vaultId).get(it.keyRev) : null;
             if (!k || !it.blob) return;
             var data = null;
-            try { data = L.normalizeEntry(VC.decryptItem(k, it)); } catch (e) { data = null; }
+            try { data = L.normalizeEntry(VC.decryptItem(k, it), { keepUnknown: true }); } catch (e) { data = null; }
             if (data) entries.push({ id: it.id, vaultId: it.vaultId, rev: it.rev, trashed: it.state === 'trash', updatedAt: it.updatedAt, device: it.device, data: data });
           });
           if (!pg.more) return null;
@@ -2413,6 +2950,7 @@
       if (counts.withTotp) chips.push(P('import.totp', counts.withTotp));
       if (counts.notes) chips.push(P('import.notes', counts.notes));
       if (counts.cards) chips.push(P('import.cards', counts.cards));
+      if (counts.apikeys) chips.push(P('import.apikeys', counts.apikeys));
       info.appendChild(h('p', {}, [h('b', { text: P('import.found', counts.total) + ' · ' + r.source })]));
       info.appendChild(h('div', { class: 'vp-chips' }, chips.map(function (c) { return h('span', { class: 'vp-chip', text: c }); })));
       if (dups) info.appendChild(h('p', { class: 'vp-hint', text: P(skipDup ? 'import.dupes' : 'import.dupes_kept', dups) }));
@@ -2420,7 +2958,7 @@
       r.entries.slice(0, 50).forEach(function (e, i) {
         var sub = L.entrySubtitle(e);
         list.appendChild(h('div', { class: 'vp-prow' + (flags[i] && skipDup ? ' is-dup' : '') }, [
-          avatar(e.title),
+          avatar(e.title, false, e.type),
           h('span', { class: 'vp-row-tx' }, [h('span', { class: 'vp-row-t', text: e.title || T('p.untitled') }), h('span', { class: 'vp-row-s', text: [T('type.' + e.type), sub].filter(Boolean).join(' · ') })]),
           flags[i] ? h('span', { class: 'vp-tag', text: T('import.duplicate') }) : null,
         ]));
@@ -2595,7 +3133,8 @@
     back.appendChild(h('div', { class: 'vp-dialog', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': T('p.new') } }, [
       h('h3', { text: T('p.new_what') }),
       h('div', { class: 'vp-types' }, L.TYPES.map(function (t) {
-        return h('button', { type: 'button', class: 'vp-type', on: { click: function () { close(); startNew(t); } } }, [avatar(T('type.' + t)), h('span', { text: T('type.' + t) })]);
+        // 1.6.0: "API-Key / Secret" asks for the template first
+        return h('button', { type: 'button', class: 'vp-type', on: { click: function () { close(); if (t === 'apikey') templateDialog(); else startNew(t); } } }, [avatar(T('type.' + t), false, t === 'apikey' ? 'apikey' : null), h('span', { text: T('type.' + t) })]);
       })),
       h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), close)]),
     ]));

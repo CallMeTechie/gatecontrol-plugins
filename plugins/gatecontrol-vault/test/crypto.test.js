@@ -213,3 +213,17 @@ test('Argon2id yields to the page with a macrotask (the bundle\'s patch); more t
   assert.match(noble, /Patched: argon2idAsync yields with a macrotask/);
   assert.match(noble, /setTimeout\(\w+,0\)/);
 });
+
+test('1.6.0: "apikey" is written like every type; a later version\'s type is decrypted as it is, never encrypted here', () => {
+  assert.deepEqual([...VC.ITEM_TYPES], ['login', 'totp', 'note', 'card', 'wifi', 'identity', 'apikey'], 'the same list as client-core vault-crypto');
+  const key = VC.newVaultKey();
+  const at = { vaultId: VC.newId(), itemId: VC.newId(), rev: 1 };
+  const secret = crypto.randomBytes(24).toString('base64url');
+  const blob = VC.encryptItem(key, at, { v: 1, type: 'apikey', title: 'k', fields: { secret, preset: 'generic' } });
+  const back = VC.decryptItem(key, { id: at.itemId, vaultId: at.vaultId, rev: 1, blob });
+  assert.deepEqual([back.type, back.fields.secret], ['apikey', secret]);
+  assert.ok(!unb64(blob).toString('latin1').includes(secret), 'only ciphertext');
+  assert.throws(() => VC.encryptItem(key, at, { v: 1, type: 'spaceship', title: 'x' }), code('invalid'));
+  const later = VC.encryptItemBytes(key, at, VC.utf8(JSON.stringify({ v: 1, type: 'spaceship', title: 'x', fields: { warp: '9' } })));
+  assert.equal(VC.decryptItem(key, { id: at.itemId, vaultId: at.vaultId, rev: 1, blob: later }).type, 'spaceship', 'not dropped while decrypting');
+});

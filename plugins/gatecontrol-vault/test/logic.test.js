@@ -102,13 +102,14 @@ test('import: Bitwarden JSON, Chrome / Bitwarden / Firefox / KeePass / 1Password
     { type: 1, name: '', login: { uris: [{ uri: 'https://shop.example.com/x' }] } },
   ] });
   const r = L.parseImport('\uFEFF' + json);
-  assert.deepEqual([r.ok, r.source, r.entries.length], [true, 'Bitwarden', 5]);
+  assert.deepEqual([r.ok, r.source, r.entries.length], [true, 'Bitwarden', 6]);
   assert.deepEqual(r.entries[0].apps, ['com.github.android']);
   assert.ok(r.entries[0].fav && r.entries[0].custom[0].secret);
   assert.equal(r.entries[2].fields.expiry, '03/29');
   assert.equal(r.entries[3].fields.address, 'Weg 1, 12345 Ort');
-  assert.equal(r.entries[4].title, 'shop.example.com');
-  assert.deepEqual(L.importCounts(r.entries), { total: 5, logins: 2, withTotp: 1, notes: 1, cards: 1 });
+  assert.deepEqual([r.entries[4].type, r.entries[4].title, r.entries[4].fields], ['apikey', 'SSH', { preset: 'ssh' }], '1.6.0: an SSH key (type 5) is an API key');
+  assert.equal(r.entries[5].title, 'shop.example.com');
+  assert.deepEqual(L.importCounts(r.entries), { total: 6, logins: 2, withTotp: 1, notes: 1, cards: 1, apikeys: 1 });
   assert.deepEqual(L.parseImport('{"encrypted":true,"data":"x"}'), { ok: false, code: 'encrypted' });
   assert.deepEqual(L.parseImport('{broken'), { ok: false, code: 'unknown' });
 
@@ -349,7 +350,7 @@ test('export: spreadsheet formulas are defused (\'), passwords and 2FA keys stay
   assert.equal(back.source, 'Vault');
   assert.deepEqual([back.entries[0].title, back.entries[0].urls[0], back.entries[0].notes], ['=HYPERLINK("http://x","klick")', '@evil', '-minus']);
   assert.deepEqual(back.entries[0].fields, { password: '=1+1', totp: '-JBSWY3DPEHPK3PXP', username: '+49 170 1234' });
-  assert.equal(back.entries[1].title, 'Tab', 'the escape is gone (the importer trims titles anyway)');
+  assert.equal(back.entries[1].title, '\tTab', 'the escape is gone, the title exactly as it was (1.6.0: like client-core)');
   // another program's CSV is read as it is
   assert.equal(L.parseImport("name,url,username,password,note\n'=x,https://a.de,u,p,\n").entries[0].title, "'=x");
 });
@@ -400,4 +401,250 @@ test('„Passt zu“ (1.5.0): match "exact" kept, "domain" not written, another 
   assert.equal('match' in bw([{ uri: 'https://nas.example.test', match: 0 }]), false);
   assert.equal('match' in bw([{ uri: 'https://nas.example.test', match: null }]), false);
   assert.equal('match' in bw([{ uri: 'https://nas.example.test', match: 3 }, { uri: 'https://cloud.example.test', match: 0 }]), false, 'mixed: the whole domain');
+});
+
+// ── 1.6.0: API keys / secrets (type "apikey") — the same cases as client-core's test/vault-apikey.test.js ──
+// No real key anywhere: every key-shaped value is built at run time from random characters.
+
+const nodeCrypto = require('node:crypto');
+const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const rnd = (n, set = ALNUM) => Array.from({ length: n }, () => set[nodeCrypto.randomInt(set.length)]).join('');
+const join = (...parts) => parts.join('');
+const fake = {
+  ghClassic: () => join('gh', 'p_', rnd(36)),
+  ghFine: () => join('github', '_pat_', rnd(22), '_', rnd(59)),
+  ghOauth: () => join('gh', 'o_', rnd(36)),
+  awsId: () => join('AK', 'IA', rnd(16, UPPER)),
+  awsTemp: () => join('AS', 'IA', rnd(16, UPPER)),
+  stripeLive: () => join('sk', '_live_', rnd(24)),
+  stripeTest: () => join('sk', '_test_', rnd(24)),
+  gitlab: () => join('gl', 'pat-', rnd(20)),
+  slackBot: () => join('xo', 'xb-', rnd(12, '0123456789'), '-', rnd(24)),
+  slackUser: () => join('xo', 'xp-', rnd(12, '0123456789'), '-', rnd(24)),
+  pem: (label) => join('-----', 'BEGIN ', label, '-----\n', rnd(64), '\n-----', 'END ', label, '-----'),
+  sshPub: () => join('ssh-', 'ed25519 ', rnd(68)),
+  plain: () => rnd(40),
+};
+const plainObj = (o) => JSON.parse(JSON.stringify(o));
+
+test('apikey: the seventh type — entry JSON, list summary without the secret, search, never a login', () => {
+  assert.deepEqual([...L.TYPES], ['login', 'totp', 'note', 'card', 'wifi', 'identity', 'apikey']);
+  assert.deepEqual([...L.APIKEY_FIELDS], ['service', 'secret', 'keyId', 'environment', 'scopes', 'envName', 'expires', 'remind', 'created', 'rotated', 'preset']);
+  assert.deepEqual([...L.APIKEY_ENVIRONMENTS], ['production', 'staging', 'test', 'development']);
+  assert.deepEqual([...L.APIKEY_PRESETS], ['generic', 'github-token', 'github-actions', 'aws', 'oauth', 'ssh']);
+  const secret = fake.awsId() + rnd(8);
+  const keyId = fake.awsId();
+  const d = L.normalizeEntry({ type: 'apikey', title: 'AWS Deploy', fields: { service: 'AWS', secret, keyId, environment: 'production', expires: '2026-12-14', remind: '14', preset: 'aws', later: 'x' } });
+  assert.equal(d.fields.later, 'x', 'unknown field keys stay');
+  const sum = L.entrySummary({ id: A, vaultId: VID, rev: 1, data: d, trashed: false });
+  assert.equal(sum.subtitle, 'AWS');
+  assert.equal(sum.known, true);
+  assert.deepEqual([sum.service, sum.environment, sum.preset, sum.expires, sum.remind, sum.hasSecret], ['AWS', 'production', 'aws', '2026-12-14', 14, true]);
+  assert.equal(sum.keyIdHint, `${keyId.slice(0, 4)}…${keyId.slice(-4)}`);
+  assert.ok(!JSON.stringify(sum).includes(secret), 'no secret in the list');
+  assert.equal(L.entrySummary({ data: L.normalizeEntry({ type: 'apikey', title: 'x', fields: { environment: 'mars', preset: 'nope' } }) }).environment, '');
+  assert.equal(L.entrySubtitle(L.normalizeEntry({ type: 'apikey', title: 'x', fields: { envName: 'DEPLOY_TOKEN' } })), 'DEPLOY_TOKEN');
+  assert.ok(L.matches(sum, 'aws production'), 'service and environment are searched');
+  assert.ok(!L.matches(sum, secret.slice(0, 12)), 'the secret never');
+  // never offered for a page: no username / password, and forPage only looks at web addresses of logins' data
+  assert.equal(L.entryUsername(d), '');
+  assert.equal(L.field(d, 'password'), '');
+});
+
+test('apikey: environment variables (shell quoting, AWS pair), the formats recognised in the tab, masks', () => {
+  const secret = fake.plain();
+  assert.equal(L.envText(L.normalizeEntry({ type: 'apikey', title: 'CI', fields: { secret, envName: 'DEPLOY_TOKEN' } })), `DEPLOY_TOKEN=${secret}`);
+  const keyId = fake.awsId();
+  assert.equal(L.envText(L.normalizeEntry({ type: 'apikey', title: 'AWS', fields: { preset: 'aws', keyId, secret: 'a/b+c=' } })), `AWS_ACCESS_KEY_ID=${keyId}\nAWS_SECRET_ACCESS_KEY=a/b+c=`);
+  assert.equal(L.envText(L.normalizeEntry({ type: 'apikey', title: 'q', fields: { envName: 'X', secret: "it's two\nlines" } })), "X='it'\\''s two\nlines'");
+  assert.equal(L.envText(L.normalizeEntry({ type: 'apikey', title: 'n', fields: { envName: '1 bad', secret: 's' } })), '', 'no valid name → nothing');
+  assert.equal(L.envText(L.normalizeEntry({ type: 'login', title: 'l', fields: { password: 'p' } })), '');
+  assert.ok(L.validEnvName('GH_TOKEN') && !L.validEnvName('1X') && !L.validEnvName('A B'));
+  const cases = [
+    [fake.ghClassic(), 'github-token', 'GitHub', 'github-classic'],
+    [fake.ghFine(), 'github-token', 'GitHub', 'github-fine'],
+    [fake.ghOauth(), 'github-token', 'GitHub', 'github-oauth'],
+    [fake.awsId(), 'aws', 'AWS', 'aws-key-id'],
+    [fake.awsTemp(), 'aws', 'AWS', 'aws-temp-key-id'],
+    [fake.stripeLive(), 'generic', 'Stripe', 'stripe-live'],
+    [fake.stripeTest(), 'generic', 'Stripe', 'stripe-test'],
+    [fake.gitlab(), 'generic', 'GitLab', 'gitlab-pat'],
+    [fake.slackBot(), 'generic', 'Slack', 'slack-bot'],
+    [fake.slackUser(), 'generic', 'Slack', 'slack-user'],
+    [fake.pem('OPENSSH PRIVATE KEY'), 'ssh', '', 'ssh-private'],
+    [fake.pem('RSA PRIVATE KEY'), 'generic', '', 'pem-private'],
+    [fake.pem('CERTIFICATE'), 'generic', '', 'pem'],
+    [fake.sshPub(), 'ssh', '', 'ssh-public'],
+  ];
+  for (const [value, preset, service, kind] of cases) {
+    const m = L.detectSecret(`  ${value}\n`);
+    assert.ok(m, kind);
+    assert.deepEqual([m.preset, m.service, m.kind], [preset, service, kind], kind);
+    assert.ok(L.KEY_KINDS.includes(kind), `${kind} has a hint text`);
+  }
+  assert.equal(L.detectSecret(fake.stripeLive()).environment, 'production');
+  assert.equal(L.detectSecret(fake.stripeTest()).environment, 'test');
+  assert.ok(L.isKeyIdKind('aws-key-id') && !L.isKeyIdKind('github-classic'));
+  for (const no of [fake.plain(), 'ghp_kurz', `${fake.ghClassic()} und mehr`, '', null, 42, 'x'.repeat(20000)]) assert.equal(L.detectSecret(no), null, String(no).slice(0, 20));
+  const gh = fake.ghClassic();
+  assert.equal(L.maskSecret(gh), `ghp_${'•'.repeat(12)}${gh.slice(-4)}`);
+  const aws = fake.awsId();
+  assert.equal(L.maskSecret(aws), `AKIA${'•'.repeat(12)}${aws.slice(-4)}`);
+  assert.equal(L.maskSecret('kurz'), '•'.repeat(12));
+});
+
+test('apikey: notes with keys — found lines, the rest, masked view, conversion (new entries / the note itself)', () => {
+  const gh = fake.ghClassic();
+  const weather = `wx_${rnd(28)}1a`;
+  const stripe = fake.stripeTest();
+  const notes = [
+    'Build-Rechner', `GITHUB_TOKEN=${gh}`, `Wetter-API Key: ${weather}`, 'läuft ab 31.03.2027', 'Telefon Support: +49 151 00000000',
+    `export PAY_SECRET="${stripe}"`, 'Passwort: kurz', `Anmerkung: ${rnd(30)}`, fake.awsId(),
+  ].join('\n');
+  const { items } = L.noteSecrets(notes);
+  assert.deepEqual(plainObj(items.map((x) => [x.title, x.service, x.preset, x.envName, x.expires, x.lines])), [
+    ['GITHUB_TOKEN', 'GitHub', 'github-token', 'GITHUB_TOKEN', '', [1]],
+    ['Wetter-API Key', 'Wetter-API', 'generic', '', '2027-03-31', [2, 3]],
+    ['PAY_SECRET', 'Stripe', 'generic', 'PAY_SECRET', '', [5]],
+    ['AWS', 'AWS', 'aws', '', '', [8]],
+  ]);
+  assert.deepEqual([items[0].secret, items[1].secret, items[2].secret, items[2].environment], [gh, weather, stripe, 'test']);
+  const rest = L.noteWithout(notes, items.flatMap((x) => x.lines)).split('\n');
+  assert.deepEqual(rest.slice(0, 3), ['Build-Rechner', 'Telefon Support: +49 151 00000000', 'Passwort: kurz']);
+  assert.equal(rest.length, 4);
+  assert.deepEqual(plainObj(L.noteSecrets('läuft ab 31.03.2027').items), []);
+  const masked = L.noteMasked(notes, items);
+  for (const x of items) assert.ok(!masked.includes(x.secret), 'every found value masked');
+  assert.ok(masked.includes('GITHUB_TOKEN=••••') && masked.includes('Telefon Support: +49 151 00000000'));
+  assert.equal(L.entrySummary({ data: L.normalizeEntry({ type: 'note', title: 'n', notes }) }).secretNotes, 4);
+  assert.equal(L.entrySummary({ data: L.normalizeEntry({ type: 'note', title: 'n', notes: 'Einkauf' }) }).secretNotes, 0);
+
+  // conversion — client-core VaultService.convertNote's fields
+  const note = L.normalizeEntry({ type: 'note', title: 'Server-Notizen', fav: true, notes: `Build-Rechner\nGITHUB_TOKEN=${gh}\nWetter-API Key: ${weather}\nläuft ab 31.03.2027\nTelefon Support: +49 151 00000000` });
+  assert.equal(L.noteConversion(note, [{ index: 0 }, { index: 1 }], { mode: 'replace' }), null, 'replace needs exactly one');
+  assert.equal(L.noteConversion(note, [{ index: 7 }], { mode: 'new' }), null);
+  assert.equal(L.noteConversion(note, [{ index: 0 }], { mode: 'all' }), null);
+  const r = L.noteConversion(note, [{ index: 0 }, { index: 1, service: 'Wetterdienst' }], { mode: 'new', today: '2026-12-05' });
+  assert.deepEqual(plainObj(r.entries.map((e) => [e.type, e.title, e.fields])), [
+    ['apikey', 'GITHUB_TOKEN', { created: '2026-12-05', envName: 'GITHUB_TOKEN', preset: 'github-token', secret: gh, service: 'GitHub' }],
+    ['apikey', 'Wetter-API Key', { created: '2026-12-05', expires: '2027-03-31', preset: 'generic', secret: weather, service: 'Wetterdienst' }],
+  ]);
+  assert.equal(r.note.notes, 'Build-Rechner\nTelefon Support: +49 151 00000000');
+  assert.equal(L.noteConversion(note, [{ index: 0 }], { mode: 'new', remove: false }).note, null, 'the note stays as it is');
+  const one = L.normalizeEntry({ type: 'note', title: 'Nur ein Key', fav: true, notes: `TOKEN=${weather}\nRest` });
+  const r2 = L.noteConversion(one, [{ index: 0 }], { mode: 'replace', today: '2026-12-05' });
+  assert.deepEqual(r2.entries, []);
+  assert.deepEqual([r2.note.type, r2.note.title, r2.note.fav, r2.note.notes, r2.note.fields.secret, r2.note.fields.envName], ['apikey', 'Nur ein Key', true, 'Rest', weather, 'TOKEN']);
+});
+
+test('apikey: expiry and reminder (missing = 14, 0 = off), quick choices, rotate, "Läuft bald ab"', () => {
+  const at = (iso) => new Date(`${iso}T12:00:00`).getTime();
+  const key = (expires, remind) => L.normalizeEntry({ type: 'apikey', title: 'k', fields: { expires, ...(remind === undefined ? {} : { remind }) } });
+  assert.deepEqual(plainObj(L.expiryInfo(key('2026-12-14'), at('2026-12-05'))), { expires: '2026-12-14', days: 9, remind: 14, state: 'soon', reminds: true });
+  assert.equal(L.expiryInfo(key('2026-12-14', '7'), at('2026-12-05')).state, 'ok');
+  assert.equal(L.expiryInfo(key('2026-12-12', '7'), at('2026-12-05')).state, 'soon');
+  assert.equal(L.expiryInfo(key('2026-12-05'), at('2026-12-05')).state, 'soon', 'the last day');
+  assert.deepEqual(plainObj(L.expiryInfo(key('2026-12-01'), at('2026-12-05'))), { expires: '2026-12-01', days: -4, remind: 14, state: 'expired', reminds: true });
+  assert.equal(L.expiryInfo(key('2026-12-14', '0'), at('2026-12-05')).state, 'ok', 'reminder off');
+  const off = L.expiryInfo(key('2026-12-01', '0'), at('2026-12-05'));
+  assert.deepEqual([off.state, off.reminds], ['expired', false], 'past is past, but no reminder');
+  assert.equal(L.expiryInfo(key('2027-02-30'), at('2026-12-05')), null);
+  assert.equal(L.expiryInfo(L.normalizeEntry({ type: 'login', title: 'l', fields: { expires: '2026-12-06' } })), null);
+  assert.equal(L.isoDay('5.3.2027'), '2027-03-05');
+  assert.equal(L.isoDay('31.02.2027'), '');
+  assert.equal(L.addDays('2026-12-05', 90), '2027-03-05');
+  assert.equal(L.addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(L.localDay(at('2026-12-05')), '2026-12-05');
+  assert.deepEqual(['30d', '90d', '1y', 'never'].map((c) => L.expiryChoice(c, '2026-12-05')), ['2027-01-04', '2027-03-05', '2027-12-05', '']);
+  assert.equal(L.expiryChoice('1y', '2028-02-29'), '2029-03-01');
+  assert.equal(L.remindDays('30'), 30);
+  assert.equal(L.remindDays('x'), 14);
+  // rotate: new secret, new expiry or none, "Zuletzt rotiert" = today; the rest stays
+  const old = L.normalizeEntry({ type: 'apikey', title: 'GH', fields: { secret: 'alt', expires: '2026-12-01', service: 'GitHub', remind: '7' } });
+  const now = fake.ghClassic();
+  assert.deepEqual(plainObj(L.rotateEntry(old, now, '2027-03-05', '2026-12-05').fields), { expires: '2027-03-05', remind: '7', rotated: '2026-12-05', secret: now, service: 'GitHub' });
+  assert.equal(L.rotateEntry(old, now, '', '2026-12-05').fields.expires, undefined);
+  // the list filter "Läuft bald ab": reminders due, soonest first; trashed and switched off ones are not
+  const sum = (id, fields, o) => L.entrySummary({ id, vaultId: VID, rev: 1, trashed: false, ...o, data: L.normalizeEntry({ type: 'apikey', title: id, fields }) });
+  const list = [
+    sum('aws', { expires: '2026-12-14' }), sum('gh', { expires: '2026-12-01' }), sum('far', { expires: '2027-06-01' }),
+    sum('off', { expires: '2026-12-06', remind: '0' }), sum('bin', { expires: '2026-12-06' }, { trashed: true }), sum('none', {}),
+  ];
+  assert.deepEqual(L.dueSummaries(list, at('2026-12-05')).map((e) => e.id), ['gh', 'aws']);
+  const secs = L.listSections(list, { vaultId: 'expiring', query: '', now: at('2026-12-05') });
+  assert.deepEqual(secs.map((s) => [s.key, s.items.map((e) => e.id)]), [['expiring', ['gh', 'aws']]]);
+  assert.deepEqual(L.listSections(list, { vaultId: 'expiring', query: 'aws', now: at('2026-12-05') })[0].items.map((e) => e.id), ['aws']);
+});
+
+test('apikey: drafts — template and "Erstellt am", days and variable names checked, no reminder without a day', () => {
+  const dr = L.emptyDraft('apikey', VID, { preset: 'aws', today: '2026-12-05' });
+  assert.deepEqual([dr.type, dr.fields.preset, dr.fields.created, dr.urls.length], ['apikey', 'aws', '2026-12-05', 0]);
+  assert.equal(L.emptyDraft('apikey', VID, { preset: 'evil' }).fields.preset, 'generic');
+  dr.title = 'AWS Deploy';
+  dr.fields.secret = ' mit Leerzeichen ';
+  dr.fields.envName = ' AWS_SECRET_ACCESS_KEY ';
+  dr.fields.remind = '7';
+  assert.equal(L.draftError(dr), null);
+  let data = L.draftToData(dr);
+  assert.deepEqual(plainObj(data.fields), { created: '2026-12-05', envName: 'AWS_SECRET_ACCESS_KEY', preset: 'aws', secret: ' mit Leerzeichen ' }, 'a secret as it is; no reminder without a day');
+  dr.fields.expires = '2027-03-05';
+  assert.equal(L.draftToData(dr).fields.remind, '7');
+  dr.fields.envName = 'kein name';
+  assert.equal(L.draftError(dr), 'apikey.env_invalid');
+  dr.fields.envName = '';
+  dr.fields.expires = '2027-02-30';
+  assert.equal(L.draftError(dr), 'apikey.day_invalid');
+  const back = L.draftFrom({ id: A, vaultId: VID, data: L.normalizeEntry({ type: 'apikey', title: 'x', fields: { secret: 's', later: 'l' }, future: 1 }) });
+  data = L.draftToData(back);
+  assert.deepEqual([data.fields.later, data.future], ['l', 1], 'unknown keys survive an edit');
+});
+
+test('apikey: generator bytes (hex / base64url), Bitwarden SSH keys, the CSV export and its re-import', () => {
+  assert.match(L.generatePassword({ format: 'hex', bytes: 32 }), /^[0-9a-f]{64}$/);
+  assert.match(L.generatePassword({ format: 'base64url', bytes: 16 }), /^[A-Za-z0-9_-]{22}$/);
+  assert.equal(L.generatePassword({ format: 'hex', bytes: 999 }).length, 128, 'at most 64 bytes');
+  assert.equal(L.generatorOptions({ format: 'evil' }).format, 'chars');
+  assert.equal(L.base64url(Uint8Array.from([0xfb, 0xff])), '-_8');
+  // Bitwarden type 5 → apikey/ssh: private key the secret, public key the key id, fingerprint a custom field
+  const priv = fake.pem('OPENSSH PRIVATE KEY');
+  const pub = fake.sshPub();
+  const bw = L.parseImport(JSON.stringify({ encrypted: false, items: [{ type: 5, name: 'Server', favorite: true, sshKey: { privateKey: priv, publicKey: pub, keyFingerprint: 'SHA256:abc' }, fields: [{ name: 'Host', value: 'nas', type: 0 }] }] }));
+  assert.deepEqual(plainObj(bw.entries[0]), { v: 1, type: 'apikey', title: 'Server', fav: true, urls: [], apps: [], fields: { keyId: pub, preset: 'ssh', secret: priv }, custom: [{ name: 'Fingerprint', value: 'SHA256:abc', secret: false }, { name: 'Host', value: 'nas', secret: false }] });
+
+  const secret = `=${fake.plain()}`;
+  const keyId = fake.awsId();
+  const list = [
+    { vaultName: 'Persönlich', data: L.normalizeEntry({ type: 'apikey', title: 'AWS', fav: true, notes: 'n', urls: ['https://console.example.test'], fields: { service: 'AWS', secret, keyId, environment: 'production', expires: '2027-03-05', preset: 'aws', scopes: 's3:PutObject' }, custom: [{ name: 'Region', value: 'eu-central-1', secret: false }] }) },
+    { vaultName: 'Persönlich', data: L.normalizeEntry({ type: 'apikey', title: 'SSH', fields: { preset: 'ssh', secret: priv, keyId: pub } }) },
+    { vaultName: 'Persönlich', data: L.normalizeEntry({ type: 'card', title: 'Karte', fields: { holder: 'A B', number: '4111 0000 0000 0000', expiry: '03/29', cvc: '000' } }) },
+    { vaultName: 'Persönlich', data: L.normalizeEntry({ type: 'wifi', title: 'WLAN', fields: { ssid: 'Gaeste', password: 'wlan-pw', security: 'WPA' } }) },
+    { vaultName: 'Persönlich', data: L.normalizeEntry({ type: 'identity', title: 'Ich', fields: { name: 'Test Person', phone: '+49 151 00000000', address: 'Weg 1\n12345 Ort' } }) },
+    { vaultName: 'Persönlich', data: L.normalizeEntry({ type: 'login', title: '+Login', urls: ['https://a.example.test', 'https://b.example.test'], apps: ['com.example'], fields: { username: 'u', password: '=pw', totp: 'JBSWY3DPEHPK3PXP' } }) },
+  ];
+  const text = L.exportCsv(list);
+  assert.ok(text.startsWith('﻿vault,type,title,favorite,url,username,password,totp,notes,fields\r\n'));
+  const rows = L.csvRows(text.slice(1));
+  assert.deepEqual(rows[1].slice(0, 8), ['Persönlich', 'apikey', 'AWS', '1', 'https://console.example.test', keyId, secret, ''], 'secret → password column (verbatim), key id → username');
+  assert.equal(rows[1][9], 'environment: production\nexpires: 2027-03-05\npreset: aws\nscopes: s3:PutObject\nservice: AWS\nRegion: eu-central-1');
+  assert.ok(text.includes('"\'+Login"'), 'other columns are escaped');
+  const r = L.parseImport(text);
+  assert.equal(r.source, 'Vault');
+  assert.deepEqual(plainObj(r.entries), plainObj(list.map((x) => x.data)), 'every type and field comes back');
+  assert.deepEqual(plainObj(L.importCounts(r.entries)), { total: 6, logins: 1, withTotp: 1, notes: 0, cards: 1, apikeys: 2 });
+  // a type this version does not know → a note with everything in its text (client-core the same)
+  const later = L.parseImport('﻿vault,type,title,favorite,url,username,password,totp,notes,fields\r\n"P","spaceship","Zukunft","","","pilot","warp-9","","Text","antrieb: warp"\r\n');
+  assert.deepEqual([later.entries[0].type, later.entries[0].notes], ['note', 'Text\n\nantrieb: warp\nusername: pilot\npassword: warp-9']);
+});
+
+test('entries of a later version: kept on reading (keepUnknown), never a draft, summary known: false', () => {
+  const later = { v: 1, type: 'spaceship', title: 'Zukunft', fields: { warp: '9' }, notes: 'n' };
+  assert.equal(L.normalizeEntry(later), null);
+  const d = L.normalizeEntry(later, { keepUnknown: true });
+  assert.deepEqual([d.type, d.fields.warp, d.notes], ['spaceship', '9', 'n']);
+  assert.equal(L.entrySummary({ data: d }).known, false);
+  assert.equal(L.isKnownType('spaceship'), false);
+  assert.equal(L.normalizeEntry({ ...later, type: 'Bad Type!' }, { keepUnknown: true }), null);
+  assert.equal(L.normalizeEntry({ ...later, v: 2 }, { keepUnknown: true }), null);
+  assert.equal(L.draftError({ ...L.emptyDraft('note', VID), type: 'spaceship', title: 'x' }), 'err.invalid');
 });

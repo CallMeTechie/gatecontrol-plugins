@@ -32,7 +32,9 @@
   // what the browser tab spends at most on Argon2id (KiB): the server allows 1 GiB, which a malicious or broken
   // server could use to make the tab run out of memory; the apps use 64 MiB. More → 'kdf_too_large' (open it in an app)
   var MAX_M_BROWSER = 262144;
-  var ITEM_TYPES = ['login', 'totp', 'note', 'card', 'wifi', 'identity'];
+  // 1.6.0: 'apikey'. Only these are written; an entry of a later version's type is decrypted as it is (decryptItem)
+  // and shown read-only, never encrypted here (encryptItem refuses it).
+  var ITEM_TYPES = ['login', 'totp', 'note', 'card', 'wifi', 'identity', 'apikey'];
 
   var AD = {
     userKeyPw: 'gcv1:user-key:pw',
@@ -457,7 +459,10 @@
 
   // ── entries ─────────────────────────────────────────────
 
-  /** An entry → its blob; at = { vaultId, itemId, rev } with rev = the revision this save creates (baseRev + 1). */
+  /**
+   * An entry → its blob; at = { vaultId, itemId, rev } with rev = the revision this save creates (baseRev + 1).
+   * Only the types of ITEM_TYPES: an entry of a type this version does not know is never saved over ('invalid').
+   */
   function encryptItem(vaultKey, at, item, nonce) {
     if (!item || typeof item !== 'object' || item.v !== 1 || ITEM_TYPES.indexOf(item.type) < 0) throw fail('invalid', 'item');
     return encryptItemBytes(vaultKey, at, utf8(JSON.stringify(item)), nonce);
@@ -470,7 +475,11 @@
     return b64(wrap(vaultKey, padded, AD.item(at.vaultId, at.itemId, at.rev), nonce));
   }
 
-  /** A sync Item → the entry object; vault, id and rev from the Item itself, so a moved or replayed blob fails. */
+  /**
+   * A sync Item → the entry object; vault, id and rev from the Item itself, so a moved or replayed blob fails.
+   * The type is not checked: an entry of a type this version does not know is returned as it is (1.6.0: shown
+   * read-only instead of "ließ sich nicht öffnen").
+   */
   function decryptItem(vaultKey, item) {
     var padded = unwrap(vaultKey, item.blob, AD.item(item.vaultId, item.id, item.rev));
     var obj;
