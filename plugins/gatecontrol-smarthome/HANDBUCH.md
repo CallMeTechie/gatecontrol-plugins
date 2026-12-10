@@ -180,7 +180,7 @@ Erkennt der **WLAN-Wächter** von GateControl einen Angriff oder Ausfall, kann e
 - **Wie schnell:** Die Kette startet sofort, wenn der Server den Alarm einstuft – ohne die 2–3 Sekunden anderer Ketten am Server. Die Erkennung selbst braucht Zeit: „hoch“ steht meist 45–90 Sekunden nach Beginn fest.
 - **Warten bis Entwarnung:** Am Schritt „Warten“ gibt es am Server den Haken **„endet früher bei Entwarnung“**. Kommt die Entwarnung dieses Alarms während der Wartezeit, laufen die folgenden Schritte (z. B. „Licht aus“) sofort. Lichter, die schon vor dem Alarm an waren, gehen danach ebenfalls aus.
 - **Schalten gleichzeitig:** Mehrere Schalt-Schritte hintereinander schickt der Server seit 1.24.0 gleichzeitig los (in jeder Kette am Server). Eine WLAN-Lampe, die nicht antwortet, hält die anderen Lichter nicht mehr bis zu 10 Sekunden auf. Kommt dasselbe Gerät zweimal hintereinander, bleibt die Reihenfolge.
-- **Zu spät:** Ein Alarm, der älter als 10 Minuten ist (etwa weil das Gateway seine Meldungen erst später schicken konnte oder Smart Home gerade neu startete), schaltet nichts mehr. Das Protokoll zeigt dann „übersprungen · verspätet, nicht geschaltet“. Bei „hoch“ zählt der Beginn des Vorfalls, bei der Entwarnung ihr Zeitpunkt.
+- **Zu spät:** Ein Alarm, der älter als 10 Minuten ist (etwa weil das Gateway seine Meldungen erst später schicken konnte oder Smart Home gerade neu startete), schaltet nichts mehr. Das Protokoll zeigt dann „übersprungen · verspätet, nicht geschaltet“. Es zählt der Zeitpunkt der Meldung selbst, nicht der Beginn des Vorfalls: War ein Vorfall 15 Minuten „mittel“ und wird dann „hoch“, schaltet die Kette sofort.
 - **Nichts geht verloren:** Smart Home merkt sich den letzten Alarm, den es bearbeitet hat, und holt nach einem Neustart oder Update nach, was in der Zwischenzeit kam – jeden Alarm nur einmal.
 - **Wird die Kette erneut ausgelöst, während sie läuft:** Für Hausalarm-Ketten ist „ignorieren“ voreingestellt. So startet das Hochstufen von „mittel“ auf „hoch“ die Kette nicht zweimal.
 - **WLAN-Geräte:** Schaltet eine Hausalarm-Kette ein WLAN-Gerät (Tuya, Shelly, Tasmota), zeigt der Editor einen Hinweis und die Liste „1 WLAN-Gerät (Tuya): bei einem Angriff womöglich nicht erreichbar“. Bei einem Deauth-Angriff ist es womöglich nicht erreichbar, der Lauf endet dann „teilweise“. Zigbee über deCONZ stört ein Deauth-Angriff nicht, einen Störsender im 2,4-GHz-Band aber schon. Speichern kannst du trotzdem.
@@ -351,7 +351,7 @@ Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos
 - **„Warten … endet früher bei Entwarnung“:** Kommt die Entwarnung, laufen die Aus-Schritte sofort.
 - **Vorlage „Bei Alarm nachts Licht an“** und ein Hinweis, wenn eine Hausalarm-Kette WLAN-Geräte (Tuya, Shelly, Tasmota) schaltet.
 - **Schalten gleichzeitig:** Schalt-Schritte hintereinander gehen in Ketten am Server gleichzeitig los; ein Gerät, das nicht antwortet, hält die anderen nicht mehr auf.
-- **Protokoll:** „ausgelöst durch Hausalarm …“, „Entwarnung, Warten vorzeitig beendet“, „verspätet, nicht geschaltet“ (Alarm älter als 10 Minuten) und bei deCONZ der Hinweis „bestätigt heißt angenommen“.
+- **Protokoll:** „ausgelöst durch Hausalarm …“, „Entwarnung, Warten vorzeitig beendet“, „verspätet, nicht geschaltet“ (Meldung erst mehr als 10 Minuten später zugestellt) und bei deCONZ der Hinweis „bestätigt heißt angenommen“.
 - Das Update fragt einmal nach Zustimmung (neue Berechtigung „Hausalarm-Ereignisse empfangen“).
 
 ## Neu in 1.23.1

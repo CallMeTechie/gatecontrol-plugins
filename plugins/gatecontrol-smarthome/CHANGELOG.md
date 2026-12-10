@@ -18,8 +18,9 @@ Fragen nach den Empfehlungen entschieden). Braucht GateControl **1.339.0** (`gc.
   eine Portal-Freigabe auch (`alarm_quick`); `quick_users` werden beim Speichern geleert. Schnellaktionen und
   `/portal/chains` lassen solche Ketten aus.
 - **Engine** (`edge/rules.js`): `onAlarm(ev)` startet die passenden Ketten sofort (`by: 'alarm'`, Kontext `ctx`: Stufe,
-  Art, Ursache, Gateway, Vorfall, Beginn, Zahlen). Älter als 10 Minuten (`raised`: ab `startedAt`, `cleared`: ab
-  `endedAt`) → nur ein Laufeintrag `skip` / `late`. Warte-Schritt `{ until: 'clear' }` („endet früher bei Entwarnung“):
+  Art, Ursache, Gateway, Vorfall, Beginn, Zahlen). Verspätet zugestellt (Zeitpunkt des Ereignisses `at`, ohne `at`
+  `startedAt`, mehr als 10 Minuten vor dem Empfang – etwa nach einem Neustart nachgeholt) → nur ein Laufeintrag
+  `skip` / `late`; ein Hochstufen spät im Vorfall schaltet sofort. Warte-Schritt `{ until: 'clear' }` („endet früher bei Entwarnung“):
   die Entwarnung des Vorfalls, der den Lauf startete, beendet das Warten (Code `clear`); kam sie schon während des
   Schaltens, entfällt das Warten.
 - **Paralleles Schalten am Server** (`io.parallel`): aufeinanderfolgende Schalt-Schritte gehen zusammen hinaus
@@ -39,8 +40,7 @@ Fragen nach den Empfehlungen entschieden). Braucht GateControl **1.339.0** (`gc.
   `on`, `events`, `state`, `gateways`; `host.homeAlarm.raise / store / reset`.
 - Tests: `test/home_alarm_engine.test.js`, `test/home_alarm_chains.test.js`, `tools/test/home-alarm-api.test.js`.
 - Offen: Bei deCONZ-Lampen setzt `setResourceState` den Sollzustand weiter vorab in den Cache – „bestätigt“ heißt
-  „angenommen“ (Entwurf Frage 10: getrennt zu korrigieren). Ein Hochstufen „mittel“ → „hoch“ mehr als 10 Minuten nach
-  Beginn des Vorfalls gilt als verspätet (die Altersgrenze zählt ab `startedAt`).
+  „angenommen“ (Entwurf Frage 10: getrennt zu korrigieren).
 
 ## 1.23.1
 

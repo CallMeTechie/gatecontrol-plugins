@@ -172,8 +172,10 @@ test('a restart: what was missed is fetched from the cursor, once per id; older 
 
   // the plugin is away (an update): an old alarm and a fresh one come meanwhile
   await host.stop();
-  host.homeAlarm.store({ level: 'high', incidentId: 2, startedAt: new Date(Date.now() - 30 * 60000).toISOString() });
-  host.homeAlarm.store({ level: 'high', incidentId: 3, startedAt: new Date(Date.now() - 60000).toISOString() });
+  const old = new Date(Date.now() - 30 * 60000).toISOString();
+  host.homeAlarm.store({ level: 'high', incidentId: 2, startedAt: old, at: old });
+  // incident 3 began long ago, its step up to "hoch" just now: it switches
+  host.homeAlarm.store({ level: 'high', incidentId: 3, startedAt: new Date(Date.now() - 40 * 60000).toISOString(), at: new Date(Date.now() - 60000).toISOString() });
   await host.start();
   await until(() => calls.filter((c) => c.params.op === 'on').length === 2);
   const runs = await until(async () => { const x = await runsOf(host); return x.length >= 3 && x.every((y) => y.result !== 'running') ? x : null; }, 8000);

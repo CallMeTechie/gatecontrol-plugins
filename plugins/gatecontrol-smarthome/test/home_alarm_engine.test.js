@@ -104,17 +104,31 @@ test('"nur nach hoch": the all-clear of an incident that was only "mittel" does 
   assert.equal(runs().filter((r) => r.by === 'alarm').length, 1);
 });
 
-test('older than 10 minutes: nothing is switched, the protocol says "verspätet"', async () => {
+test('delivered more than 10 minutes after it happened (`at`): nothing is switched, the protocol says "verspätet"', async () => {
   const { st, engine, runs } = rig();
   engine.set({ rules: [chain(1, [{ k: 'alarm', level: 'high', gw: null }], [act(1, 'on')]), chain(2, [{ k: 'alarm', level: 'clear', gw: null }], [act(1, 'off')])] });
-  assert.equal(engine.onAlarm(ev({ startedAt: new Date(T0 - 11 * 60000).toISOString() })), 0);
-  // an all-clear counts from its end, not from the start of a long incident
-  assert.equal(engine.onAlarm(ev({ id: 'wa:12:7:clear', type: 'cleared', level: 'clear', startedAt: new Date(T0 - 30 * 60000).toISOString(), endedAt: new Date(T0 - 60000).toISOString() })), 1);
-  assert.equal(engine.onAlarm(ev({ id: 'wa:12:5:clear', type: 'cleared', level: 'clear', incidentId: 5, endedAt: new Date(T0 - 20 * 60000).toISOString() })), 0);
+  // fetched after a restart: the transition happened 11 minutes ago
+  const old = new Date(T0 - 11 * 60000).toISOString();
+  assert.equal(engine.onAlarm(ev({ startedAt: old, at: old })), 0);
+  // an all-clear of a long incident, just now: it switches
+  assert.equal(engine.onAlarm(ev({ id: 'wa:12:7:clear', type: 'cleared', level: 'clear', startedAt: new Date(T0 - 30 * 60000).toISOString(), endedAt: new Date(T0 - 60000).toISOString(), at: new Date(T0 - 60000).toISOString() })), 1);
+  assert.equal(engine.onAlarm(ev({ id: 'wa:12:5:clear', type: 'cleared', level: 'clear', incidentId: 5, endedAt: new Date(T0 - 20 * 60000).toISOString(), at: new Date(T0 - 20 * 60000).toISOString() })), 0);
+  // without `at`: startedAt is the fallback
+  assert.equal(engine.onAlarm(ev({ id: 'wa:12:6:high', incidentId: 6, startedAt: old, at: undefined })), 0);
   await flush();
   assert.deepEqual(st.acts, ['res/1:off']);
   const late = runs().filter((r) => r.why === 'late');
-  assert.deepEqual(late.map((r) => [r.r, r.res, r.ev.map((e) => e[1])]), [[1, 'skip', ['alarm', 'late']], [2, 'skip', ['alarm', 'late']]]);
+  assert.deepEqual(late.map((r) => [r.r, r.res, r.ev.map((e) => e[1])]), [[1, 'skip', ['alarm', 'late']], [2, 'skip', ['alarm', 'late']], [1, 'skip', ['alarm', 'late']]]);
+});
+
+test('a step up mittel → hoch after more than 10 minutes of the incident switches at once', async () => {
+  const { st, engine } = rig();
+  engine.set({ rules: [chain(1, [{ k: 'alarm', level: 'high', gw: null }], [act(1, 'on')])] });
+  const start = new Date(T0 - 15 * 60000).toISOString();
+  assert.equal(engine.onAlarm(ev({ id: 'wa:12:7:medium', level: 'medium', kind: 'outage', startedAt: start, at: start })), 0);
+  assert.equal(engine.onAlarm(ev({ startedAt: start, at: new Date(T0).toISOString() })), 1);
+  await flush();
+  assert.deepEqual(st.acts, ['res/1:on']);
 });
 
 test('the wait "endet früher bei Entwarnung": the all-clear of the run\'s incident ends it, the off steps run at once', async () => {

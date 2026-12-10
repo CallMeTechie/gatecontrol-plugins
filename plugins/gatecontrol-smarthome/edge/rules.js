@@ -60,8 +60,9 @@
 //      'sensor'] (medium only), high: true (clear only: "nur nach hoch") }   .onAlarm(ev) — an event of GateControl's
 //      WLAN-Wächter (gc.homeAlarm, server/serverchains.js): raised / cleared, level, kind, gatewayId, incidentId, startedAt
 //   s  { k: 'wait', s, until: 'clear' }   the wait ends early on the all-clear (the run's incident, or any without one)
-//   An event older than ALARM_MAX_AGE_MS (raised: since startedAt, cleared: since endedAt) switches nothing: a run record
-//   with result 'skip', why 'late'. A run started by it: by 'alarm', ctx { level, kind, cause, gid, gw, inc, start,
+//   An event delivered more than ALARM_MAX_AGE_MS after it happened (its `at`, else startedAt — fetched after a restart,
+//   or reported late by a gateway) switches nothing: a run record with result 'skip', why 'late'. A step up mittel → hoch
+//   late in a long incident is a fresh event (its `at` is now) and switches. A run started by it: by 'alarm', ctx { level, kind, cause, gid, gw, inc, start,
 //   watched, down }.
 //   io.parallel (the server): consecutive act steps are sent together (Promise.all) — a device that does not answer
 //   (a Tuya plug during an attack: 10 s) does not hold up the others; a device twice in a row starts a new batch.
@@ -870,7 +871,8 @@ function create(io) {
         const key = `${e.gatewayId}:${e.incidentId}`;
         if (!st.highs.includes(key)) { st.highs.push(key); if (st.highs.length > 200) st.highs.shift(); }
       }
-      const ref = Date.parse(e.type === 'cleared' ? (e.endedAt || e.at) : e.startedAt);
+      // the age of the event itself (when the server registered the transition), not of the incident
+      const ref = Date.parse(e.at || (e.type === 'cleared' ? e.endedAt : null) || e.startedAt);
       const late = Number.isFinite(ref) && ms - ref > ALARM_MAX_AGE_MS;
       const ctx = { level: e.level, kind: e.kind, cause: e.cause, gid: e.gatewayId, gw: e.gateway, inc: e.incidentId, start: e.startedAt, watched: e.watched, down: e.down };
       let n = 0;

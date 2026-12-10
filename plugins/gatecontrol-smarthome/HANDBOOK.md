@@ -180,7 +180,7 @@ When GateControl's **WLAN-Wächter** (Wi-Fi watcher) detects an attack or an out
 - **How fast:** the chain starts as soon as the server classifies the alarm – without the 2–3 seconds of other chains on the server. The detection itself takes time: “high” is usually known 45–90 seconds after the start.
 - **Wait until the all-clear:** on the server the step “Wait” has the box **“ends early on the all-clear”**. When the all-clear of this alarm comes during the wait, the next steps (e.g. “light off”) run at once. Lights that were on before the alarm go off as well.
 - **Switching together:** since 1.24.0 the server sends switching steps in a row together (in every chain on the server). A Wi-Fi lamp that does not answer no longer holds up the other lights for up to 10 seconds. The same device twice in a row keeps its order.
-- **Too late:** an alarm older than 10 minutes (e.g. the gateway could only send its reports later, or Smart Home was restarting) switches nothing. The protocol shows “skipped · too late, nothing switched”. For “high” the start of the incident counts, for the all-clear its time.
+- **Too late:** an alarm older than 10 minutes (e.g. the gateway could only send its reports later, or Smart Home was restarting) switches nothing. The protocol shows “skipped · too late, nothing switched”. The time of the report itself counts, not the start of the incident: an incident that was “medium” for 15 minutes and then turns “high” starts the chain at once.
 - **Nothing is lost:** Smart Home keeps the last alarm it handled and, after a restart or an update, fetches what came meanwhile – each alarm once.
 - **Started again while it runs:** chains of the home alarm have “ignore” preset, so the step from “medium” to “high” does not start the chain twice.
 - **Wi-Fi devices:** when a chain of the home alarm switches a Wi-Fi device (Tuya, Shelly, Tasmota), the editor shows a hint and the list “1 Wi-Fi device (Tuya): may not be reachable during an attack”. During a deauth attack it may not be reachable and the run ends “partly”. A deauth attack does not disturb Zigbee over deCONZ, a jammer in the 2.4 GHz band does. You can still save.
@@ -351,7 +351,7 @@ Copy the values from the project overview and choose the data center of your app
 - **“Wait … ends early on the all-clear”:** when the all-clear comes, the off steps run at once.
 - **Template “Lights on at night on an alarm”** and a hint when a chain of the home alarm switches Wi-Fi devices (Tuya, Shelly, Tasmota).
 - **Switching together:** switching steps in a row go out together in chains on the server; a device that does not answer no longer holds up the others.
-- **Protocol:** “started by the home alarm …”, “all-clear, wait ended early”, “too late, nothing switched” (alarm older than 10 minutes) and, for deCONZ, the note “confirmed means accepted”.
+- **Protocol:** “started by the home alarm …”, “all-clear, wait ended early”, “too late, nothing switched” (report delivered more than 10 minutes late) and, for deCONZ, the note “confirmed means accepted”.
 - The update asks for consent once (new permission “receive home alarm events”).
 
 ## New in 1.23.1
