@@ -470,6 +470,10 @@
 // GateControl 1.298.0 (opt-in: opts.gatecontrol: '1.298.0' or opts.places) — „Meine Orte“: gc.places (only with
 // permissions.places: list / get / resolve / markUsed / reportUsage / importFor) and the hook placesChanged: see
 // tools/testing/mock-places.js.
+//
+// GateControl 1.339.0 (opt-in: opts.gatecontrol: '1.339.0' or opts.homeAlarm) — „Hausalarm“: gc.homeAlarm (only with
+// permissions.homeAlarm: on / events / state / gateways), host.homeAlarm.raise / store / reset: see
+// tools/testing/mock-home-alarm.js.
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -482,6 +486,7 @@ const mockRemote = require('./mock-remote');
 const mockVpnDns = require('./mock-vpn-dns');
 const mockCameras = require('./mock-cameras');
 const mockTranscode = require('./mock-transcode');
+const mockHomeAlarm = require('./mock-home-alarm');
 const mockBridges = require('./mock-bridges');
 const mockProfile = require('./mock-profile');
 const mockAvatars = require('./mock-avatars');
@@ -3521,6 +3526,9 @@ async function createHost(pluginDir, opts = {}) {
   // ─── Videos umwandeln (GateControl with permissions.transcode, src/services/homeTranscode.js; tools/testing/mock-transcode.js) ───
   const tc = mockTranscode.install({ opts, perms, hostError });
   Object.assign(api, tc.api);
+  // ─── Hausalarm (GateControl ≥ 1.339.0, src/services/homeAlarm.js; tools/testing/mock-home-alarm.js) ───
+  const ha = mockHomeAlarm.install({ opts, perms, atLeast, hostError });
+  Object.assign(api, ha.api);
 
   // Writes of the plugin (host.dbWrites): what the host's storage worker commits — a statement outside BEGIN … COMMIT
   // that changed rows, a COMMIT of a transaction that changed rows, a migration-free db.exec, storage.set (kv.set) and
@@ -3821,6 +3829,8 @@ async function createHost(pluginDir, opts = {}) {
     ...(cams.on ? { cameras: cams.gcPart(call) } : {}),
     // gc.transcode only with permissions.transcode and opts.transcode (like the child bootstrap)
     ...(tc.on ? { transcode: tc.gcPart(call) } : {}),
+    // gc.homeAlarm only with permissions.homeAlarm (GateControl ≥ 1.339.0 or opts.homeAlarm; like the child bootstrap)
+    ...(ha.on ? { homeAlarm: ha.gcPart(call) } : {}),
     ...(hcOn ? {
       homeCache: Object.freeze({
         offer: (o) => call('homeCache.offer', o && typeof o === 'object' ? o : {}),
@@ -4556,6 +4566,8 @@ async function createHost(pluginDir, opts = {}) {
     cameras: cams.state,
     /** Videos umwandeln (opts.transcode): { state, gateway, report, job, finish, fail, calls } — see tools/testing/mock-transcode.js */
     transcode: tc.control,
+    /** Hausalarm (opts.homeAlarm or GateControl ≥ 1.339.0): { state, raise, store, reset } — see tools/testing/mock-home-alarm.js */
+    homeAlarm: ha.control,
     /** legacyImport hook: the host hands over the built-in data (first-party plugins only) */
     legacyImport: (snapshot) => hook('legacyImport', snapshot),
     /** keys stored with gc.settings.setSecret */

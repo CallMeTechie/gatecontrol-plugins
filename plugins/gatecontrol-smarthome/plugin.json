@@ -4,7 +4,7 @@
     "de": "Smart Home",
     "en": "Smart Home"
   },
-  "version": "1.23.1",
+  "version": "1.24.0",
   "publisher": "CallMeTechie",
   "description": {
     "de": "Phoscon/deCONZ-Gateways, Shelly-, Tasmota- und Tuya-Geräte (lokal), Zigbee-Geräte von zigbee2mqtt und Bluetooth-Sensoren über ein GateControl-Gateway einbinden: Lichter, Steckdosen, Schalter, Rollläden, Gruppen, Szenen und Sensoren steuern, Haushaltsmitgliedern zuweisen (Portal „Zuhause“), Heizkörper-Thermostate (Plan auch am Gateway) mit Presets und Wochenplänen je Raum steuern und Logikketten anlegen – für deCONZ auf dem deCONZ-Gateway, für Shelly, Tasmota, Tuya und – nach Bestätigung – zigbee2mqtt auf dem GateControl-Gateway, über mehrere Gateways auf dem Server.",
@@ -85,7 +85,8 @@
     "background": {
       "intervalSeconds": 30
     },
-    "radio": true
+    "radio": true,
+    "homeAlarm": true
   },
   "ui": {
     "nav": {

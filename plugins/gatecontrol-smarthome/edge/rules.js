@@ -55,6 +55,18 @@
 //   run on the server (server/serverchains.js), family 'res' with base 'res/<resource id>' and io.act(step) instead of
 //   MQTT (op 'scene' activates a scene).
 //
+// Since 1.24.0 (Hausalarm, only the chains on the server — server/edgerules.js refuses it elsewhere):
+//   w  { k: 'alarm', level: 'high' | 'medium' | 'clear', gw: <gateway id> | null, causes: ['deauth' | 'outage' |
+//      'sensor'] (medium only), high: true (clear only: "nur nach hoch") }   .onAlarm(ev) — an event of GateControl's
+//      WLAN-Wächter (gc.homeAlarm, server/serverchains.js): raised / cleared, level, kind, gatewayId, incidentId, startedAt
+//   s  { k: 'wait', s, until: 'clear' }   the wait ends early on the all-clear (the run's incident, or any without one)
+//   An event delivered more than ALARM_MAX_AGE_MS after it happened (its `at`, else startedAt — fetched after a restart,
+//   or reported late by a gateway) switches nothing: a run record with result 'skip', why 'late'. A step up mittel → hoch
+//   late in a long incident is a fresh event (its `at` is now) and switches. A run started by it: by 'alarm', ctx { level, kind, cause, gid, gw, inc, start,
+//   watched, down }.
+//   io.parallel (the server): consecutive act steps are sent together (Promise.all) — a device that does not answer
+//   (a Tuya plug during an attack: 10 s) does not hold up the others; a device twice in a row starts a new batch.
+//
 // Brakes (both kinds): a chain that starts more than 10 times within a minute is stopped (a run record with result
 // 'stopped', the server part switches it off and shows why); at most 60 commands a minute leave this gateway; a
 // version 2 chain does not react to what it switched itself in the 2 s after the command (the device's report).
@@ -62,7 +74,8 @@
 // A run record (record(run), edge/index.js keeps the last 200 and hands them to the server part):
 //   { u, r, at, by: 'event' | 'manual', tr, res, why, ev: [[ms, code, x]], end }
 //   res running | ok | skip | partial | cancel | stopped | error; ev codes trig, manual, cond, act, ack, noack, fail,
-//   limit, wait, waited, restart, cancel, stop.
+//   limit, wait, waited, restart, cancel, stop — since 1.24.0 alarm (started by the home alarm, x = the trigger), late
+//   (the alarm came too late), clear (the all-clear ended a wait, x = the step); by also 'alarm' with ctx.
 
 const commands = require('./commands');
 const sun = require('./sun');
@@ -98,6 +111,9 @@ const MODES = ['ignore', 'reset', 'cancel'];
 const RETRIGGER = ['restart', 'ignore', 'cancel'];
 const BUTTON_EVENTS = ['single', 'double', 'triple', 'long'];
 const WEEKDAYS = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
+const ALARM_LEVELS = ['high', 'medium', 'clear'];
+const ALARM_CAUSES = ['deauth', 'outage', 'sensor'];
+const ALARM_MAX_AGE_MS = 10 * 60000;
 
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -155,6 +171,7 @@ function cleanWhen(w) {
   if (w.k === 'dev') return cleanDev(w);
   if (w.k === 'sun') return SUN_EVENTS.includes(w.ev) && Number.isInteger(w.off) && Math.abs(w.off) <= MAX_OFF ? { k: 'sun', ev: w.ev, off: w.off } : null;
   if (w.k === 'man') return { k: 'man' };
+  if (w.k === 'alarm') return cleanAlarm(w);
   if (w.k === 'btn') {
     if (typeof w.base !== 'string' || !commands.BASE_RE.test(w.base) || !Number.isInteger(w.input) || w.input < 0 || w.input > 7 || !BUTTON_EVENTS.includes(w.ev)) return null;
     return { k: 'btn', base: w.base, input: w.input, ev: w.ev };
@@ -165,6 +182,21 @@ function cleanWhen(w) {
     return parts.includes(null) ? null : { k: 'all', parts };
   }
   return null;
+}
+
+/** The trigger "Hausalarm": level, gateway (null: every gateway with a watcher), causes of "mittel", "nur nach hoch". */
+function cleanAlarm(w) {
+  if (!ALARM_LEVELS.includes(w.level)) return null;
+  const gw = w.gw == null ? null : (Number.isSafeInteger(w.gw) && w.gw > 0 ? w.gw : undefined);
+  if (gw === undefined) return null;
+  const out = { k: 'alarm', level: w.level, gw };
+  if (w.level === 'medium') {
+    const causes = Array.isArray(w.causes) ? w.causes : [];
+    if (!causes.length || !causes.every((c) => ALARM_CAUSES.includes(c)) || new Set(causes).size !== causes.length) return null;
+    out.causes = ALARM_CAUSES.filter((c) => causes.includes(c));
+  }
+  if (w.level === 'clear' && w.high === true) out.high = true;
+  return out;
 }
 
 function cleanCond(c) {
@@ -185,7 +217,10 @@ function cleanCond(c) {
 
 function cleanStep(s) {
   if (!isObj(s)) return null;
-  if (s.k === 'wait') return Number.isInteger(s.s) && s.s >= 1 && s.s <= MAX_WAIT_S ? { k: 'wait', s: s.s } : null;
+  if (s.k === 'wait') {
+    if (!Number.isInteger(s.s) || s.s < 1 || s.s > MAX_WAIT_S || (s.until !== undefined && s.until !== 'clear')) return null;
+    return s.until === 'clear' ? { k: 'wait', s: s.s, until: 'clear' } : { k: 'wait', s: s.s };
+  }
   if (s.k === 'act') { const a = cleanAction(s); return a && { k: 'act', ...a }; }
   if (s.k === 'chain') return Number.isSafeInteger(s.id) && s.id > 0 ? { k: 'chain', id: s.id } : null;
   if (s.k === 'note') return { k: 'note' };
@@ -230,6 +265,18 @@ function cleanRule(r) {
     delay = { minutes: r.delay.minutes, mode: MODES.includes(r.delay.mode) ? r.delay.mode : 'ignore' };
   }
   return { id: r.id, triggers, actions, window, delay };
+}
+
+/** An event of gc.homeAlarm as the engine reads it (null: not one). Counters only — never a MAC or a device name. */
+function alarmEvent(x) {
+  if (!isObj(x) || (x.type !== 'raised' && x.type !== 'cleared') || !ALARM_LEVELS.includes(x.level)) return null;
+  if (!Number.isSafeInteger(x.gatewayId) || !Number.isSafeInteger(x.incidentId)) return null;
+  const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+  const cnt = (v) => (Number.isInteger(v) && v >= 0 && v <= 10000 ? v : null);
+  return {
+    type: x.type, level: x.level, kind: str(x.kind, 16), cause: str(x.cause, 24), gatewayId: x.gatewayId, gateway: str(x.gateway, 60),
+    incidentId: x.incidentId, startedAt: str(x.startedAt, 40), endedAt: str(x.endedAt, 40), at: str(x.at, 40), watched: cnt(x.watched), down: cnt(x.down),
+  };
 }
 
 /** The value a trigger / condition looks at, as edge/normalize.js keeps the device (undefined: not known). */
@@ -314,7 +361,7 @@ function reached(s, dev, loose) {
 }
 
 function create(io) {
-  const st = { rules: new Map(), tz: null, sun: null, cmds: [], ticker: null, seq: 0, warned: new Set() }; // id → runtime
+  const st = { rules: new Map(), tz: null, sun: null, cmds: [], ticker: null, seq: 0, warned: new Set(), highs: [] }; // id → runtime
   const now = () => (io.now ? io.now() : Date.now());
   const setTimer = io.setTimer || ((fn, ms) => { const t = setTimeout(fn, ms); if (t.unref) t.unref(); return t; });
   const clearTimer = io.clearTimer || clearTimeout;
@@ -326,7 +373,11 @@ function create(io) {
   function messagesOf(a) { return commands.messages(a, { z2mTopic: io.z2mTopic }); }
 
   function emit(rec) { if (io.record) { try { io.record(JSON.parse(JSON.stringify(rec))); } catch { /* the record is information only */ } } }
-  function newRecord(rt, ms, by, tr) { return { u: runId(), r: rt.def.id, at: iso(ms), by, tr: tr == null ? null : tr, res: 'running', why: null, ev: [], end: null }; }
+  function newRecord(rt, ms, by, tr, ctx) {
+    const rec = { u: runId(), r: rt.def.id, at: iso(ms), by, tr: tr == null ? null : tr, res: 'running', why: null, ev: [], end: null };
+    if (ctx) rec.ctx = ctx;
+    return rec;
+  }
   function ev(rec, ms, code, x) {
     if (rec.ev.length >= MAX_EV) return;
     rec.ev.push(x === undefined ? [Math.max(0, ms - Date.parse(rec.at)), code] : [Math.max(0, ms - Date.parse(rec.at)), code, x]);
@@ -500,6 +551,42 @@ function create(io) {
     settle();
   }
 
+  /** A wait is over: its time (code 'waited') or the all-clear ('clear'). */
+  function endWait(rt, run, gen, idx, code) {
+    if (run.timer != null) clearTimer(run.timer);
+    run.timer = null;
+    run.waiting = null;
+    if (run.gen !== gen || run.done) return;
+    const ms = now();
+    ev(run.rec, ms, code, idx);
+    if (rt.def.re === 'cancel' && run.by !== 'manual' && conditions(rt.def, ms, rt).ok !== true) { finish(rt, run, ms, 'cancel', 'cond'); return; }
+    run.step = idx + 1;
+    advance(rt, run);
+  }
+
+  /** One switching step: the command, and what the device reports afterwards (an ack) — or why it was not sent. */
+  async function sendAct(rt, run, idx, s) {
+    const ms = now();
+    if (!mayCommand(ms)) { ev(run.rec, ms, 'limit', idx); run.partial = 'limit'; return; }
+    const dev = io.device(s.base);
+    let list = [];
+    if (!io.act) { try { list = messagesOf({ ...s, family: (dev && dev.family) || s.family }); } catch { /* checked in cleanRule; z2m: its name is not known yet */ } }
+    rt.echo.set(keyOf(s), ms + ECHO_MS);
+    ev(run.rec, ms, 'act', idx);
+    if (reached(s, dev, false)) ev(run.rec, ms, 'ack', idx);
+    else run.acks.set(keyOf(s), { idx, s, at: ms });
+    try {
+      if (io.act) await io.act(s);
+      else if (!list.length) throw Object.assign(new Error('the device is not known on this gateway'), { code: 'unknown_device' });
+      else await io.publish(list);
+    } catch (e) {
+      ev(run.rec, now(), 'fail', idx);
+      run.acks.delete(keyOf(s));
+      run.partial = run.partial || 'fail';
+      if (io.log) io.log.warn(`logic chain ${rt.def.id} could not switch (${(e && e.code) || 'error'})`);
+    }
+  }
+
   async function advance(rt, run) {
     const gen = run.gen;
     const steps = rt.def.steps;
@@ -510,15 +597,10 @@ function create(io) {
       if (s.k === 'wait') {
         ev(run.rec, now(), 'wait', idx);
         if (!run.announced) { run.announced = true; emit(run.rec); } // a run that waits shows up as running
-        run.timer = setTimer(() => {
-          run.timer = null;
-          if (run.gen !== gen || run.done) return;
-          const ms = now();
-          ev(run.rec, ms, 'waited', idx);
-          if (rt.def.re === 'cancel' && run.by !== 'manual' && conditions(rt.def, ms, rt).ok !== true) { finish(rt, run, ms, 'cancel', 'cond'); return; }
-          run.step = idx + 1;
-          advance(rt, run);
-        }, s.s * 1000);
+        // the all-clear came while the run was still switching: no reason to wait
+        if (s.until === 'clear' && run.cleared) { ev(run.rec, now(), 'clear', idx); run.step = idx + 1; continue; }
+        run.waiting = { idx, gen, until: s.until || null };
+        run.timer = setTimer(() => { run.timer = null; endWait(rt, run, gen, idx, 'waited'); }, s.s * 1000);
         return;
       }
       run.step = idx + 1;
@@ -539,24 +621,15 @@ function create(io) {
         if (!sent) { ev(run.rec, ms, 'fail', idx); run.partial = run.partial || 'fail'; }
         continue;
       }
-      if (!mayCommand(ms)) { ev(run.rec, ms, 'limit', idx); run.partial = 'limit'; continue; }
-      const dev = io.device(s.base);
-      let list = [];
-      if (!io.act) { try { list = messagesOf({ ...s, family: (dev && dev.family) || s.family }); } catch { /* checked in cleanRule; z2m: its name is not known yet */ } }
-      rt.echo.set(keyOf(s), ms + ECHO_MS);
-      ev(run.rec, ms, 'act', idx);
-      if (reached(s, dev, false)) ev(run.rec, ms, 'ack', idx);
-      else run.acks.set(keyOf(s), { idx, s, at: ms });
-      try {
-        if (io.act) await io.act(s);
-        else if (!list.length) throw Object.assign(new Error('the device is not known on this gateway'), { code: 'unknown_device' });
-        else await io.publish(list);
-      } catch (e) {
-        ev(run.rec, now(), 'fail', idx);
-        run.acks.delete(keyOf(s));
-        run.partial = run.partial || 'fail';
-        if (io.log) io.log.warn(`logic chain ${rt.def.id} could not switch (${(e && e.code) || 'error'})`);
+      // io.parallel (the server): this step and the switching steps right after it go out together — one that does not
+      // answer does not hold up the others; the same device twice starts a new batch (its order counts)
+      const batch = [idx];
+      if (io.parallel) {
+        const keys = new Set([keyOf(s)]);
+        for (let j = idx + 1; j < steps.length && steps[j].k === 'act' && !keys.has(keyOf(steps[j])); j++) { batch.push(j); keys.add(keyOf(steps[j])); }
       }
+      run.step = batch[batch.length - 1] + 1;
+      await Promise.all(batch.map((j) => sendAct(rt, run, j, steps[j])));
     }
     if (run.gen !== gen || run.done) return;
     finish(rt, run, now(), run.partial ? 'partial' : 'ok', run.partial || null);
@@ -564,10 +637,11 @@ function create(io) {
 
   /**
    * A trigger of a version 2 chain occurred (tr = its index), the chain is run by hand (by 'manual': NUR WENN skipped),
-   * from the apps (by 'app', its trigger "Von Hand (App)") or by another chain (by 'chain'; depth: how deep).
+   * from the apps (by 'app', its trigger "Von Hand (App)"), by another chain (by 'chain'; depth: how deep) or by the
+   * home alarm (by 'alarm', ctx: what the alarm was — kept in the run record).
    * → 'started' | 'skip' | 'unknown' | 'running' | 'stopped'
    */
-  function fire2(rt, tr, by = 'event', depth = 0) {
+  function fire2(rt, tr, by = 'event', depth = 0, ctx = null) {
     if (rt.stopped) return 'stopped';
     const def = rt.def;
     const ms = now();
@@ -576,7 +650,7 @@ function create(io) {
     const c = by === 'manual' ? null : conditions(def, ms, rt);
     if (c && c.ok !== true) {
       if (!running) {
-        const rec = newRecord(rt, ms, by, tr);
+        const rec = newRecord(rt, ms, by, tr, ctx);
         ev(rec, ms, by === 'event' ? 'trig' : by, tr == null ? undefined : tr);
         const failed = c.checks.findIndex((x) => x.ok !== true);
         ev(rec, ms, 'cond', failed);
@@ -595,11 +669,15 @@ function create(io) {
       running.gen++;
       running.step = 0;
       running.depth = depth;
+      running.waiting = null;
+      running.cleared = false;
+      if (ctx) running.ctx = ctx;
       ev(running.rec, ms, 'restart', by === 'event' ? tr : by);
       advance(rt, running);
       return 'started';
     }
-    const run = { rec: newRecord(rt, ms, by, tr), by, depth, step: 0, gen: 0, timer: null, acks: new Map(), ackTimer: null, partial: null, announced: false, done: false };
+    const run = { rec: newRecord(rt, ms, by, tr, ctx), by, depth, step: 0, gen: 0, timer: null, acks: new Map(), ackTimer: null, partial: null, announced: false, done: false,
+      ctx, waiting: null, cleared: false };
     ev(run.rec, ms, by === 'event' ? 'trig' : by, tr == null ? undefined : tr);
     if (c) ev(run.rec, ms, 'cond', 'ok');
     rt.run = run;
@@ -669,6 +747,37 @@ function create(io) {
       ev(run.rec, ms, 'ack', a.idx);
     }
     if (run.done && run.settle && !run.acks.size) run.settle(); // every device answered: no need to wait longer
+  }
+
+  // ─── the home alarm (since 1.24.0: chains on the server) ───
+
+  /** Does an event of the home alarm match the trigger w? */
+  function alarmMatches(w, e) {
+    if (w.gw != null && e.gatewayId !== w.gw) return false;
+    if (w.level === 'clear') return e.type === 'cleared' && (!w.high || e.kind === 'attack' || st.highs.includes(`${e.gatewayId}:${e.incidentId}`));
+    if (e.type !== 'raised' || e.level !== w.level) return false;
+    return w.level === 'high' || w.causes.includes(e.kind);
+  }
+
+  /** The all-clear: a run waiting "endet früher bei Entwarnung" goes on (its own incident, or any for a run without one). */
+  function alarmClear(rt, e) {
+    const run = rt.run;
+    if (!run || run.done) return;
+    if (run.ctx && (run.ctx.gid !== e.gatewayId || run.ctx.inc !== e.incidentId)) return;
+    const w = run.waiting;
+    if (w && w.until === 'clear' && run.timer != null && w.gen === run.gen) { endWait(rt, run, w.gen, w.idx, 'clear'); return; }
+    run.cleared = true;
+  }
+
+  /** A run record for an alarm that came too late to switch anything ("verspätet, nicht geschaltet"). */
+  function lateRecord(rt, ms, i, ctx) {
+    const rec = newRecord(rt, ms, 'alarm', i, ctx);
+    ev(rec, ms, 'alarm', i);
+    ev(rec, ms, 'late');
+    rec.res = 'skip';
+    rec.why = 'late';
+    rec.end = rec.at;
+    emit(rec);
   }
 
   // ─── the clock (version 2: Uhrzeit triggers, cancel with time / weekday conditions) ───
@@ -750,6 +859,33 @@ function create(io) {
         else if (rt.def.triggers.some((t) => t.base === base)) { if (!rt.stopped) step(rt); else rt.sat = evaluate(rt.def); }
       }
     },
+    /**
+     * An event of the home alarm (gc.homeAlarm, checked by server/serverchains.js): the all-clear ends waits, then every
+     * chain with a matching trigger starts — or, when the event is too old, gets a record "verspätet" → chains started.
+     */
+    onAlarm(raw) {
+      const e = alarmEvent(raw);
+      if (!e) return 0;
+      const ms = now();
+      if (e.type === 'raised' && e.level === 'high') {
+        const key = `${e.gatewayId}:${e.incidentId}`;
+        if (!st.highs.includes(key)) { st.highs.push(key); if (st.highs.length > 200) st.highs.shift(); }
+      }
+      // the age of the event itself (when the server registered the transition), not of the incident
+      const ref = Date.parse(e.at || (e.type === 'cleared' ? e.endedAt : null) || e.startedAt);
+      const late = Number.isFinite(ref) && ms - ref > ALARM_MAX_AGE_MS;
+      const ctx = { level: e.level, kind: e.kind, cause: e.cause, gid: e.gatewayId, gw: e.gateway, inc: e.incidentId, start: e.startedAt, watched: e.watched, down: e.down };
+      let n = 0;
+      for (const rt of [...st.rules.values()]) {
+        if (rt.def.v !== 2) continue;
+        if (e.type === 'cleared') alarmClear(rt, e);
+        const i = rt.def.when.findIndex((w) => w.k === 'alarm' && alarmMatches(w, e));
+        if (i < 0 || rt.stopped) continue;
+        if (late) { lateRecord(rt, ms, i, ctx); continue; }
+        if (fire2(rt, i, 'alarm', 0, ctx) === 'started') n++;
+      }
+      return n;
+    },
     onEvent(base, events) {
       const list = Array.isArray(events) ? events : [];
       for (const rt of st.rules.values()) {
@@ -822,4 +958,4 @@ function create(io) {
   };
 }
 
-module.exports = { create, cleanRule, holds, inWindow, minuteOfDay, clockOf, sunMinute, MAX_RULES, MAX_STEPS, MAX_DEPTH, RUNS_PER_MIN, CMDS_PER_MIN, ECHO_MS };
+module.exports = { create, cleanRule, holds, inWindow, minuteOfDay, clockOf, sunMinute, alarmEvent, MAX_RULES, MAX_STEPS, MAX_DEPTH, RUNS_PER_MIN, CMDS_PER_MIN, ECHO_MS, ALARM_MAX_AGE_MS, ALARM_CAUSES };

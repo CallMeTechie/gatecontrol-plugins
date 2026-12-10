@@ -8,7 +8,11 @@
    devices of the gateway, and a third place: "Mehrere Gateways (über Server)" — chains that run on the server.
    Since 1.15.0 zigbee2mqtt devices of a gateway in its chains need the optional capability zigbee2mqtt/# confirmed for
    that gateway: the editor and the list say so while it is not (rule.z2m 'approval', with the way to Gateways ›
-   gateway › Edge-Plugins) or when the gateway is too old ('unavailable'). */
+   gateway › Edge-Plugins) or when the gateway is too old ('unavailable').
+   Since 1.24.0 the trigger "Hausalarm" (only at the place "Mehrere Gateways (über Server)", GateControl ≥ 1.339.0: greyed
+   out before), the wait step "endet früher bei Entwarnung", the template "Bei Alarm nachts Licht an", the warning for
+   Wi-Fi devices (Tuya, Shelly, Tasmota) in such chains, and the protocol entries "ausgelöst durch Hausalarm" /
+   "Entwarnung" / "verspätet, nicht geschaltet". */
 (function () {
   'use strict';
   var S = window.SH, T = S.T, $ = S.$, $$ = S.$$, el = S.el;
@@ -24,6 +28,8 @@
   var BOOL = { contact: ['open', 'closed'], motion: ['detected', 'ended'], water: ['wet', 'dry'] };
   var READING_KIND = { open: 'contact', presence: 'motion', water: 'water' };
   var SUNS = ['sunrise', 'sunset'];
+  var ALARM_CAUSES = ['deauth', 'outage', 'sensor'];
+  var FAMILY = { tuya: 'Tuya', shelly: 'Shelly', shelly1: 'Shelly', shelly2: 'Shelly', tasmota: 'Tasmota' };
   var users = null;             // [{ id, username }] for "Von Hand (App)" and "Mitteilung senden" (loaded once)
 
   // the deCONZ builder works on one source at a time (as before)
@@ -175,6 +181,21 @@
     if (t.kind === 'state' || t.kind === 'cover') return condLabel({ kind: t.kind, resourceId: t.resourceId, is: t.event }, src);
     return condLabel(t, src);
   }
+  /** "Hausalarm hoch", "Hausalarm mittel · Ausfall, Angriff · Gateway Zuhause", "Entwarnung (Hausalarm)". */
+  function alarmLabel(t, src) {
+    var gw = t.gatewayId != null ? alarmGwName(src, t.gatewayId) : '';
+    var x;
+    if (t.level === 'clear') x = T(t.afterHigh ? 'chain.alarm_label_clear_high' : 'chain.alarm_label_clear');
+    else {
+      x = T('chain.alarm_label', { level: T('chain.alarm_' + (t.level === 'medium' ? 'medium' : 'high')) });
+      if (t.level === 'medium') x += ' · ' + (t.causes || ['deauth', 'outage']).map(function (c) { return T('chain.alarm_short_' + c); }).join(', ');
+    }
+    return gw ? x + ' · ' + gw : x;
+  }
+  function alarmGwName(src, id) {
+    var g = ((src && src.alarm && src.alarm.gateways) || []).filter(function (x) { return x.id === id; })[0];
+    return g ? g.name : '#' + id;
+  }
   /** A trigger (an event): "Flur geht an", "Taster · Taste 2 kurz", "um 07:00", "wird wahr: A und B". */
   function whenLabel(t, src) {
     if (!t) return '';
@@ -182,6 +203,7 @@
     if (t.kind === 'time') return T('chain.at', { time: t.at });
     if (t.kind === 'sun') return sunLabel(t.event, t.offset || 0);
     if (t.kind === 'manual') return T('chain.manual');
+    if (t.kind === 'alarm') return alarmLabel(t, src);
     if (t.kind === 'all') return T('chain.becomes', { list: (t.parts || []).map(function (p) { return partLabel(p, src); }).join(' ' + T('chain.and') + ' ') });
     var n = nameIn(src, t.resourceId);
     if (t.kind === 'state') return T(t.event === 'on' ? 'chain.goes_on' : 'chain.goes_off', { n: n }) + forLabel(t);
@@ -191,7 +213,7 @@
   }
   function stepLabel(s, src) {
     if (!s) return '';
-    if (s.kind === 'wait') return durLabel(s.seconds);
+    if (s.kind === 'wait') return durLabel(s.seconds) + (s.until === 'clear' ? ' · ' + T('chain.wait_until_clear') : '');
     if (s.kind === 'chain') return T('chain.step_chain', { name: chainName(src, s.ruleId) });
     if (s.kind === 'notify') return T('chain.step_notify', { text: s.text || '' });
     if (s.op === 'scene' || (src && src.resById[s.resourceId] && src.resById[s.resourceId].kind === 'scene')) return nameIn(src, s.resourceId) + ': ' + T('activate');
@@ -205,7 +227,7 @@
     var parts = [];
     (def.triggers || []).forEach(function (t, i) {
       if (i) parts.push(el('span', { class: 'arrow', text: T('chain.or') }));
-      parts.push(el('span', { class: 'pill pill-when', text: whenLabel(t, src) }));
+      parts.push(el('span', { class: 'pill pill-when' + (t && t.kind === 'alarm' ? ' pill-alarm' : ''), text: whenLabel(t, src) }));
     });
     var conds = (def.conditions && def.conditions.list) || [];
     if (conds.length) {
@@ -255,7 +277,7 @@
     var q = src.type === 's' ? 'server=1' : 'gateway_id=' + src.id;
     // a chain's editor: the place's resources (Shelly / Tasmota / zigbee2mqtt of a gateway, or all of them) and buttons
     var load = chain
-      ? S.api('GET', 'rules/devices?' + q).then(function (rd) { src.devices = rd.devices || []; src.resources = rd.resources || []; src.z2m = rd.z2m || null; })
+      ? S.api('GET', 'rules/devices?' + q).then(function (rd) { src.devices = rd.devices || []; src.resources = rd.resources || []; src.z2m = rd.z2m || null; src.alarm = rd.alarm || null; })
       : S.api('GET', 'resources?gateway_id=' + src.id).then(function (rd) { src.devices = []; src.resources = rd.resources || []; });
     return load.catch(function () { src.devices = src.devices || []; src.resources = src.resources || []; }).then(function () {
       src.resById = {}; src.resources.forEach(function (r) { src.resById[r.id] = r; });
@@ -319,6 +341,7 @@
       server && !stopped ? el('div', { class: 'rule-note', text: T('chain.server_note') }) : null,
       r.orphaned ? el('div', { class: 'rule-warn', text: T('rules.orphaned_warn') }) : null,
       r.z2m && !r.orphaned ? z2mWarn(r.z2m, src.name, r.z2m_link) : null,
+      server && !stopped && !r.orphaned ? wlanListWarn(r.v2, src) : null,
       stopped ? el('div', { class: 'rule-crit', text: T('chain.stopped_why', { time: clockOf(r.stopped.at), n: stoppedCount(r.stopped.reason), max: 10 }) }) : null,
       stopped ? null : last,
     ]);
@@ -334,6 +357,24 @@
     var tog = el('button', { type: 'button', class: 'sh-switch' + (r.enabled ? ' on' : ''), role: 'switch', 'aria-checked': r.enabled ? 'true' : 'false', 'aria-label': r.name || '', disabled: r.orphaned }, [el('i')]);
     if (!r.orphaned) tog.addEventListener('click', function () { setEnabled(r, !r.enabled); });
     return el('div', { class: 'sh-card rule-card' + (r.orphaned ? ' rule-orphaned' : '') + (stopped ? ' is-stopped' : (!r.enabled ? ' is-off' : '')) }, [ic, main, acts, tog]);
+  }
+  // ── Hausalarm: Wi-Fi devices ──
+  /** The Wi-Fi devices (Tuya, Shelly, Tasmota — edge devices of a gateway) a chain with the home alarm switches. */
+  function wlanOf(def, src) {
+    if (!def || !(def.triggers || []).some(function (t) { return t && t.kind === 'alarm'; })) return null;
+    var seen = {}; var out = [];
+    (def.steps || []).forEach(function (s) {
+      var r = s && s.kind === 'action' && src.resById ? src.resById[s.resourceId] : null;
+      if (r && r.source === 'edge' && !seen[r.id]) { seen[r.id] = true; out.push(r); }
+    });
+    return out;
+  }
+  function familyOf(r) { return FAMILY[r.family] || 'WLAN'; }
+  /** The list: "1 WLAN-Gerät (Tuya): bei einem Angriff womöglich nicht erreichbar". */
+  function wlanListWarn(def, src) {
+    var list = wlanOf(def, src);
+    if (!list || !list.length) return null;
+    return el('div', { class: 'rule-warn', text: list.length === 1 ? T('chain.wlan_list_one', { family: familyOf(list[0]) }) : T('chain.wlan_list_many', { n: list.length }) });
   }
   /** Why a chain with zigbee2mqtt devices does not run (yet): not confirmed for the gateway, or the gateway is too old. */
   function z2mWarn(status, gw, link) {
@@ -782,6 +823,8 @@
       row.appendChild(who);
       row._manual = who;
       row._read = function () { return { kind: 'manual' }; };
+    } else if (pre && pre.kind === 'alarm') {
+      alarmRow(row, pre, src);
     } else if (pre && pre.kind === 'all') {
       // a version 1 chain: its triggers together ("wird wahr: A und B"), kept as they are
       row.appendChild(el('span', { class: 'pill pill-when chain-all', text: whenLabel(pre, src) }));
@@ -816,6 +859,110 @@
     row.appendChild(xBtn(row));
     $('#shr-e-when').appendChild(row);
     manualButton();
+  }
+  /** The trigger "Hausalarm": level, gateway, causes of "mittel", "nur nach hoch" (the server only). */
+  function alarmRow(row, pre, src) {
+    row.classList.add('is-alarm');
+    row.appendChild(el('span', { class: 'pill pill-when pill-alarm', text: T('chain.alarm') }));
+    var fields = el('span', { class: 'chain-fields' });
+    var lv = sel('f f-level', T('chain.alarm_level'), [['high', T('chain.alarm_high')], ['medium', T('chain.alarm_medium')], ['clear', T('chain.alarm_clear')]]);
+    lv.value = pre.level === 'medium' || pre.level === 'clear' ? pre.level : 'high';
+    var gws = (src.alarm && src.alarm.gateways) || [];
+    var gs = sel('f f-agw', T('chain.alarm_gw'), [['', T('chain.alarm_all_gw')]].concat(gws.map(function (g) { return [String(g.id), g.name]; })));
+    if (pre.gatewayId != null) {
+      if (!gws.some(function (g) { return g.id === pre.gatewayId; })) gs.appendChild(opt(String(pre.gatewayId), '#' + pre.gatewayId));
+      gs.value = String(pre.gatewayId);
+    }
+    fields.appendChild(lv); fields.appendChild(gs);
+    row.appendChild(fields);
+    var extra = el('div', { class: 'who alarm-extra' });
+    row.appendChild(extra);
+    // "mittel": the default without the failed radio sensor (else every router restart switches the light)
+    var causes = Array.isArray(pre.causes) && pre.causes.length ? pre.causes.slice() : ['deauth', 'outage'];
+    var high = pre.afterHigh === true;
+    var render = function () {
+      S.clear(extra);
+      var level = lv.value;
+      if (level === 'medium') {
+        extra.appendChild(el('span', { class: 'who-title', text: T('chain.alarm_causes') }));
+        ALARM_CAUSES.forEach(function (c) {
+          var cb = el('input', { type: 'checkbox', value: c, class: 'f-cause' });
+          cb.checked = causes.indexOf(c) >= 0;
+          cb.addEventListener('change', function () { causes = $$('.f-cause', extra).filter(function (x) { return x.checked; }).map(function (x) { return x.value; }); });
+          extra.appendChild(el('label', {}, [cb, T('chain.alarm_cause_' + c)]));
+        });
+      } else if (level === 'clear') {
+        var cb = el('input', { type: 'checkbox', class: 'f-high' });
+        cb.checked = high;
+        cb.addEventListener('change', function () { high = cb.checked; });
+        extra.appendChild(el('label', {}, [cb, T('chain.alarm_after_high')]));
+      }
+      extra.appendChild(el('span', { class: 'form-hint', text: T('chain.alarm_hint_' + level) }));
+    };
+    lv.addEventListener('change', render);
+    render();
+    row._alarm = true;
+    row._read = function () {
+      var t = { kind: 'alarm', level: lv.value };
+      if (gs.value) t.gatewayId = Number(gs.value);
+      if (t.level === 'medium') { if (!causes.length) return null; t.causes = ALARM_CAUSES.filter(function (c) { return causes.indexOf(c) >= 0; }); }
+      if (t.level === 'clear' && high) t.afterHigh = true;
+      return t;
+    };
+  }
+  /** "+ Hausalarm": only at the server's place; greyed out without gc.homeAlarm (an older GateControl). */
+  function alarmButton() {
+    var b = $('#shr-e-add-alarm');
+    var server = !!(ed.src && ed.src.type === 's');
+    b.hidden = !server;
+    var ok = server && !!(ed.src.alarm && ed.src.alarm.available);
+    b.disabled = !ok;
+    b.title = ok ? '' : T('chain.alarm_old');
+    $('#shr-e-alarm-old').hidden = !server || ok;
+    // the template: a new chain at the server's place
+    $('#shr-e-tpl').hidden = !server || !ok || !!ed.rule;
+  }
+  /** Is there a trigger "Hausalarm" in the editor? */
+  function edHasAlarm() { return $$('#shr-e-when > .row').some(function (r) { return !!r._alarm; }); }
+  /** The warning: Wi-Fi devices in a chain of the home alarm (a quiet note when it switches Zigbee only). */
+  function wlanHint() {
+    var box = $('#shr-e-wlan');
+    if (!box) return;
+    var src = ed.src;
+    var alarm = !!(src && src.type === 's') && edHasAlarm();
+    $$('#shr-e-steps .f-until').forEach(function (l) { l.hidden = !(src && src.type === 's'); });
+    if (!alarm) { box.hidden = true; return; }
+    var def = readDef();
+    var list = wlanOf(def, src) || [];
+    var acts = (def.steps || []).filter(function (s) { return s.kind === 'action'; });
+    var txt;
+    if (list.length === 1) txt = T('chain.wlan_warn_one', { n: list[0].name || ('#' + list[0].id), family: familyOf(list[0]) }) + ' ' + T('chain.wlan_tip');
+    else if (list.length) txt = T('chain.wlan_warn_many', { list: list.map(function (r) { return T('chain.quote', { n: r.name || ('#' + r.id) }); }).join(', ') }) + ' ' + T('chain.wlan_tip');
+    else if (acts.length) txt = T('chain.zigbee_info');
+    else { box.hidden = true; return; }
+    $('#shr-e-wlan-text').textContent = txt;
+    box.className = 'check-line' + (list.length ? '' : ' is-info');
+    box.hidden = false;
+  }
+  /** The template "Bei Alarm nachts Licht an": Hausalarm hoch · sunset–sunrise · lights on · 15 min (ends early) · off. */
+  function alarmTemplate() {
+    var src = ed.src;
+    if (!src || src.type !== 's') return;
+    // the lights: Zigbee first (deCONZ, zigbee2mqtt), a Wi-Fi device after them — the person picks the rest
+    var lights = actResources(src).filter(function (r) { return r.kind === 'light' || r.kind === 'group'; });
+    var zig = lights.filter(function (r) { return r.source !== 'edge'; });
+    var pick = (zig.length ? zig : lights)[0] || actResources(src)[0] || null;
+    var on = pick ? [{ kind: 'action', resourceId: pick.id, set: { on: true } }] : [{ kind: 'action' }];
+    var off = pick ? [{ kind: 'action', resourceId: pick.id, set: { on: false } }] : [];
+    var def = {
+      version: 2, retrigger: 'ignore',
+      triggers: [{ kind: 'alarm', level: 'high' }],
+      conditions: { mode: 'all', list: [{ kind: 'time', from: { sun: 'sunset', offset: 0 }, to: { sun: 'sunrise', offset: 0 } }] },
+      steps: on.concat([{ kind: 'wait', seconds: 900, until: 'clear' }]).concat(off),
+    };
+    fillRows(def);
+    if (!$('#shr-e-name').value.trim()) $('#shr-e-name').value = T('chain.tpl_alarm_name');
+    edChanged();
   }
   /** zigbee2mqtt devices in the chain and the capability not confirmed for this gateway (or the gateway too old). */
   function z2mHint() {
@@ -906,8 +1053,18 @@
       var u = sel('f f-unit', T('chain.unit'), UNIT_S.slice().reverse().map(function (x) { return [String(x[0]), T(x[1])]; }));
       u.value = String(unit);
       li.appendChild(n); li.appendChild(u);
+      // "endet früher bei Entwarnung" (the server's place only: the all-clear of the home alarm)
+      var until = el('input', { type: 'checkbox', class: 'f-until-cb' });
+      until.checked = pre.until === 'clear';
+      var ul = el('label', { class: 'f-until' }, [until, T('chain.wait_until_clear')]);
+      ul.hidden = !(src && src.type === 's');
+      li.appendChild(ul);
       li.appendChild(el('span', { class: 'form-hint f-wait-hint' }));
-      li._read = function () { return { kind: 'wait', seconds: Math.round(Number(n.value) * Number(u.value)) }; };
+      li._read = function () {
+        var w = { kind: 'wait', seconds: Math.round(Number(n.value) * Number(u.value)) };
+        if (until.checked && !ul.hidden) w.until = 'clear';
+        return w;
+      };
     } else if (kind === 'chain') {
       // another chain of this place (never itself); it checks its own NUR WENN
       var others = (src.rules || []).filter(function (x) { return !ed.rule || x.id !== ed.rule.id; });
@@ -1031,11 +1188,11 @@
       ((def.conditions && def.conditions.list) || []).forEach(addCond);
       (def.steps || []).forEach(addStep);
     } else { addWhen(null); addStep({ kind: 'action' }); }
-    tasmotaHint(); waitHints(); manualButton(); sunHint(); z2mHint();
+    tasmotaHint(); waitHints(); manualButton(); sunHint(); z2mHint(); alarmButton(); wlanHint();
   }
   /** Something changed: the hints, then (a moment later) the check of the server. */
   function edChanged() {
-    waitHints(); tasmotaHint(); manualButton(); sunHint(); z2mHint();
+    waitHints(); tasmotaHint(); manualButton(); sunHint(); z2mHint(); alarmButton(); wlanHint();
     clearTimeout(ed.timer);
     ed.timer = setTimeout(checkNow, 500);
   }
@@ -1067,10 +1224,11 @@
     var name = $('#shr-e-name').value.trim();
     if (!name) { fail(T('rules.name_required')); $('#shr-e-name').focus(); return; }
     var def = readDef();
+    if ($$('#shr-e-when > .row').some(function (r) { return r._alarm && !r._read(); })) { fail(T('chain.alarm_need_cause')); return; }
     if (!def.triggers.length) { fail(T('chain.need_trigger')); return; }
     if (!def.steps.some(function (s) { return s.kind === 'action' || s.kind === 'chain' || s.kind === 'notify'; })) { fail(T('chain.need_action')); return; }
     var btn = $('#shr-e-save'); btn.disabled = true;
-    var quick = readQuick();
+    var quick = edHasAlarm() ? [] : readQuick(); // a chain of the home alarm is never released for the portal
     var p = ed.rule ? S.api('PUT', 'rules/' + ed.rule.id, { name: name, definition: def, quick_users: quick })
       : S.api('POST', 'rules', withPlace(ed.src, { source: ed.src.type === 's' ? 'server' : 'edge', name: name, definition: def, quick_users: quick }));
     var src = ed.src;
@@ -1193,6 +1351,10 @@
     if (run.by === 'manual') return T('chain.by_manual');
     if (run.by === 'app') return T('chain.by_app');
     if (run.by === 'chain') return T('chain.by_chain');
+    if (run.by === 'alarm' && run.alarm) {
+      var gw = run.alarm.gw || ('#' + run.alarm.gid);
+      return run.alarm.level === 'clear' ? T('chain.by_alarm_clear', { gw: gw }) : T('chain.by_alarm', { level: T('chain.alarm_' + run.alarm.level), gw: gw });
+    }
     var trig = x && x.rule.v2 ? (x.rule.v2.triggers || []) : [];
     return whenLabel(trig[run.trigger == null ? 0 : run.trigger], x && x.src);
   }
@@ -1204,7 +1366,7 @@
     else if (run.result === 'skip') {
       var m = /^cond:(\d+)$/.exec(why);
       var c = m && x && x.rule.v2 && x.rule.v2.conditions ? x.rule.v2.conditions.list[Number(m[1])] : null;
-      txt = c ? T('chain.res_skip_cond', { what: condLabel(c, x.src) }) : T('chain.res_skip');
+      txt = why === 'late' ? T('chain.res_skip') + ' · ' + T('chain.why_late') : (c ? T('chain.res_skip_cond', { what: condLabel(c, x.src) }) : T('chain.res_skip'));
     } else if (run.result === 'partial') {
       cls = 'is-warn';
       var na = (run.ev || []).filter(function (e) { return e[1] === 'noack'; })[0];
@@ -1245,11 +1407,15 @@
     host.setAttribute('aria-label', T('chain.timeline', { time: timeOf(run.at) }));
     var x = byId[run.rule_id];
     var v2 = x && x.rule.definition && x.rule.definition.version === 2;
+    var deconzAck = false;
     (run.ev || []).forEach(function (e) {
       var code = e[1]; var a = e[2]; var txt; var w = false;
       var s = v2 ? stepOf(x, a) : null;
       var label = s ? stepLabel(s, x.src) : '';
       if (code === 'trig') txt = runTrigger({ by: 'event', trigger: a }, x);
+      else if (code === 'alarm') txt = alarmLine(run.alarm, x, a);
+      else if (code === 'late') { txt = T('chain.tl_alarm_late'); w = true; }
+      else if (code === 'clear') { txt = T('chain.tl_wait_clear'); w = true; }
       else if (code === 'manual') txt = T('chain.by_manual');
       else if (code === 'app') txt = T('chain.by_app');
       else if (code === 'chain' && typeof a !== 'number') txt = T('chain.by_chain');
@@ -1259,7 +1425,7 @@
         var c = typeof a === 'number' && x && x.rule.v2 && x.rule.v2.conditions ? x.rule.v2.conditions.list[a] : null;
         txt = a === 'ok' ? T('chain.tl_cond_ok') : (c ? T('chain.tl_cond_no', { what: condLabel(c, x.src) }) : T('chain.tl_cond_unknown'));
       } else if (code === 'act') txt = v2 ? label : T('chain.tl_sent');
-      else if (code === 'ack') txt = T('chain.tl_ack', { what: label });
+      else if (code === 'ack') { txt = T('chain.tl_ack', { what: label }); if (s && x.src && x.src.resById && (x.src.resById[s.resourceId] || {}).source === 'deconz') deconzAck = true; }
       else if (code === 'noack') txt = T('chain.tl_noack', { what: label });
       else if (code === 'fail') txt = T('chain.tl_fail', { what: label || String(a || '') });
       else if (code === 'limit') txt = T('chain.tl_limit', { what: label });
@@ -1272,6 +1438,22 @@
       host.appendChild(el('li', { class: w ? 'w' : '' }, [el('span', { class: 'ms', text: msLabel(e[0]) }), txt]));
     });
     if (run.late) host.appendChild(el('li', { class: 'w' }, [el('span', { class: 'ms', text: '' }), T('chain.tl_late')]));
+    // until the cache waits for the poll: a lamp deCONZ cannot reach is "bestätigt" too
+    if (deconzAck) host.appendChild(el('li', { class: 'w' }, [el('span', { class: 'ms', text: '' }), T('chain.deconz_ack')]));
+  }
+  /** "ausgelöst durch Hausalarm „hoch“: WLAN-Angriff, Gateway Zuhause, 2 von 4 Geräten weg (Beginn 02:14:07)". */
+  function alarmLine(c, x, tr) {
+    if (!c) {
+      var t = x && x.rule.v2 ? (x.rule.v2.triggers || [])[tr] : null;
+      return t ? whenLabel(t, x.src) : T('chain.alarm');
+    }
+    var parts = [];
+    if (c.level !== 'clear' && c.kind) parts.push(T('chain.alarm_kind_' + (['attack', 'outage', 'deauth', 'sensor'].indexOf(c.kind) >= 0 ? c.kind : 'attack')));
+    parts.push(c.gw || ('#' + c.gid));
+    if (c.level !== 'clear' && c.watched != null && c.down != null) parts.push(T('chain.tl_alarm_down', { down: c.down, watched: c.watched }));
+    var what = parts.join(', ');
+    if (c.start) { var d = new Date(c.start); if (isFinite(d)) what += ' (' + T('chain.tl_alarm_start', { time: d.toLocaleTimeString(S.CTX.lang === 'en' ? 'en-GB' : 'de-DE') }) + ')'; }
+    return c.level === 'clear' ? T('chain.tl_alarm_clear', { what: what }) : T('chain.tl_alarm', { level: T('chain.alarm_' + c.level), what: what });
   }
   function runTest() {
     var r = log.testing;
@@ -1325,6 +1507,13 @@
   $('#shr-e-add-dev').addEventListener('click', function () { addWhen(null); edChanged(); });
   $('#shr-e-add-time').addEventListener('click', function () { addWhen({ kind: 'time', at: '07:00' }); edChanged(); });
   $('#shr-e-add-manual').addEventListener('click', function () { addWhen({ kind: 'manual' }); edChanged(); });
+  $('#shr-e-add-alarm').addEventListener('click', function () {
+    addWhen({ kind: 'alarm', level: 'high' });
+    // a new chain of the home alarm: a new firing while it runs is ignored (mittel → hoch does not start it twice)
+    if (!ed.rule && $$('#shr-e-when > .row').length === 1) $('#shr-e-re').value = 'ignore';
+    edChanged();
+  });
+  $('#shr-e-tpl-alarm').addEventListener('click', alarmTemplate);
   $('#shr-e-add-chain').addEventListener('click', function () { addStep({ kind: 'chain' }); edChanged(); });
   $('#shr-e-add-note').addEventListener('click', function () { addStep({ kind: 'notify' }); edChanged(); });
   $('#shr-e-sun-save').addEventListener('click', saveSun);

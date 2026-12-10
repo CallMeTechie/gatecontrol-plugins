@@ -19,6 +19,8 @@
 //          quick_users [ids] in POST / PUT /rules: the portal viewers a chain with "Von Hand (App)" is released for
 //     GET  /rules/devices?gateway_id | ?server=1   what the editor offers for a place (resources, buttons; z2m { approved,
 //          status, link } when a gateway has zigbee2mqtt devices — since 1.15.0)
+//          since 1.24.0 ?server=1 also alarm { available (gc.homeAlarm, GateControl ≥ 1.339.0), gateways [{ id, name }] }
+//          and each Wi-Fi resource's family (shelly / tasmota / tuya) — the trigger "Hausalarm" and its warning
 //     GET  /rules/people               the people for "freigegeben für" / "Mitteilung an" ({ id, username, admin })
 //     GET  /rules/location?gateway_id | ?server=1 · PUT /rules/location { gateway_id | server: true, lat, lon } | { …, location: null }
 //          where a place is (sunrise / sunset)
@@ -365,7 +367,7 @@ async function startableChains(gc, user) {
   let gws = null;
   for (const row of list) {
     const def = store.parseJson(row.definition_json) || {};
-    if (def.version !== 2 || !Array.isArray(def.triggers) || !def.triggers.some((t) => t && t.kind === 'manual')) continue;
+    if (def.version !== 2 || !Array.isArray(def.triggers) || !def.triggers.some((t) => t && t.kind === 'manual') || edgerules.hasAlarm(def)) continue;
     if (!mayStart(user, row)) continue;
     let place = null;
     if (row.source === 'edge') {
@@ -391,7 +393,7 @@ function chainAction(x, lang) {
 async function startChainFor(gc, user, lang, id) {
   const row = (await gc.db.get("SELECT * FROM rules WHERE id = ? AND source IN ('edge', 'server')", [Number(id)])).row;
   const def = row ? store.parseJson(row.definition_json) || {} : {};
-  if (!row || !row.enabled || def.version !== 2 || !(def.triggers || []).some((x) => x && x.kind === 'manual') || !mayStart(user, row)) {
+  if (!row || !row.enabled || def.version !== 2 || !(def.triggers || []).some((x) => x && x.kind === 'manual') || edgerules.hasAlarm(def) || !mayStart(user, row)) {
     return { ok: false, result: 'not_found', message: t(lang, 'qa.unknown') };
   }
   const name = clip(row.name, 40);
@@ -831,21 +833,23 @@ function gatewayIdQuery(req) {
 
 /** What the editor of a chain offers for a place: { resources, devices (buttons of Shelly / Tasmota) }. */
 async function editorDevices(gc, place) {
-  const view = (r, placeName) => ({ id: r.id, kind: r.kind, name: r.name, area: r.area || null, enabled: !!r.enabled, capabilities: r.capabilities || {}, state: r.state || {}, place: placeName || null,
-    source: (r.capabilities && r.capabilities.source) || (r.deconz_type === 'edge' ? 'edge' : 'deconz') });
+  const view = (r, placeName, family) => ({ id: r.id, kind: r.kind, name: r.name, area: r.area || null, enabled: !!r.enabled, capabilities: r.capabilities || {}, state: r.state || {}, place: placeName || null,
+    source: (r.capabilities && r.capabilities.source) || (r.deconz_type === 'edge' ? 'edge' : 'deconz'), ...(family ? { family } : {}) });
   if (place === 0) {
     const gwNames = new Map((await store.listGateways(gc)).map((g) => [g.id, g.name]));
     const edgeNames = new Map((edge.available(gc) ? await gc.edge.gateways().catch(() => []) : []).map((g) => [g.id, g.name]));
-    const devGw = new Map((await require('./edgestore').listDevices(gc)).map((d) => [d.id, d.gateway_id]));
+    const edgeDevs = new Map((await require('./edgestore').listDevices(gc)).map((d) => [d.id, d]));
     const byId = await edgerules.resourcesOf(gc, 0);
     const resources = [...byId.values()].map(({ resource: r }) => {
       let pn = null;
-      if (r.deconz_type === 'edge') pn = edgeNames.get(devGw.get(r.edge_device_id)) || null;
+      const dev = r.deconz_type === 'edge' ? edgeDevs.get(r.edge_device_id) : null;
+      if (r.deconz_type === 'edge') pn = (dev && edgeNames.get(dev.gateway_id)) || null;
       else if (r.gateway_id) pn = gwNames.get(r.gateway_id) || null;
       else pn = (r.capabilities && r.capabilities.gateway) || null;
-      return view(r, pn);
+      // the family of a Wi-Fi device (shelly / tasmota / tuya): the editor's hint for chains of the home alarm
+      return view(r, pn, dev ? dev.family : null);
     });
-    return { resources, devices: [] };
+    return { resources, devices: [], alarm: await serverchains.alarmInfo(gc) };
   }
   const byId = await edgerules.resourcesOf(gc, place);
   const devices = (await require('./edgestore').listDevices(gc, place)).map((d) => ({ id: d.id, name: d.name, family: d.family }));
