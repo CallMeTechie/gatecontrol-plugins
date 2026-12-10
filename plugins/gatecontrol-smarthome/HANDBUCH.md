@@ -1,4 +1,4 @@
-<!-- version: 1.23.1 -->
+<!-- version: 1.24.0 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -24,6 +24,7 @@
 - Für zigbee2mqtt: ein GateControl, das zigbee2mqtt kennt, und ein Gateway nach 1.30.0 mit „zigbee2mqtt“ im Reiter „Funk“ (dafür sind Edge und MQTT des Gateways an). Für mehrere Kanäle, Thermostate und Firmware-Updates: GateControl nach 1.258.4 und ein Gateway nach 1.34.2. Für Boost, Fenster und Preset von zigbee2mqtt-Thermostaten (ab 1.19.0): ein Gateway ab 1.47.0 und ein GateControl, das diese Angaben an Plugins weitergibt ([Boost, Fenster und Preset](#heizung-z2m-ext)).
 - Für Tuya: die bestätigten zusätzlichen Rechte des Gateways und einmal einen Tuya-IoT-Zugang oder eine devices.json von tinytuya ([Tuya](#tuya)).
 - Für zigbee2mqtt in Logikketten am Gateway (ab 1.15.0): ab Gateway 1.46.0 und die Bestätigung unter **Gateways › Gateway › Edge-Plugins** ([zigbee2mqtt am Gateway](#logikketten-z2m)).
+- Für den Auslöser „Hausalarm“ (ab 1.24.0): GateControl **1.339.0** oder neuer mit eingerichtetem WLAN-Wächter ([Hausalarm](#logikketten-hausalarm)). Mit einem älteren GateControl läuft alles andere wie bisher, der Knopf ist dann ausgegraut.
 
 ## Einrichten
 
@@ -168,7 +169,25 @@ Auch Geräte von zigbee2mqtt am selben Gateway – Lichter, Steckdosen, Schalter
 
 ### Ketten über mehrere Gateways (läuft am Server) {#logikketten-server}
 
-Wählst du im Editor als Ort **„Mehrere Gateways (über Server)“**, kannst du Geräte aller Gateways verbinden – auch deCONZ und Geräte von zigbee2mqtt (Lichter, Steckdosen, Rollläden, Sensoren) sowie Bluetooth-Sensoren. Geräte von zigbee2mqtt eines Gateways gehen seit 1.15.0 auch in Ketten an diesem Gateway ([zigbee2mqtt am Gateway](#logikketten-z2m)); hier verbindest du sie mit Geräten anderer Gateways. Die Box oben wird gelb, die Kette trägt die gelbe Pille **„läuft am Server“**. Solche Ketten laufen nicht offline: Ohne Server oder mit einem getrennten Gateway passiert nichts. Sie reagieren mit 2–3 Sekunden Verzögerung, deCONZ-Geräte mit dem Abfrageintervall. Taster gehen nur in Ketten an ihrem Gateway. Testlauf, Protokoll, Bremse und Schleifenprüfung gelten wie am Gateway. Für die Sonne nimmt der Server den eigenen Standort oder den eines Gateways.
+Wählst du im Editor als Ort **„Mehrere Gateways (über Server)“**, kannst du Geräte aller Gateways verbinden – auch deCONZ und Geräte von zigbee2mqtt (Lichter, Steckdosen, Rollläden, Sensoren) sowie Bluetooth-Sensoren. Geräte von zigbee2mqtt eines Gateways gehen seit 1.15.0 auch in Ketten an diesem Gateway ([zigbee2mqtt am Gateway](#logikketten-z2m)); hier verbindest du sie mit Geräten anderer Gateways. Die Box oben wird gelb, die Kette trägt die gelbe Pille **„läuft am Server“**. Solche Ketten laufen nicht offline: Ohne Server oder mit einem getrennten Gateway passiert nichts. Sie reagieren mit 2–3 Sekunden Verzögerung, deCONZ-Geräte mit dem Abfrageintervall – der [Hausalarm](#logikketten-hausalarm) ohne Verzögerung. Taster gehen nur in Ketten an ihrem Gateway. Testlauf, Protokoll, Bremse und Schleifenprüfung gelten wie am Gateway. Für die Sonne nimmt der Server den eigenen Standort oder den eines Gateways.
+
+### Hausalarm als Auslöser (ab 1.24.0) {#logikketten-hausalarm}
+
+Erkennt der **WLAN-Wächter** von GateControl einen Angriff oder Ausfall, kann eine Kette darauf reagieren – zum Beispiel gehen nachts die Außenlichter an. Den Auslöser **„+ Hausalarm“** gibt es nur am Ort **„Mehrere Gateways (über Server)“**: Nur der Server stuft den Alarm ein, ein Gateway allein kennt „hoch“ nicht. Ohne GateControl 1.339.0 ist der Knopf ausgegraut („ab GateControl 1.339.0“).
+
+- **Stufe:** **hoch** (WLAN-Angriff und mindestens ein überwachtes Gerät weg; Standard), **mittel** oder **Entwarnung**. Bei „mittel“ wählst du die Ursache: Angriff (Deauth), Ausfall (Router/Strom, WLAN/AP) und – standardmäßig abgewählt – „Funk-Sensor ausgefallen“, sonst geht bei jedem Router-Neustart oder Stromausfall das Licht an. Bei „Entwarnung“ sorgt **„nur nach hoch“** dafür, dass ein kurzer Router-Neustart (mittel → Entwarnung) die Kette nicht startet.
+- **Gateway:** alle Wächter-Gateways oder ein bestimmtes.
+- **Wie schnell:** Die Kette startet sofort, wenn der Server den Alarm einstuft – ohne die 2–3 Sekunden anderer Ketten am Server. Die Erkennung selbst braucht Zeit: „hoch“ steht meist 45–90 Sekunden nach Beginn fest.
+- **Warten bis Entwarnung:** Am Schritt „Warten“ gibt es am Server den Haken **„endet früher bei Entwarnung“**. Kommt die Entwarnung dieses Alarms während der Wartezeit, laufen die folgenden Schritte (z. B. „Licht aus“) sofort. Lichter, die schon vor dem Alarm an waren, gehen danach ebenfalls aus.
+- **Schalten gleichzeitig:** Mehrere Schalt-Schritte hintereinander schickt der Server seit 1.24.0 gleichzeitig los (in jeder Kette am Server). Eine WLAN-Lampe, die nicht antwortet, hält die anderen Lichter nicht mehr bis zu 10 Sekunden auf. Kommt dasselbe Gerät zweimal hintereinander, bleibt die Reihenfolge.
+- **Zu spät:** Ein Alarm, der älter als 10 Minuten ist (etwa weil das Gateway seine Meldungen erst später schicken konnte oder Smart Home gerade neu startete), schaltet nichts mehr. Das Protokoll zeigt dann „übersprungen · verspätet, nicht geschaltet“. Bei „hoch“ zählt der Beginn des Vorfalls, bei der Entwarnung ihr Zeitpunkt.
+- **Nichts geht verloren:** Smart Home merkt sich den letzten Alarm, den es bearbeitet hat, und holt nach einem Neustart oder Update nach, was in der Zwischenzeit kam – jeden Alarm nur einmal.
+- **Wird die Kette erneut ausgelöst, während sie läuft:** Für Hausalarm-Ketten ist „ignorieren“ voreingestellt. So startet das Hochstufen von „mittel“ auf „hoch“ die Kette nicht zweimal.
+- **WLAN-Geräte:** Schaltet eine Hausalarm-Kette ein WLAN-Gerät (Tuya, Shelly, Tasmota), zeigt der Editor einen Hinweis und die Liste „1 WLAN-Gerät (Tuya): bei einem Angriff womöglich nicht erreichbar“. Bei einem Deauth-Angriff ist es womöglich nicht erreichbar, der Lauf endet dann „teilweise“. Zigbee über deCONZ stört ein Deauth-Angriff nicht, einen Störsender im 2,4-GHz-Band aber schon. Speichern kannst du trotzdem.
+- **Vorlage „Bei Alarm nachts Licht an“:** Bei einer neuen Kette am Ort „Mehrere Gateways (über Server)“ füllt sie den Editor: Hausalarm hoch · Sonnenuntergang–Sonnenaufgang · ein Licht an (Zigbee zuerst) · 15 min warten (endet früher bei Entwarnung) · Licht aus. Die Lichter wählst du selbst; weitere fügst du mit „+ Schalten“ hinzu.
+- **Nur für Admins:** Hausalarm-Ketten legen nur Administratoren an. Sie werden nie zur Schnellaktion („Von Hand (App)“ geht in derselben Kette nicht) und nicht für das Portal freigegeben. Das Protokoll („ausgelöst durch Hausalarm …“, „Entwarnung, Warten vorzeitig beendet“) sehen nur Admins.
+- **deCONZ:** Im Protokoll heißt „bestätigt“ bei deCONZ-Lampen bisher „angenommen“: Ob die Lampe erreichbar war, zeigt erst die nächste Abfrage. Das Protokoll sagt das dazu.
+- Die Push-Mitteilung „WLAN-Angriff erkannt“ schickt GateControl selbst; Smart Home verdoppelt sie nicht.
 
 ### Von Hand (App): Ketten als Schnellaktion {#logikketten-app}
 
@@ -268,6 +287,7 @@ Jeder Raum ist eine Karte: Ist-Temperatur, Ventil, Fenster, Feuchte und Batterie
 - Personen bedienen nur Geräte, die ihnen zugewiesen sind. Das prüft der Server bei jedem Schalten erneut.
 - Heizung: Zugewiesene Personen ändern in ihren Räumen Soll, Preset und Boost (bis zur Obergrenze des Raums); Pläne, Presets des Hauses, Urlaub und Betrieb nur Admins ([Heizung](#heizung)).
 - „Fenster offen“ geht an die Personen, denen der Sensor zugewiesen ist. Alarm, Batterie und Gateway gehen nach der Regel des Themas in den Mitteilungs-Einstellungen von GateControl.
+- **Hausalarm-Ereignisse empfangen** (ab 1.24.0): Smart Home erfährt die Alarme des WLAN-Wächters – Stufe, Art, Ursache, Gateway und nur die Zahl der überwachten bzw. fehlenden Geräte, nie MAC-Adressen oder Gerätenamen. Hausalarm-Ketten legen nur Admins an ([Hausalarm](#logikketten-hausalarm)).
 
 ## Häufige Fragen / Fehlersuche
 
@@ -324,6 +344,15 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.24.0
+
+- **Hausalarm als Auslöser:** Ketten am Ort „Mehrere Gateways (über Server)“ können auf den WLAN-Wächter von GateControl reagieren – Stufe hoch, mittel (mit Ursache) oder Entwarnung, alle oder ein Gateway ([Hausalarm](#logikketten-hausalarm)). Braucht GateControl 1.339.0; davor ist der Knopf ausgegraut.
+- **„Warten … endet früher bei Entwarnung“:** Kommt die Entwarnung, laufen die Aus-Schritte sofort.
+- **Vorlage „Bei Alarm nachts Licht an“** und ein Hinweis, wenn eine Hausalarm-Kette WLAN-Geräte (Tuya, Shelly, Tasmota) schaltet.
+- **Schalten gleichzeitig:** Schalt-Schritte hintereinander gehen in Ketten am Server gleichzeitig los; ein Gerät, das nicht antwortet, hält die anderen nicht mehr auf.
+- **Protokoll:** „ausgelöst durch Hausalarm …“, „Entwarnung, Warten vorzeitig beendet“, „verspätet, nicht geschaltet“ (Alarm älter als 10 Minuten) und bei deCONZ der Hinweis „bestätigt heißt angenommen“.
+- Das Update fragt einmal nach Zustimmung (neue Berechtigung „Hausalarm-Ereignisse empfangen“).
 
 ## Neu in 1.23.1
 

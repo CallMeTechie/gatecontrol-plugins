@@ -42,6 +42,11 @@
 //      contact / motion / water with is
 //   s  { kind: 'chain', ruleId } (another chain of the same place, never itself) · { kind: 'notify', text ≤ 200, users? }
 //      (sent by the server part: topic `chains`, only to `users` when given)
+// Since 1.24.0 (Hausalarm, chains on the server only — a gateway and deCONZ do not know the server's levels):
+//   t  { kind: 'alarm', level: 'high' | 'medium' | 'clear', gatewayId?: <gateway with a WLAN-Wächter>, causes?: ['deauth' |
+//      'outage' | 'sensor'] (medium only; default deauth + outage), afterHigh?: true (clear only: "nur nach hoch") }
+//   s  { kind: 'wait', seconds, until: 'clear' } ("endet früher bei Entwarnung", server only)
+//   A chain with the trigger is never a quick action: no "Von Hand (App)" in it, no portal release (server/rules.js).
 // Places: source 'edge' (gateway_id = a GateControl gateway; its Shelly / Tasmota devices and — since 1.15.0 — the
 // zigbee2mqtt devices of that gateway, run by the edge part) and source 'server' (gateway_id 0: devices of several
 // gateways or of deCONZ, run by the server part — server/serverchains.js; not without the server).
@@ -75,8 +80,11 @@ const MODES = ['ignore', 'reset', 'cancel'];
 const RETRIGGER = ['restart', 'ignore', 'cancel'];
 const BUTTON_EVENTS = ['single', 'double', 'triple', 'long'];
 const RESULTS = ['running', 'ok', 'skip', 'partial', 'cancel', 'stopped', 'error'];
-const EV_CODES = ['trig', 'manual', 'app', 'chain', 'note', 'cond', 'act', 'ack', 'noack', 'fail', 'limit', 'wait', 'waited', 'restart', 'cancel', 'stop'];
-const BY = ['event', 'manual', 'app', 'chain'];
+const EV_CODES = ['trig', 'manual', 'app', 'chain', 'note', 'cond', 'act', 'ack', 'noack', 'fail', 'limit', 'wait', 'waited', 'restart', 'cancel', 'stop', 'alarm', 'late', 'clear'];
+const BY = ['event', 'manual', 'app', 'chain', 'alarm'];
+const ALARM_LEVELS = ['high', 'medium', 'clear'];
+const ALARM_CAUSES = ['deauth', 'outage', 'sensor'];
+const ALARM_DEFAULT_CAUSES = ['deauth', 'outage'];
 const SUN = { sunrise: 'rise', sunset: 'set' };
 const MAX_OFFSET = 180;
 const MAX_FOR = 1440;
@@ -359,6 +367,7 @@ function compileWhen(t, byId, devById, ctx = {}) {
     return { k: 'sun', ev: SUN[t.event], off };
   }
   if (t.kind === 'manual') return { k: 'man' };
+  if (t.kind === 'alarm') return compileAlarm(t, ctx);
   if (t.kind === 'time') {
     if (!TIME_RE.test(t.at)) throw invalid('bad_time_trigger');
     return { k: 'time', at: t.at };
@@ -369,6 +378,28 @@ function compileWhen(t, byId, devById, ctx = {}) {
     return { k: 'all', parts: parts.map((p) => compileTrigger(p, byId)) };
   }
   return withFor({ k: 'dev', ...compileTrigger(t, byId) }, t);
+}
+
+/** The trigger "Hausalarm" (the server only: a gateway alone does not know "hoch"). */
+function compileAlarm(t, ctx) {
+  if (!ctx.server) throw invalid('alarm_not_server');
+  const level = t.level == null ? 'high' : t.level;
+  if (!ALARM_LEVELS.includes(level)) throw invalid('bad_alarm_trigger');
+  if (t.gatewayId != null && !(Number.isSafeInteger(t.gatewayId) && t.gatewayId > 0)) throw invalid('bad_alarm_trigger');
+  const out = { k: 'alarm', level, gw: t.gatewayId == null ? null : t.gatewayId };
+  if (level === 'medium') {
+    const causes = t.causes == null ? ALARM_DEFAULT_CAUSES : t.causes;
+    if (!Array.isArray(causes) || !causes.length || !causes.every((c) => ALARM_CAUSES.includes(c)) || new Set(causes).size !== causes.length) throw invalid('bad_alarm_trigger');
+    out.causes = ALARM_CAUSES.filter((c) => causes.includes(c));
+  } else if (t.causes != null) throw invalid('bad_alarm_trigger'); // "hoch" is always an attack, the all-clear has no cause
+  if (t.afterHigh != null && (typeof t.afterHigh !== 'boolean' || level !== 'clear')) throw invalid('bad_alarm_trigger');
+  if (t.afterHigh === true) out.high = true;
+  return out;
+}
+
+/** Does a definition have the trigger "Hausalarm"? */
+function hasAlarm(def) {
+  return isObj(def) && arr(def.triggers).some((t) => isObj(t) && t.kind === 'alarm');
 }
 
 function compileCond(c, byId) {
@@ -387,7 +418,11 @@ function compileStep(s, byId, ctx = {}) {
   if (!isObj(s)) throw invalid('bad_step');
   if (s.kind === 'wait') {
     if (!Number.isInteger(s.seconds) || s.seconds < 1 || s.seconds > 86400) throw invalid('bad_wait');
-    return { k: 'wait', s: s.seconds };
+    if (s.until == null) return { k: 'wait', s: s.seconds };
+    // "endet früher bei Entwarnung": the all-clear is the server's
+    if (s.until !== 'clear') throw invalid('bad_wait');
+    if (!ctx.server) throw invalid('alarm_not_server');
+    return { k: 'wait', s: s.seconds, until: 'clear' };
   }
   if (s.kind === 'action') return { k: 'act', ...compileAction(s, byId) };
   if (s.kind === 'chain') {
@@ -414,6 +449,8 @@ function compileV2(id, d, byId, devById, ctx = {}) {
   if (tl.length > MAX_PARTS || cl.length > MAX_PARTS) throw invalid('too_many');
   if (sl.length > MAX_STEPS) throw invalid('too_many_steps');
   const when = tl.map((t) => compileWhen(t, byId, devById, ctx));
+  // the home alarm is never a quick action: an administrator's chain, not one of the apps or the portal
+  if (when.some((w) => w.k === 'alarm') && when.some((w) => w.k === 'man')) throw invalid('alarm_manual');
   const list = cl.map((c) => compileCond(c, byId));
   const steps = sl.map((s) => compileStep(s, byId, { ...ctx, id }));
   if (!steps.some((s) => s.k === 'act' || s.k === 'chain' || s.k === 'note')) throw invalid('no_action');
@@ -777,8 +814,19 @@ function cleanRun(x, now = Date.now()) {
   return {
     uid: x.u, epoch: UID_RE.exec(x.u)[1], seq: x.s, rule: x.r, at, end: x.end == null ? null : isoOf(x.end, now),
     by: BY.includes(x.by) ? x.by : 'event', tr: Number.isInteger(x.tr) && x.tr >= 0 && x.tr < 64 ? x.tr : null,
-    res: x.res, why: typeof x.why === 'string' && WHY_RE.test(x.why) ? x.why : null, ev,
+    res: x.res, why: typeof x.why === 'string' && WHY_RE.test(x.why) ? x.why : null, ev, ctx: cleanCtx(x.ctx),
   };
+}
+
+/** What the home alarm of a run was (by 'alarm'): level, kind, cause, gateway, incident, start, counters — or null. */
+function cleanCtx(c) {
+  if (!isObj(c) || !ALARM_LEVELS.includes(c.level)) return null;
+  const word = (v) => (typeof v === 'string' && /^[a-z_]{1,24}$/.test(v) ? v : null);
+  const id = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+  const cnt = (v) => (Number.isInteger(v) && v >= 0 && v <= 10000 ? v : null);
+  const start = typeof c.start === 'string' && Number.isFinite(Date.parse(c.start)) ? new Date(Date.parse(c.start)).toISOString() : null;
+  const gw = typeof c.gw === 'string' ? c.gw.replace(/[\0-\x1f\x7f]/g, ' ').trim().slice(0, 60) || null : null;
+  return { level: c.level, kind: word(c.kind), cause: word(c.cause), gid: id(c.gid), gw, inc: id(c.inc), start, watched: cnt(c.watched), down: cnt(c.down) };
 }
 
 /**
@@ -796,7 +844,7 @@ async function storeRuns(gc, gatewayId, list, { live = true, now = Date.now() } 
     if (!rule) continue;
     const before = (await gc.db.get('SELECT seq, result FROM rule_runs WHERE gateway_id = ? AND uid = ?', [gw, r.uid])).row;
     if (before && before.seq >= r.seq) continue;
-    const detail = JSON.stringify({ by: r.by, tr: r.tr, ev: r.ev });
+    const detail = JSON.stringify({ by: r.by, tr: r.tr, ev: r.ev, ...(r.ctx ? { ctx: r.ctx } : {}) });
     await gc.db.run(`INSERT INTO rule_runs (gateway_id, rule_id, uid, epoch, seq, started_at, finished_at, result, reason, detail_json, late)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(gateway_id, uid) DO UPDATE SET seq = excluded.seq, finished_at = excluded.finished_at, result = excluded.result,
@@ -849,6 +897,7 @@ async function listRuns(gc, { gatewayId = null, ruleId = null, problems = false 
     return {
       uid: r.uid, gateway_id: r.gateway_id, rule_id: r.rule_id, at: r.started_at, end: r.finished_at || null, result: r.result, reason: r.reason || null,
       by: BY.includes(d.by) ? d.by : 'event', trigger: Number.isInteger(d.tr) ? d.tr : null, ev: Array.isArray(d.ev) ? d.ev : [], late: !!r.late,
+      alarm: cleanCtx(d.ctx),
     };
   });
 }
@@ -863,6 +912,6 @@ async function runsToday(gc, gatewayId, now = Date.now()) {
 
 module.exports = {
   SOURCE, SERVER, MAX_RULES, MAX_STEPS, resourcesOf, devicesOf, compileRule, toV2, refsOf, configFor, check, analyse, analyseCompiled, markFired, timeZone,
-  cleanRun, storeRuns, pullRuns, listRuns, runsToday, isServer, locationOf, setLocation, chainIds, serverCh, z2mEntry, readingOf,
+  cleanRun, cleanCtx, hasAlarm, storeRuns, pullRuns, listRuns, runsToday, isServer, locationOf, setLocation, chainIds, serverCh, z2mEntry, readingOf,
   Z2M_CAP, z2mHost, z2mApproved, z2mRequest, setZ2mEdge, usesZ2m, z2mStatus, z2mLink, _z2mMem: z2mMem,
 };

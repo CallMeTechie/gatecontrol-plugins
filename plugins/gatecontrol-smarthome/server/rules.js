@@ -17,6 +17,9 @@
 // Since 1.15.0 a gateway's chain may use zigbee2mqtt devices of that gateway (server/edgerules.js): saving one asks for
 // the optional capability zigbee2mqtt/# when it is not confirmed yet; rule.z2m 'approval' | 'unavailable' | null and
 // rule.z2m_link (where an administrator confirms it) tell the page why such a chain does not run.
+// Since 1.24.0 a chain on the server may have the trigger "Hausalarm" (server/edgerules.js): only there (a gateway's or a
+// deCONZ rule: SMARTHOME_RULE_INVALID alarm_not_server), never a quick action — no "Von Hand (App)" in it (alarm_manual)
+// and no portal release (alarm_quick; its quick_users are cleared). Only administrators reach this API anyway.
 
 const store = require('./store');
 const service = require('./service');
@@ -41,6 +44,13 @@ function quickUsersOf(row) {
     const v = JSON.parse(row && row.quick_users);
     return Array.isArray(v) ? v.filter((x) => Number.isSafeInteger(x) && x > 0) : [];
   } catch { return []; }
+}
+
+/** A chain with the trigger "Hausalarm" is never released for the portal: quick_users must stay empty. */
+function quickFor(definition, qu) {
+  if (!edgerules.hasAlarm(definition)) return qu;
+  if (Array.isArray(qu) && qu.length) throw invalid('alarm_quick');
+  return null;
 }
 
 /** quick_users of a request: an array of user ids (at most 200), or null. */
@@ -136,6 +146,8 @@ function checkDefinition(def, source = 'deconz') {
   if (def.triggers != null && !Array.isArray(def.triggers)) throw invalid('triggers');
   if (def.actions != null && !Array.isArray(def.actions)) throw invalid('actions');
   if ((def.triggers || []).length > 20 || (def.actions || []).length > 20) throw invalid('too_many');
+  // the home alarm: chains on the server only (the server classifies it; a gateway or deCONZ does not know "hoch")
+  if (edgerules.hasAlarm(def) && source !== 'server') throw invalid('alarm_not_server');
   if (def.version === undefined) { if (source === 'server') throw invalid('bad_version'); return; }
   // version 2 (WENN · NUR WENN · DANN): the chains on a GateControl gateway and on the server
   if (def.version !== 2 || !isChain(source)) throw invalid('bad_version');
@@ -228,7 +240,7 @@ async function createChain(gc, gatewayId, name, definition, source, quickUsers) 
 async function create(gc, gatewayId, name, definition, source = 'deconz', { quickUsers } = {}) {
   checkName(name, source);
   checkDefinition(definition, source);
-  if (isChain(source)) return createChain(gc, gatewayId, name, definition, source, cleanQuickUsers(quickUsers));
+  if (isChain(source)) return createChain(gc, gatewayId, name, definition, source, quickFor(definition, cleanQuickUsers(quickUsers)));
   const gw = await store.getGateway(gc, gatewayId);
   if (!gw) throw codeError('SMARTHOME_GATEWAY_NOT_FOUND', 'gateway not found');
   const resolve = await resolverFor(gc, gatewayId);
@@ -250,7 +262,7 @@ async function update(gc, id, name, definition, { quickUsers } = {}) {
   checkName(name, row.source);
   checkDefinition(definition, row.source);
   if (isChain(row.source)) {
-    const qu = cleanQuickUsers(quickUsers);
+    const qu = quickFor(definition, cleanQuickUsers(quickUsers));
     await edgerules.check(gc, row.gateway_id, row.id, definition);
     await gc.db.run("UPDATE rules SET name = ?, definition_json = ?, updated_at = datetime('now') WHERE id = ?", [name, JSON.stringify(definition), row.id]);
     if (qu !== undefined) await gc.db.run('UPDATE rules SET quick_users = ? WHERE id = ?', [qu && qu.length ? JSON.stringify(qu) : null, row.id]);

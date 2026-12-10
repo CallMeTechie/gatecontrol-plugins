@@ -243,6 +243,10 @@ h2.sh-section-title{margin:6px 0 14px}
 .rule-crit{font-size:12px;font-weight:600;color:var(--crit);margin-top:6px}
 .sh-pill.is-crit{background:color-mix(in srgb,var(--crit) 12%,transparent);color:var(--crit);border-color:transparent}
 .pill-if{background:var(--surface-2);color:var(--text);border:1px solid var(--line-2)}
+/* 1.24.0: the trigger "Hausalarm" stands out in red (list and editor) */
+.pill.pill-alarm{background:color-mix(in srgb,var(--crit) 14%,transparent);color:var(--crit)}
+.alarm-extra{margin-top:2px}
+.f-until{display:inline-flex;gap:5px;align-items:center;font-size:12.5px}
 .modal-chain{max-width:720px}
 .chain-body{display:flex;flex-direction:column;gap:14px}
 .chain-body .form-group{margin-bottom:0}

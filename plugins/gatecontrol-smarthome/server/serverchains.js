@@ -16,10 +16,20 @@
 //   notes     a step "Mitteilung senden" → the plugin's notifier (topic `chains`) — sendNote is also the way of the
 //             chains on a gateway (event `notify` of the edge part, server/edge.js).
 //
+//   alarm     since 1.24.0 the trigger "Hausalarm" (GateControl ≥ 1.339.0, permissions.homeAlarm — checked at run time:
+//             without gc.homeAlarm nothing changes): the hook gc.homeAlarm.on → engine.onAlarm, straight away (no 2-s
+//             tick). The last seq handled and the ids of the last transitions are kept in gc.storage ('homeAlarm'); start()
+//             fetches what came while the plugin was not running (gc.homeAlarm.events({ after })) and deduplicates by id.
+//             What is older than 10 minutes only gets a run record "verspätet, nicht geschaltet" (edge/rules.js).
+//   parallel  consecutive switching steps go out together (io.parallel): a Wi-Fi device that does not answer (10 s)
+//             does not hold up the Zigbee lights.
+//
 //   start(gc) / stop()      the engine and its timer (index.js start / stop)
 //   reload(gc)              the chains changed (server/rules.js)
 //   refresh(gc)             the cached states (also after a bundle of an edge part)
 //   test(gc, spec, opts)    Testlauf / "Trotzdem ausführen" / a quick action of the apps (opts.by 'app')
+//   onAlarm(gc, ev)         one event of the home alarm (the hook; also what start() fetched) → handled once
+//   alarmInfo(gc)           { available, gateways: [{ id, name }] } for the editor
 
 const crypto = require('node:crypto');
 const engineLib = require('../edge/rules');
@@ -31,6 +41,9 @@ const { codeError } = require('./deconz');
 
 const REFRESH_MS = 2000;
 const SEEN_MAX = 500;
+const ALARM_KEY = 'homeAlarm';
+const ALARM_SEEN = 200;
+const ALARM_PAGES = 50;
 const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 const st = {
@@ -46,6 +59,7 @@ const st = {
   queue: Promise.resolve(),
   busy: null,
   seenNotes: [],
+  alarm: { off: null, seq: null, seen: [], q: Promise.resolve() },
 };
 
 /** A resource as the engine reads a device: { family, ch: { <ch>: { on, bri, pos, moving, power } }, sensor }. */
@@ -175,6 +189,83 @@ async function sendNote(gc, gatewayId, note) {
   return !!r.sent;
 }
 
+// ─── The home alarm (since 1.24.0) ──────────────
+
+const hasAlarm = (gc) => !!(gc && gc.homeAlarm && typeof gc.homeAlarm.on === 'function' && typeof gc.homeAlarm.events === 'function');
+
+function alarmSerial(fn) {
+  const p = st.alarm.q.then(fn, fn);
+  st.alarm.q = p.catch(() => null);
+  return p;
+}
+
+async function loadAlarmState(gc) {
+  const v = await gc.storage.get(ALARM_KEY).catch(() => null);
+  st.alarm.seq = v && Number.isSafeInteger(v.seq) && v.seq >= 0 ? v.seq : null;
+  st.alarm.seen = v && Array.isArray(v.seen) ? v.seen.filter((x) => typeof x === 'string' && x.length <= 80).slice(-ALARM_SEEN) : [];
+}
+
+async function saveAlarmState(gc) {
+  try { await gc.storage.set(ALARM_KEY, { seq: st.alarm.seq, seen: st.alarm.seen }); } catch (e) { gc.log.warn('home alarm cursor not saved', (e && (e.code || e.message)) || e); }
+}
+
+/** One event: once per id (the hook and the fetch may both bring it), the cursor moves on, then the engine. */
+async function handleAlarm(gc, ev) {
+  if (st.gc !== gc || !st.engine || !ev || typeof ev !== 'object') return false;
+  if (typeof ev.id !== 'string' || !ev.id || ev.id.length > 80 || !Number.isSafeInteger(ev.seq) || ev.seq < 0 || !engineLib.alarmEvent(ev)) return false;
+  const a = st.alarm;
+  const dup = a.seen.includes(ev.id);
+  if (!dup) { a.seen.push(ev.id); if (a.seen.length > ALARM_SEEN) a.seen.splice(0, a.seen.length - ALARM_SEEN); }
+  const seq = Math.max(a.seq || 0, ev.seq);
+  if (dup && seq === a.seq) return false;
+  a.seq = seq;
+  await saveAlarmState(gc);
+  if (dup) return false;
+  await st.queue; // the list of chains is in the engine (reload is serial)
+  if (st.gc !== gc || !st.engine) return false;
+  st.engine.onAlarm(ev);
+  return true;
+}
+
+/** The hook gc.homeAlarm.on: queued behind the fetch of start(), never thrown back to GateControl. */
+function onAlarm(gc, ev) {
+  return alarmSerial(() => handleAlarm(gc, ev)).catch((e) => { gc.log.warn('home alarm event not handled', (e && (e.code || e.message)) || e); return false; });
+}
+
+/** What came while the plugin was not running (plugin, update, server restart): from the cursor on, deduplicated. */
+async function catchUp(gc) {
+  let n = 0;
+  for (let page = 0; page < ALARM_PAGES; page++) {
+    if (st.gc !== gc) return n;
+    const after = st.alarm.seq || 0;
+    const r = await gc.homeAlarm.events({ after });
+    const list = r && Array.isArray(r.events) ? r.events : [];
+    for (const ev of list) if (await handleAlarm(gc, ev)) n++;
+    // the store of GateControl was reset (a restored backup): its newest seq is the cursor from now on
+    if (!list.length && r && Number.isSafeInteger(r.cursor) && r.cursor >= 0 && r.cursor < after) { st.alarm.seq = r.cursor; await saveAlarmState(gc); }
+    if (!r || !r.more || !list.length) break;
+  }
+  return n;
+}
+
+async function startAlarm(gc) {
+  if (!hasAlarm(gc) || st.gc !== gc) return;
+  await loadAlarmState(gc);
+  const off = gc.homeAlarm.on((ev) => onAlarm(gc, ev));
+  st.alarm.off = typeof off === 'function' ? off : null;
+  await alarmSerial(() => catchUp(gc)).catch((e) => gc.log.warn('home alarm events not fetched', (e && (e.code || e.message)) || e));
+}
+
+/** For the editor: is the trigger usable (GateControl ≥ 1.339.0 with the permission) and the gateways with a watcher. */
+async function alarmInfo(gc) {
+  if (!hasAlarm(gc) || typeof gc.homeAlarm.gateways !== 'function') return { available: false, gateways: [] };
+  let list = [];
+  try { list = await gc.homeAlarm.gateways(); } catch (e) { gc.log.debug('home alarm gateways failed', (e && (e.code || e.message)) || e); }
+  const gateways = (Array.isArray(list) ? list : []).filter((g) => g && Number.isSafeInteger(g.id) && g.id > 0)
+    .map((g) => ({ id: g.id, name: typeof g.name === 'string' ? g.name.slice(0, 60) : `#${g.id}` }));
+  return { available: true, gateways };
+}
+
 // ─── Lifecycle ──────────────────────────────────
 
 function start(gc) {
@@ -200,13 +291,19 @@ function start(gc) {
     record: (run) => record(gc, run),
     runId: () => `${st.epoch}:${++st.n}`,
     log: gc.log,
+    parallel: true,
   });
   st.timer = setInterval(() => { refresh(gc).catch((e) => gc.log.debug('server chains refresh failed', (e && (e.code || e.message)) || e)); }, REFRESH_MS);
   if (st.timer.unref) st.timer.unref();
-  return reload(gc).catch((e) => gc.log.warn('server chains not loaded', (e && (e.code || e.message)) || e));
+  st.alarm = { off: null, seq: null, seen: [], q: Promise.resolve() };
+  return reload(gc).catch((e) => gc.log.warn('server chains not loaded', (e && (e.code || e.message)) || e))
+    .then(() => startAlarm(gc))
+    .catch((e) => gc.log.warn('home alarm not started', (e && (e.code || e.message)) || e));
 }
 
 function stop() {
+  if (st.alarm.off) { try { st.alarm.off(); } catch { /* the host is going anyway */ } }
+  st.alarm.off = null;
   if (st.timer) clearInterval(st.timer);
   st.timer = null;
   if (st.engine) st.engine.stop();
@@ -240,4 +337,4 @@ async function test(gc, spec, opts = {}) {
   }
 }
 
-module.exports = { start, stop, reload, refresh, test, sendNote, deviceOf, patchOf, _st: st };
+module.exports = { start, stop, reload, refresh, test, sendNote, deviceOf, patchOf, onAlarm, alarmInfo, _st: st };

@@ -73,6 +73,11 @@
           </div>
         </div>
 
+        <!-- the template "Bei Alarm nachts Licht an" (1.24.0): a new chain at the server's place -->
+        <div class="add-row" id="shr-e-tpl" hidden>
+          <button class="btn btn-sm btn-ghost" type="button" id="shr-e-tpl-alarm">{{t:chain.tpl_alarm}}</button>
+        </div>
+
         <div class="where" id="shr-e-where">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
           <div id="shr-e-where-text"></div>
@@ -85,6 +90,8 @@
             <button class="btn btn-sm btn-ghost" type="button" id="shr-e-add-dev">{{t:chain.add_device}}</button>
             <button class="btn btn-sm btn-ghost" type="button" id="shr-e-add-time">{{t:chain.add_time}}</button>
             <button class="btn btn-sm btn-ghost" type="button" id="shr-e-add-manual">{{t:chain.add_manual}}</button>
+            <button class="btn btn-sm btn-ghost" type="button" id="shr-e-add-alarm" hidden>{{t:chain.add_alarm}} <span class="sh-pill is-warn">{{t:chain.only_server}}</span></button>
+            <span class="form-hint" id="shr-e-alarm-old" hidden>{{t:chain.alarm}}: {{t:chain.alarm_old}}</span>
           </div>
           <div class="form-hint">{{t:chain.when_hint}}</div>
           <div class="form-hint is-warn" id="shr-e-tasmota" hidden>{{t:chain.tasmota_hint}}</div>
@@ -138,6 +145,12 @@
         <div class="form-hint is-warn" id="shr-e-z2m" role="note" hidden>
           <span id="shr-e-z2m-text"></span>
           <a class="btn btn-sm btn-ghost" id="shr-e-z2m-link" href="#" target="_top">{{t:chain.z2m_open}}</a>
+        </div>
+
+        <!-- Wi-Fi devices in a chain of the home alarm (1.24.0): a hint, saving stays possible -->
+        <div class="check-line" id="shr-e-wlan" role="note" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+          <span id="shr-e-wlan-text"></span>
         </div>
 
         <div class="check-line" id="shr-e-check" role="status" hidden>

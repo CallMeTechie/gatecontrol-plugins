@@ -25,7 +25,7 @@ test('a household device gets the house\'s devices as quick actions and runs the
   assert.deepEqual(await host.quickActions(ADA), []);
   assert.deepEqual(await host.quickActions({ ...ADA, loggedIn: false }), []);
   const m = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'plugin.json'), 'utf8'));
-  assert.equal(m.version, '1.23.1');
+  assert.equal(m.version, '1.24.0');
   assert.equal(m.permissions.app, true);
   assert.deepEqual(m.app, { household: { api: [['GET', 'portal/heating'], ['POST', 'portal/heating/rooms/*'], ['GET', 'portal/chains'], ['POST', 'portal/chains/*/run']] } });
 }));

@@ -1,4 +1,4 @@
-<!-- version: 1.23.1 -->
+<!-- version: 1.24.0 -->
 # Smart Home
 
 ## What the plugin does
@@ -24,6 +24,7 @@
 - For zigbee2mqtt: a GateControl that knows zigbee2mqtt and a gateway newer than 1.30.0 with “zigbee2mqtt” in the tab “Radio” (edge and MQTT of the gateway are on for it). For several channels, thermostats and firmware updates: GateControl newer than 1.258.4 and a gateway newer than 1.34.2. For boost, window and preset of zigbee2mqtt thermostats (since 1.19.0): a gateway from 1.47.0 and a GateControl that passes them on to plugins ([Boost, window and preset](#heizung-z2m-ext)).
 - For Tuya: the confirmed additional rights of the gateway and, once, a Tuya IoT access or a devices.json of tinytuya ([Tuya](#tuya)).
 - For zigbee2mqtt in logic chains on the gateway (since 1.15.0): from gateway 1.46.0, and the confirmation under **Gateways › gateway › Edge plugins** ([zigbee2mqtt on the gateway](#logikketten-z2m)).
+- For the trigger “Home alarm” (from 1.24.0): GateControl **1.339.0** or newer with the Wi-Fi watcher set up ([Home alarm](#logikketten-hausalarm)). With an older GateControl everything else works as before; the button is greyed out.
 
 ## Setting up
 
@@ -168,7 +169,25 @@ zigbee2mqtt devices behind the same gateway – lights, plugs, switches with sev
 
 ### Chains across several gateways (runs on the server) {#logikketten-server}
 
-Choose **“Several gateways (through the server)”** as the place in the editor to connect devices of all gateways – deCONZ and devices of zigbee2mqtt (lights, plugs, shutters, sensors) and Bluetooth sensors too. Since 1.15.0 the zigbee2mqtt devices of a gateway also go into chains on that gateway ([zigbee2mqtt on the gateway](#logikketten-z2m)); here you connect them with devices of other gateways. The box at the top turns yellow, the chain carries the yellow pill **“runs on the server”**. Such chains do not run offline: without the server or with a gateway disconnected nothing happens. They react with a delay of 2–3 seconds, deCONZ devices with the polling interval. Buttons only work in chains on their gateway. Test run, protocol, brake and loop check work as on a gateway. For the sun the server takes its own location or a gateway's.
+Choose **“Several gateways (through the server)”** as the place in the editor to connect devices of all gateways – deCONZ and devices of zigbee2mqtt (lights, plugs, shutters, sensors) and Bluetooth sensors too. Since 1.15.0 the zigbee2mqtt devices of a gateway also go into chains on that gateway ([zigbee2mqtt on the gateway](#logikketten-z2m)); here you connect them with devices of other gateways. The box at the top turns yellow, the chain carries the yellow pill **“runs on the server”**. Such chains do not run offline: without the server or with a gateway disconnected nothing happens. They react with a delay of 2–3 seconds, deCONZ devices with the polling interval – the [home alarm](#logikketten-hausalarm) without delay. Buttons only work in chains on their gateway. Test run, protocol, brake and loop check work as on a gateway. For the sun the server takes its own location or a gateway's.
+
+### Home alarm as a trigger (from 1.24.0) {#logikketten-hausalarm}
+
+When GateControl's **WLAN-Wächter** (Wi-Fi watcher) detects an attack or an outage, a chain can react – the outside lights go on at night, for example. The trigger **“+ Home alarm”** only exists at the place **“Several gateways (through the server)”**: only the server classifies the alarm, a gateway alone does not know “high”. Without GateControl 1.339.0 the button is greyed out (“from GateControl 1.339.0”).
+
+- **Level:** **high** (a Wi-Fi attack and at least one watched device gone; the default), **medium** or **all-clear**. For “medium” you pick the cause: attack (deauth), outage (router/power, Wi-Fi/AP) and – unticked by default – “radio sensor failed”, else the light goes on with every router restart or power cut. For the all-clear, **“only after high”** keeps a short router restart (medium → all-clear) from starting the chain.
+- **Gateway:** all watcher gateways or one of them.
+- **How fast:** the chain starts as soon as the server classifies the alarm – without the 2–3 seconds of other chains on the server. The detection itself takes time: “high” is usually known 45–90 seconds after the start.
+- **Wait until the all-clear:** on the server the step “Wait” has the box **“ends early on the all-clear”**. When the all-clear of this alarm comes during the wait, the next steps (e.g. “light off”) run at once. Lights that were on before the alarm go off as well.
+- **Switching together:** since 1.24.0 the server sends switching steps in a row together (in every chain on the server). A Wi-Fi lamp that does not answer no longer holds up the other lights for up to 10 seconds. The same device twice in a row keeps its order.
+- **Too late:** an alarm older than 10 minutes (e.g. the gateway could only send its reports later, or Smart Home was restarting) switches nothing. The protocol shows “skipped · too late, nothing switched”. For “high” the start of the incident counts, for the all-clear its time.
+- **Nothing is lost:** Smart Home keeps the last alarm it handled and, after a restart or an update, fetches what came meanwhile – each alarm once.
+- **Started again while it runs:** chains of the home alarm have “ignore” preset, so the step from “medium” to “high” does not start the chain twice.
+- **Wi-Fi devices:** when a chain of the home alarm switches a Wi-Fi device (Tuya, Shelly, Tasmota), the editor shows a hint and the list “1 Wi-Fi device (Tuya): may not be reachable during an attack”. During a deauth attack it may not be reachable and the run ends “partly”. A deauth attack does not disturb Zigbee over deCONZ, a jammer in the 2.4 GHz band does. You can still save.
+- **Template “Lights on at night on an alarm”:** for a new chain at the place “Several gateways (through the server)” it fills the editor: home alarm high · sunset–sunrise · a light on (Zigbee first) · wait 15 min (ends early on the all-clear) · light off. You pick the lights; add more with “+ Switch”.
+- **Administrators only:** only administrators create chains of the home alarm. They never become a quick action (“By hand (app)” is not allowed in the same chain) and are never released for the portal. Only administrators see the protocol (“started by the home alarm …”, “all-clear, wait ended early”).
+- **deCONZ:** in the protocol “confirmed” for deCONZ lamps still means “accepted”: whether the lamp was reachable only shows at the next poll. The protocol says so.
+- GateControl sends the push “Wi-Fi attack detected” itself; Smart Home does not repeat it.
 
 ### By hand (app): chains as quick actions {#logikketten-app}
 
@@ -268,6 +287,7 @@ Every room is a card: temperature, valve, window, humidity and battery, below th
 - People only use devices assigned to them. The server checks this again on every action.
 - Heating: assigned persons change target, preset and boost in their rooms (up to the room's upper limit); plans, presets of the house, holiday and operation only administrators ([Heating](#heizung)).
 - “Window open” goes to the people the sensor is assigned to. Alarm, battery and gateway follow the topic's rule in GateControl's notification settings.
+- **Receive home alarm events** (from 1.24.0): Smart Home learns the alarms of the Wi-Fi watcher – level, kind, cause, gateway and only the number of watched and missing devices, never MAC addresses or device names. Only administrators create chains of the home alarm ([Home alarm](#logikketten-hausalarm)).
 
 ## FAQ / troubleshooting
 
@@ -324,6 +344,15 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.24.0
+
+- **Home alarm as a trigger:** chains at the place “Several gateways (through the server)” can react to GateControl's Wi-Fi watcher – level high, medium (with a cause) or all-clear, all gateways or one ([Home alarm](#logikketten-hausalarm)). Needs GateControl 1.339.0; before, the button is greyed out.
+- **“Wait … ends early on the all-clear”:** when the all-clear comes, the off steps run at once.
+- **Template “Lights on at night on an alarm”** and a hint when a chain of the home alarm switches Wi-Fi devices (Tuya, Shelly, Tasmota).
+- **Switching together:** switching steps in a row go out together in chains on the server; a device that does not answer no longer holds up the others.
+- **Protocol:** “started by the home alarm …”, “all-clear, wait ended early”, “too late, nothing switched” (alarm older than 10 minutes) and, for deCONZ, the note “confirmed means accepted”.
+- The update asks for consent once (new permission “receive home alarm events”).
 
 ## New in 1.23.1
 
