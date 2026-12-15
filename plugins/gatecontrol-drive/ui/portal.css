@@ -300,6 +300,13 @@ textarea.dp-input{padding:9px 12px;line-height:1.45;resize:vertical}
 .dp-menu-sep{border:0;border-top:1px solid var(--line);margin:6px 8px}
 .dp-menu-tx{display:flex;flex-direction:column;gap:1px;padding:4px 0}
 .dp-menu button.is-vault svg{color:var(--warn)}
+/* "Tresor löschen" (1.35.0): what goes, the red button, the folders that lie on a device only */
+.dp-btn-crit{background:var(--crit);color:#fff;border:0}
+.dp-btn-crit:hover{background:color-mix(in srgb,var(--crit) 88%,#000)}
+.dp-vault-facts{display:grid;gap:4px;padding:10px 12px;border-radius:12px;background:var(--surface-2);font-size:13.5px}
+.dp-vault-local{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dp-vault-local li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.dp-vault-local li svg{color:var(--warn);flex:none}
 .dp-k-tgroup{display:block;padding:10px 12px 2px}
 .dp-k-tdot{width:10px;height:10px;border-radius:50%;margin-left:auto;flex:none}
 .dp-wrap{white-space:normal}

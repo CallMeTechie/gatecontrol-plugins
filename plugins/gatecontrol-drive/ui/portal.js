@@ -527,7 +527,8 @@
       vaults.forEach(function (v) {
         var a = areaOf(v.areaId);
         var cur = S.page === 'files' && S.folder && S.folder.encrypted && S.folder.vaultId === v.id;
-        nav.appendChild(h('div', { class: 'dp-tree-row is-area' + (cur ? ' is-sel' : '') }, [
+        // a right click (or the context menu key) opens the menu of the vault (since 1.35.0: "Tresor löschen …")
+        nav.appendChild(h('div', { class: 'dp-tree-row is-area' + (cur ? ' is-sel' : ''), on: { contextmenu: function (ev) { ev.preventDefault(); V.menu(v.id); } } }, [
           h('span', { class: 'dp-chev-sp' }),
           h('button', { type: 'button', class: 'dp-pick', attrs: { 'aria-current': cur ? 'page' : null }, on: { click: function () { $('dp-q').value = ''; navGo(); openFolder(v.areaId, v.nodeId); } } }, [
             h('span', { class: 'dp-area-ic is-vault' }, icon('lock')),
@@ -763,6 +764,8 @@
     t.appendChild(ibtn('list', T('p.view_list'), function () { S.view = 'list'; renderMain(); renderTools(); }, { pressed: S.view === 'list' }));
     t.appendChild(sortSelect(reload, 'dp-btn-sm'));
     var vault = S.folder && S.folder.encrypted;
+    // the menu ⋯ of the vault (since 1.35.0): lock, "Tresor löschen …" — also while it is locked here
+    if (vault && V) { var vid = S.folder.vaultId; t.appendChild(ibtn('more', T('p.v.menu'), function () { V.menu(vid); })); }
     // a vault this browser cannot open: nothing to do here but the lock screen
     if (vault && !(V && V.keysOf(S.folder.vaultId))) return;
     // (AI for documents per area: in the Drive settings since 1.11.0)
@@ -3200,6 +3203,8 @@
     // since 1.11.0: the menu, the areas a new vault may go into, the settings of this tab, leaving a vault that locked
     renderNav: renderNav, areaOf: areaOf, prefs: function () { return S.prefs; }, vaultTargets: vaultTargets, vaultScope: vaultScope,
     leaveVault: leaveVault, ibtn: ibtn,
+    // since 1.35.0: "Tresor löschen" only while this Drive can (feature vaultDelete)
+    has: has,
     // since 1.22.0: the vault viewer (ui/vaultview.js)
     fmtSize: fmtSize,
   }) : null;

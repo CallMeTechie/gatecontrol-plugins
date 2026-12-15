@@ -21,7 +21,9 @@
  *
  * portal.js calls DriveVault.attach(ui) with its helpers and asks it: nameOf(node), prepare(folder, items),
  * renderLocked(main), banner(main), upload(u), onEvent(data), names(items), load(), list(), touch(), lockAll(why),
- * anyOpen(), deviceInfo().
+ * anyOpen(), deviceInfo(), menu(id) and remove(id) (since 1.35.0: "Tresor löschen" — at once and for good, after the name or,
+ * without a key here, the word typed; with this browser's proof, the recovery key's, or as the area's manager when no
+ * device is approved any more).
  */
 (function () {
   'use strict';
@@ -728,10 +730,163 @@
       return prepare(null, items).then(function () { return Promise.all(ids.map(function (id) { return decryptNames(id, by[id]); })); });
     }
 
-    /** A live event 'vault': a request, an approval, a new key — load the vaults again. */
+    // ── "Tresor löschen" (since 1.35.0, feature vaultDelete) ─
+
+    /** Its keys overwritten, its names forgotten — the vault is gone (deleted here or elsewhere). */
+    function forgetVault(id) {
+      var v = st.vaults.get(id);
+      var m = st.keys.get(id);
+      if (m) { m.forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not a byte array */ } }); m.clear(); }
+      st.keys.delete(id);
+      st.state.delete(id);
+      st.vaults.delete(id);
+      if (v) { st.names.delete(v.nodeId); st.names.delete('vault:' + id); }
+    }
+
+    /** Is the folder shown in vault `id`? */
+    function showing(id) { var f = U.S.folder; return !!(f && f.encrypted && f.vaultId === id); }
+
+    /** The menu of a vault (⋯ in the vault, a right click in the menu "Tresore"): lock, "Tresor löschen …". */
+    function menu(id) {
+      var v = st.vaults.get(id);
+      if (!v) return;
+      var items = [];
+      var item = function (ic, label, hint, fn, danger) {
+        items.push(h('button', { type: 'button', class: danger ? 'is-danger' : '', on: { click: function () { U.closeDialog(); fn(); } } }, [U.icon(ic),
+          hint ? h('span', { class: 'dp-menu-tx' }, [h('span', { text: label }), h('span', { class: 'dp-meta', text: hint })]) : h('span', { text: label })]));
+      };
+      if (keysOf(id)) item('lock', T('p.v.lock'), null, function () { lockAll('manual'); });
+      if (U.has('vaultDelete')) {
+        if (items.length) items.push(h('hr', { class: 'dp-menu-sep' }));
+        item('trash', T('p.v.delete'), T('p.v.delete_hint'), function () { remove(id); }, true);
+      }
+      if (!items.length) return;
+      var name = keysOf(id) && st.names.get('vault:' + id);
+      U.dialog(name || T('p.v.locked_name'), [h('div', { class: 'dp-menu' }, items)], { sub: U.vaultScope(U.areaOf(v.areaId)) });
+    }
+
+    /** "Tresor löschen …": what goes, who it touches, the name (or the word) typed — then at once and for good. */
+    function remove(id) {
+      var v = st.vaults.get(id);
+      if (!v) return;
+      U.api('GET', 'vaults/' + encodeURIComponent(id) + '/summary').then(function (r) {
+        var s = r.summary;
+        if (s.local && s.local.length) { blocked(v, s.local); return null; }
+        if (!s.ways || !s.ways.length) { U.dialog(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return null; }
+        // this browser approved: unlock it first (the name to type); else the recovery key, or the manager without a key
+        var mine = s.ways.indexOf('device') >= 0 ? supported().then(function (ok) { return ok ? probe(v) : 'none'; }).catch(function () { return 'none'; }) : Promise.resolve('none');
+        return mine.then(function (state) {
+          if (state === 'approved' && !keysOf(id)) return unlock(v).then(function () { return vaultName(v); }).then(function () { return 'device'; });
+          if (state === 'approved') return 'device';
+          return s.ways.indexOf('manage') >= 0 ? 'manage' : (s.ways.indexOf('recovery') >= 0 ? 'recovery' : null);
+        }).then(function (how) {
+          if (!how) { U.dialog(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return; }
+          confirmRemove(v, s, how);
+        });
+      }).catch(U.fail);
+    }
+
+    function confirmRemove(v, s, how) {
+      var name = how === 'device' ? st.names.get('vault:' + v.id) || null : null;
+      var word = name || T('p.v.delete_word');
+      var a = U.areaOf(v.areaId);
+      var scope = s.keyless ? T('p.v.delete_keyless') : s.scope === 'mine' ? T('p.v.delete_private') : U.vaultScope(a) + ' · ' + U.P('p.v.people_n', s.people);
+      var text = how === 'manage' ? T('p.v.delete_text_keyless') : s.scope === 'mine' ? T('p.v.delete_text') : T('p.v.delete_text_shared');
+      var input = h('input', { class: 'dp-input', type: 'text', attrs: { autocomplete: 'off', spellcheck: 'false', 'aria-label': name ? T('p.v.delete_type_name') : T('p.v.delete_type_word', { word: word }) } });
+      var key = how === 'recovery' ? h('textarea', { class: 'dp-input dp-recovery-in', attrs: { rows: '3', spellcheck: 'false', autocomplete: 'off', 'aria-label': T('p.v.recovery_key') } }) : null;
+      var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+      var busy = false;
+      var go = h('button', { type: 'button', class: 'dp-btn dp-btn-crit', disabled: true, on: { click: function () { send(); } } }, [U.icon('trash'), h('span', { text: T('p.v.delete_go') })]);
+      var ready = function () { return input.value.trim().normalize('NFC') === word.normalize('NFC') && (!key || key.value.trim().length > 0); };
+      var check = function () { go.disabled = busy || !ready(); };
+      input.addEventListener('input', check);
+      if (key) key.addEventListener('input', check);
+      input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ready()) send(); });
+      function send() {
+        if (busy || !ready()) return;
+        busy = true;
+        check();
+        errBox.textContent = '';
+        body(v, how, key).then(function (b) {
+          return U.api('DELETE', 'vaults/' + encodeURIComponent(v.id), b);
+        }).then(function () {
+          var here = showing(v.id);
+          forgetVault(v.id);
+          U.closeDialog();
+          U.toast(name ? T('p.v.deleted', { name: name }) : T('p.v.deleted_plain'));
+          if (here) U.leaveVault(); else U.renderNav();
+        }, function (e) {
+          busy = false;
+          check();
+          if (e && e.code === 'local_only' && e.extra && Array.isArray(e.extra.folders)) { blocked(v, e.extra.folders); return; }
+          errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt' || (e.extra && e.extra.reason === 'recovery_auth')) ? T('p.v.recovery_wrong') : U.errText(e);
+        });
+      }
+      U.dialog(name ? T('p.v.delete_title', { name: name }) : T('p.v.delete_title_locked'), [
+        h('div', { class: 'dp-vault-facts' }, [h('div', { text: U.P('p.v.files_n', s.files) + ' · ' + U.fmtSize(s.bytes) }), h('div', { class: 'dp-meta', text: scope })]),
+        h('p', { class: 'dp-hint', text: text }),
+        s.keyless ? null : h('p', { class: 'dp-hint', text: T('p.v.delete_offline') }),
+        key ? h('p', { class: 'dp-hint', text: T('p.v.delete_recovery_text') }) : null,
+        key ? h('label', { class: 'dp-field' }, [h('span', { class: 'dp-label', text: T('p.v.recovery_key') }), key]) : null,
+        h('label', { class: 'dp-field' }, [h('span', { class: 'dp-label', text: name ? T('p.v.delete_type_name') : T('p.v.delete_type_word', { word: word }) }), input]),
+        errBox,
+        h('div', { class: 'dp-actions' }, [U.btn(T('p.cancel'), U.closeDialog), go]),
+      ]);
+      (key || input).focus();
+    }
+
+    /** The body of DELETE vaults/<id>: the device's proof (the challenge opened here), the recovery key's, or none (manager). */
+    function body(v, how, keyBox) {
+      var b = { confirm: 'DELETE' };
+      if (how === 'device') {
+        return device().then(function (d) {
+          return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/challenge', { deviceId: d.id }).then(function (r) {
+            var raw = VC.unb64u(r.challenge);
+            var info = new TextEncoder().encode('gcdrive-v1:local-proof:' + v.id + ':' + d.id);
+            return VC.hpkeOpen(d.privateKey, d.publicRaw, info, new Uint8Array(0), raw.subarray(1));
+          }).then(function (secret) {
+            b.deviceId = d.id;
+            b.proof = VC.b64u(secret);
+            VC.wipe(secret);
+            return b;
+          });
+        });
+      }
+      if (how === 'recovery') {
+        var k;
+        try { k = VC.parseRecoveryKey(keyBox.value); } catch (e) { return Promise.reject(err('recovery_wrong')); }
+        return VC.recoveryAuth(k).then(function (auth) { VC.wipe(k); b.recoveryAuth = auth; return b; });
+      }
+      return Promise.resolve(b);
+    }
+
+    /** "Noch nicht möglich": the folders of "Nur auf diesem Gerät" and their devices (names decrypted where a key is here). */
+    function blocked(v, folders) {
+      var m = keysOf(v.id);
+      Promise.all(folders.map(function (f) {
+        if (!m || !f.nameCipher) return Promise.resolve(T('p.v.locked_name'));
+        return VC.decryptName(m, v.id, f.nameCipher).catch(function () { return T('p.v.unreadable'); });
+      })).then(function (names) {
+        var list = h('ul', { class: 'dp-vault-local' }, folders.map(function (f, i) {
+          return h('li', null, [U.icon('folder'), h('b', { text: names[i] }), h('span', { class: 'dp-meta', text: T('p.v.delete_on_device', { device: f.deviceName || T('p.v.delete_device_unknown') }) })]);
+        }));
+        U.dialog(T('p.v.delete_blocked_title'), [h('p', { class: 'dp-hint', text: T('p.v.delete_blocked_text') }), list, h('p', { class: 'dp-hint', text: T('p.v.delete_blocked_hint') }),
+          h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]);
+      });
+    }
+
+    /** A live event 'vault': a request, an approval, a new key, a vault deleted — load the vaults again. */
     function onEvent(d) {
       if (!d || !d.vault) return;
       if (d.event === 'approved') st.state.delete(d.vault);
+      // deleted (here or elsewhere, since 1.35.0): its keys go, a vault shown closes
+      if (d.event === 'deleted') {
+        var here = showing(d.vault);
+        var known = st.vaults.has(d.vault);
+        forgetVault(d.vault);
+        if (here) { U.toast(T('p.v.deleted_elsewhere')); U.leaveVault(); }
+        else if (known) U.renderNav();
+      }
       loadVaults().then(function () {
         var v = st.vaults.get(d.vault);
         // a new key while the vault is open here: its keys again (it stays open)
@@ -747,6 +902,8 @@
       supported: supported, nameOf: nameOf, prepare: prepare, renderLocked: renderLocked, banner: banner, create: create, newFolder: newFolder,
       rename: rename, download: download, view: view, viewer: function () { return VV; }, upload: upload, names: names, onEvent: onEvent, folderVault: folderVault, keysOf: keysOf,
       load: loadVaults, list: list, touch: touch, lockAll: lockAll, anyOpen: anyOpen, deviceInfo: deviceInfo,
+      // since 1.35.0: the menu of a vault and "Tresor löschen …"
+      menu: menu, remove: remove,
     };
   }
 

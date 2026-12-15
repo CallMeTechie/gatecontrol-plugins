@@ -1249,6 +1249,54 @@ times, the folder structure, who changed what, or how many files there are. The 
 GateControl's page (not extractable), but a vault opened in the browser keeps its keys in the tab's memory until it
 is closed.
 
+### Deleting a vault (Tresor löschen, since 1.35.0, feature `vaultDelete`)
+
+A vault goes **at once and for good** — no trash, no undo (`server/vault.js` `remove`): every node of it (live, in the
+trash, hidden below a placeholder), the media of its files and of their versions in the storage (also on a NAS or in
+S3), the history, offline marks, the home cache's uses, every wrap (the recovery key's too), the devices, the
+placeholders of "Nur auf diesem Gerät", open proofs and the vault row — in one transaction (the media are deleted
+before the rows, as with `DELETE trash/<id>`).
+
+```
+GET    vaults/<id>/summary        → { summary: { vaultId, nodeId, areaId, scope: 'mine'|'family'|'team'|'child', files,
+                                    folders, bytes (live), versions: { count, bytes }, trash: { files, bytes } (in the trash
+                                    or hidden), people (persons with an approved device), devices (approved), keyless (no
+                                    approved device), canDelete, ways: ['device', 'recovery', 'manage'] (what the viewer
+                                    may use; 'device' = the person has an approved device of it), local: [Blocking] } }
+POST   vaults/<id>/challenge      { deviceId } → { challenge, expiresAt } — the device's proof, the same as
+                                    POST vaults/<id>/local/challenge (HPKE to the device's public key, info
+                                    "gcdrive-v1:local-proof:<vaultId>:<deviceId>", 60 seconds, once)
+DELETE vaults/<id>                { confirm: 'DELETE', deviceId?, proof?, recoveryAuth? }
+POST   vaults/<id>/delete         (the same body — for clients that send no body with DELETE)
+                                  → { deleted: true, vaultId, nodeId, files, folders, bytes, via: 'device'|'recovery'|'manage' }
+
+Blocking = { nodeId, parentId, nameCipher, keyVersion, deviceId, deviceName, platform, deviceState, state:
+             'local'|'moving'|'returning', since }
+```
+
+Who: the **write right** in the vault's area (archived: 403) and one of
+
+* `deviceId` + `proof`: an approved vault device of the person, the proof from the challenge above (a stolen login
+  token alone cannot delete a vault);
+* `recoveryAuth`: the recovery key's proof (as for `…/approve` with `via: 'recovery'`);
+* none of them: only when **no device of the vault is approved any more** (`keyless`) and the person **manages** the
+  area (role `manage`: "Meine Dateien", a child's own folder, a team folder's managers). A family's area has no
+  manager — a keyless vault of a family needs the recovery key.
+
+Answers: `400 invalid { field: 'confirm' }` (the word is `DELETE` in every language — the apps ask for the name or
+„LÖSCHEN“ / "DELETE" themselves); `403 forbidden { reason: 'device' }` (no or not an approved device of the person),
+`{ reason: 'proof' }` (a wrong, old or used proof — ask for a new challenge), `{ reason: 'recovery_auth' }`, `{ reason:
+'manage' }` (keyless, not a manager); `404 not_found` (gone, or not readable); `409 local_only { reason: 'vault_delete',
+nodeId, deviceId, deviceName, state (the first), folders: [Blocking] }` while a folder lies on a device only (not for a
+keyless vault: no device of it can bring the content back) — checked before the proof is used.
+
+After it: op `purge` of the vault's folder in the change log (`node: null`, no name — the server has none) and the live
+event `changed`; the live event `vault` `{ vault, event: 'deleted', node }` to every reader of the area; a push (topic
+`vault`, collapse key `drive-vault-deleted:<vaultId>`) „Tresor wurde gelöscht“ to every person with an approved device
+but the one who deleted it, body without the vault's name (who, and whether it was the family's or a team folder's),
+`data.drive = { vault, node, area, event: 'deleted', nameCipher }` — an app that still holds a key may show the name.
+Apps drop their offline copies and keys of the vault on either. Logged: `vault deleted <via>` (no ids, no names).
+
 ### Only on this device (Nur auf diesem Gerät, since 1.32.0, feature `vaultLocal`)
 
 A folder of a vault whose content lies on **one device only** (`server/vaultlocal.js`, migration 026). The server keeps
