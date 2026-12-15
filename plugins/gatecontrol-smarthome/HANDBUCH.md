@@ -1,4 +1,4 @@
-<!-- version: 1.24.0 -->
+<!-- version: 1.25.0 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -30,12 +30,18 @@
 
 ### Phoscon/deCONZ verbinden
 
+**Ein GateControl-Gateway mit RaspBee oder ConBee (ab 1.25.0, GateControl ab 1.351.0): ein Klick.** Unter **Gateways › dein Gateway › Funk** (oder in Schritt 4 des Assistenten) auf **„Im Smart Home einbinden“** klicken. GateControl legt die Route an, weist sie dem Plugin zu und gibt deCONZ kurz frei; das Plugin holt sich sofort den Schlüssel, legt das Gateway mit dem Namen deines GateControl-Gateways an und synchronisiert es. Die Meldung sagt, wie viele Lichter und Sensoren es gefunden hat. Ist das Gateway hier schon verbunden, behält es seinen Namen; nur ein nicht mehr gültiger Schlüssel wird erneuert. Sagt die Meldung „keinen Schlüssel gegeben“: in **Phoscon** › Einstellungen › Gateway › Erweitert › **„App authentifizieren“** drücken und innerhalb von 60 Sekunden noch einmal klicken.
+
+**Ein anderes Phoscon-Gerät (oder eine ältere GateControl-Version)** verbindest du von Hand:
+
 1. **Zugriffsziel zuweisen:** **Einstellungen › Plugins › Smart Home › Einstellungen › Zugriffsziele** › dem Ziel „Phoscon/deCONZ-Gateway“ dein Gateway zuweisen (Route, VPN-Gerät oder Adresse). Für mehrere Gateways weist du das Ziel mehrfach zu.
 2. In **Phoscon** › Einstellungen › Gateway › Erweitert › **„App authentifizieren“** drücken. Danach hast du 60 Sekunden.
 3. Im Plugin › **„Quelle hinzufügen“** › **„Phoscon verbinden“**: Name und Zugriffsziel wählen. Das Feld **API-Key** leer lassen – GateControl holt den Key dann selbst. Hast du schon einen Key, kannst du ihn eintragen.
 4. **„Verbindung testen“** und **„Synchronisieren“**. Danach stehen Lichter, Steckdosen, Gruppen, Szenen, Sensoren und Schalter auf der Seite.
 
 Der API-Key wird verschlüsselt gespeichert.
+
+**Altes Gerät ersetzt?** Das neue Gateway kommt als weiteres Gateway dazu. Wurde die Route des alten gelöscht, steht bei ihm „Zugriffsziel: Route gelöscht (#…) – die Route gibt es nicht mehr“; die anderen Gateways behalten ihr Ziel. Lösche das alte Gateway unter **„Bearbeiten“ › „Entfernen“** (seine Geräte, Besitzer und Regeln gehen mit). Ein gelöschtes Ziel wird für neue Gateways nicht angeboten.
 
 ### Shelly und Tasmota über ein Gateway {#shelly-tasmota}
 
@@ -344,6 +350,12 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.25.0
+
+- **Ein Klick vom Gateway aus:** „Im Smart Home einbinden“ auf der Gateway-Seite von GateControl (ab 1.351.0) verbindet das Gateway hier vollständig – Schlüssel holen, Gateway anlegen (Name des GateControl-Gateways) oder aktualisieren, synchronisieren ([Phoscon/deCONZ verbinden](#phoscon-deconz-verbinden)).
+- **Gelöschte Route:** Ein Gateway, dessen Route gelöscht wurde, zeigt „Route gelöscht (#…)“ mit Hinweis; solche Ziele werden für neue Gateways nicht mehr angeboten.
+- Im Dialog „Phoscon verbinden“ ein Hinweis auf den Weg über die Gateway-Seite.
 
 ## Neu in 1.24.0
 

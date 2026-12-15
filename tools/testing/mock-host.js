@@ -1366,7 +1366,8 @@ async function createHost(pluginDir, opts = {}) {
   const pickAssigned = (id, index) => {
     const { assigned } = declaredTarget(id);
     const a = assigned[Number(index) || 0];
-    if (!a) throw hostError('ERR_NET_DENIED', `target ${id} is not assigned`);
+    // { missing: true } (GateControl ≥ 1.351.0): an empty place — a deleted route; resolves like an unassigned index
+    if (!a || a.missing) throw hostError('ERR_NET_DENIED', `no target assigned for ${id} — target ${id} is not assigned`);
     return a;
   };
 
@@ -1387,7 +1388,7 @@ async function createHost(pluginDir, opts = {}) {
       return { url: u, opts: o || {} };
     },
     'targets.list': async () => net.homeTargets.map((t) => ({
-      id: t.id, protocols: t.protocols, assigned: ((opts.targets && opts.targets[t.id]) || []).map((a, index) => ({ index, label: a.label || `${t.id} ${index}` })),
+      id: t.id, protocols: t.protocols, assigned: ((opts.targets && opts.targets[t.id]) || []).map((a, index) => ({ index, label: a.label || `${t.id} ${index}`, ...(a.missing ? { missing: true } : {}) })),
     })),
     'target.fetch': async ({ target, index, path: p, opts: o }) => {
       const { t } = declaredTarget(target);
@@ -4570,6 +4571,15 @@ async function createHost(pluginDir, opts = {}) {
     homeAlarm: ha.control,
     /** legacyImport hook: the host hands over the built-in data (first-party plugins only) */
     legacyImport: (snapshot) => hook('legacyImport', snapshot),
+    /**
+     * connectFromGateway hook (GateControl ≥ 1.351.0, "Im Smart Home einbinden" on a gateway): { target, index, name, unlocked }
+     * → the plugin's answer with supported: true, or { supported: false } without the hook (as the host's bootstrap)
+     */
+    connectFromGateway: async (payload) => {
+      if (typeof plugin.connectFromGateway !== 'function') return { supported: false };
+      const out = await hook('connectFromGateway', payload);
+      return Object.assign({}, out && typeof out === 'object' ? out : { ok: false }, { supported: true });
+    },
     /** keys stored with gc.settings.setSecret */
     secrets,
     /** req = { method, path, query, body, user, lang } (defaults filled in); returns { status, json | html … } */

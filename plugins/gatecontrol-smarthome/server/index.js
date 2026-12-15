@@ -172,7 +172,8 @@ const posInt = (v) => {
 
 function gatewayView(g, targets, keys) {
   const tg = targets.find((a) => a.index === g.target_index);
-  return { id: g.id, name: g.name, target_index: g.target_index, target_label: tg ? tg.label : null, enabled: g.enabled, last_seen_at: g.last_seen_at, has_key: keys.has(g.id) };
+  // target_missing (GateControl ≥ 1.351.0): its target is an empty place — the route was deleted ("Route gelöscht (#105)")
+  return { id: g.id, name: g.name, target_index: g.target_index, target_label: tg ? tg.label : null, target_missing: !!(tg && tg.missing), enabled: g.enabled, last_seen_at: g.last_seen_at, has_key: keys.has(g.id) };
 }
 
 async function usersById(gc) {
@@ -1178,6 +1179,25 @@ module.exports = {
    */
   async runQuickAction({ user, lang, id, control, value, target }, gc) {
     return runQuickActionFor(gc, user, lang, id, control, value, target === 'on' || target === 'off' ? target : undefined);
+  },
+
+  /**
+   * "Im Smart Home einbinden" on a GateControl gateway (GateControl ≥ 1.351.0; older ones never call it — there the
+   * administrator connects here with "Phoscon verbinden"): { target: 'gateway', index, name, unlocked } →
+   * { ok: true, gateway: { id, name, created }, counts } | { ok: false, code } (codes: the host turns them into its
+   * messages — an exception would lose the code on the way).
+   */
+  async connectFromGateway(payload, gc) {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    if (p.target !== 'gateway' || !Number.isInteger(p.index)) return { ok: false, code: 'INVALID' };
+    if (state.importing) return { ok: false, code: 'SMARTHOME_BUSY' };
+    try {
+      return { ok: true, ...(await service.connectFromGateway(gc, { index: p.index, name: p.name })) };
+    } catch (e) {
+      const code = String((e && e.code) || 'SMARTHOME_CONNECT_FAILED').slice(0, 60);
+      gc.log.warn('connecting the gateway from GateControl failed', code);
+      return { ok: false, code };
+    }
   },
 
   /** Built-in data handed over by GateControl (once, by an administrator). */
