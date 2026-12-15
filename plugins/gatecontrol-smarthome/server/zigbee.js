@@ -261,6 +261,8 @@ async function sync(gc, { force = false } = {}) {
     if (seen.has(id) || !r.enabled) continue;
     await gc.db.run("UPDATE resources SET enabled = 0, updated_at = datetime('now') WHERE id = ?", [r.id]);
   }
+  // the plugin's groups follow their lamps (since 1.26.0)
+  await require('./vgroup').refresh(gc).catch(() => null);
   return { available: true, devices: devices.size, resources: seen.size };
 }
 

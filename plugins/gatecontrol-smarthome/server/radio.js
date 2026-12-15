@@ -94,7 +94,9 @@ async function sync(gc, { force = false } = {}) {
 async function radioResources(gc) {
   const z = require('./zigbee');
   const zr = z.available(gc) ? (await z.list(gc)).filter((r) => r.enabled) : [];
-  return (await resources(gc)).concat(zr);
+  // since 1.26.0 the plugin's groups of a gateway with zigbee2mqtt ("Gateway ersetzen", server/vgroup.js)
+  const vg = z.available(gc) ? (await require('./vgroup').list(gc)).filter((r) => r.enabled) : [];
+  return (await resources(gc)).concat(zr, vg);
 }
 
 /** The GateControl gateways with radio resources here: [{ id, name, sensors, devices }] (the page's sources). */
@@ -108,7 +110,7 @@ async function gateways(gc) {
     if (!Number.isInteger(id)) continue;
     const g = by.get(id) || { id, name: r.capabilities.gateway || String(id), sensors: 0, devices: 0 };
     if (r.deconz_type === BLE_TYPE) g.sensors++;
-    else g.devices++;
+    else if (r.kind !== 'group') g.devices++;
     by.set(id, g);
   }
   return { available: true, gateways: [...by.values()].sort((a, b) => a.name.localeCompare(b.name)) };

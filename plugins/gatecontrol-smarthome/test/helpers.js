@@ -69,6 +69,31 @@ function fakeDeconz(opts = {}) {
       const src = { lights: gw.lights, groups: gw.groups, sensors: { ...gw.sensors, ...gw.clip }, rules: gw.rules, schedules: gw.schedules }[coll];
       return src ? json(src) : json([], 404);
     }
+    // since 1.26.0 ("Gateway ersetzen"): a group anew (POST /groups { name }, PUT /groups/<id> { lights }, DELETE) and
+    // pairing (PUT /config { permitjoin })
+    if (method === 'POST' && coll === 'groups' && seg.length === 1) {
+      const id = String(++gw.seq);
+      gw.groups[id] = { name: o.json && o.json.name, lights: [], state: { any_on: false }, scenes: [] };
+      return json([{ success: { id } }]);
+    }
+    if (method === 'PUT' && coll === 'groups' && seg.length === 2 && gw.groups[seg[1]]) {
+      if (o.json && Array.isArray(o.json.lights)) gw.groups[seg[1]].lights = o.json.lights.map(String);
+      return json([{ success: { [`/groups/${seg[1]}/lights`]: o.json && o.json.lights } }]);
+    }
+    if (method === 'DELETE' && coll === 'groups' && seg.length === 2) {
+      if (!gw.groups[seg[1]]) return json([{ error: { type: 3, description: 'not available' } }], 404);
+      delete gw.groups[seg[1]];
+      return json([{ success: `/groups/${seg[1]} deleted` }]);
+    }
+    if (method === 'PUT' && coll === 'config' && seg.length === 1) {
+      gw.permitjoin = o.json && o.json.permitjoin;
+      return json([{ success: { '/config/permitjoin': gw.permitjoin } }]);
+    }
+    // a name for a light (PUT /lights/<id> { name })
+    if (method === 'PUT' && coll === 'lights' && seg.length === 2 && gw.lights[seg[1]]) {
+      if (o.json && typeof o.json.name === 'string') gw.lights[seg[1]].name = o.json.name;
+      return json([{ success: { [`/lights/${seg[1]}/name`]: o.json && o.json.name } }]);
+    }
     if (method === 'PUT' && (coll === 'lights' || coll === 'groups')) {
       const target = coll === 'lights' ? gw.lights[seg[1]] : gw.groups[seg[1]];
       if (!target) return json([{ error: { type: 3, address: rest, description: 'resource not available' } }], 404);

@@ -1,4 +1,4 @@
-<!-- version: 1.24.0 -->
+<!-- version: 1.26.0 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -103,6 +103,28 @@ WLAN-Steckdosen, Steckdosenleisten, Schalter, Lampen und LED-Streifen von Tuya (
 2. In GateControl beim Gateway **Funk › zigbee2mqtt › „Anlernen starten“**.
 3. Das Gerät in den Kopplungsmodus bringen (meist Taste 5 Sekunden halten).
 4. Im Plugin Name, Bereich und Besitzer vergeben ([zigbee2mqtt](#zigbee2mqtt)).
+
+### Gateway ersetzen (ab 1.26.0) {#gateway-ersetzen}
+
+Ist ein Zigbee-Gateway defekt oder tauschst du es aus (z. B. ein altes Phoscon-Gerät gegen einen Raspberry Pi mit GateControl-Gateway und RaspBee II), zieht **„Gateway ersetzen“** alles auf das neue um: Namen, Besitzer, Bereiche, die Art eines Ausgangs, Logikketten, Heizung und Gruppen. Das geht von deCONZ zu deCONZ, aber auch zu zigbee2mqtt und umgekehrt.
+
+- **Von selbst:** Ist ein Gateway **seit über 2 Tagen** nicht erreichbar und gibt es ein neues Zigbee-Gateway, das erst danach dazugekommen ist, zeigt die Seite oben den Hinweis „… ist seit … Tagen nicht erreichbar. Du hast ein neues Zigbee-Gateway …“ mit **„Ersetzen …“**.
+- **Von Hand:** **„Gateway bearbeiten“ › „Durch anderes Gateway ersetzen …“**; bei den zigbee2mqtt-Geräten eines GateControl-Gateways der Knopf **„Gateway ersetzen …“** oben.
+
+So geht es:
+
+1. **Neues Gateway wählen.** Angeboten werden alle anderen Zigbee-Gateways – mit Namen, deCONZ oder zigbee2mqtt und ob sie erreichbar sind. Ein GateControl-Gateway mit RaspBee oder ConBee bindest du vorher mit einem Klick ein: **Gateways › das Gateway › Funk › „Im Smart Home einbinden“** – Route und Schlüssel holt GateControl selbst. Ein anderes Phoscon-Gerät im Heimnetz verbindest du über „Anderes Phoscon-Gerät im Heimnetz …“.
+2. **Übersicht.** Der Dialog zeigt, was mitzieht (Geräte, Logikketten, Heizung), was neu angelegt wird (Gruppen) und was nicht mitgeht: Szenen und Phoscons eigene Regeln lagen nur im alten Gerät.
+3. **Neu anlernen.** Die Geräte hängen noch im alten Zigbee-Netz und müssen am neuen Gateway neu angelernt werden – Schritt für Schritt, auch über Tage. Bei deCONZ startet **„Anlernen starten (3 min)“** das Anlernen; bei zigbee2mqtt startest du es in GateControl (Gateway › Funk). Lampen: aus- und einschalten (bei manchen 5- bis 6-mal) oder – wo das Gateway es kann – **„Lampe zurücksetzen (Touchlink) …“**. Sensoren: Knopf etwa 5 Sekunden drücken, während das Anlernen läuft. Jedes Gerät wird über seine feste Zigbee-Kennung (IEEE) erkannt und nimmt **seinen Eintrag** mit: Name, Besitzer, Bereich, Art und alle Verweise. Einen doppelten Eintrag gibt es nicht. Solange der Umzug offen ist, steht oben „Umzug läuft – 7 von 17“.
+4. **Abschließen.** Geräte, die noch nicht aufgetaucht sind, **behältst** du als „nicht erreichbar“ (Standard – sie ziehen trotzdem noch um, sobald sie angelernt sind) oder du **entfernst** sie mit ihren Besitzern und aus den Logikketten. Ein altes deCONZ-Gateway verschwindet erst jetzt aus dem Plugin; ein altes zigbee2mqtt-Gateway entfernst du in GateControl.
+
+Bis zum Abschluss lässt sich alles **rückgängig machen** (falls das alte Gateway doch zurückkommt). Nur Administratoren des Plugins dürfen ersetzen; jeder Schritt steht im Protokoll des Plugins.
+
+Was mit Ketten und Gruppen passiert:
+
+- **Logikketten:** Verweise auf die Geräte bleiben gültig. Eine Regel, die auf dem alten deCONZ lief, wird auf dem neuen deCONZ neu angelegt, sobald ihre Geräte da sind. Zieht es zu zigbee2mqtt (oder von zigbee2mqtt weg), läuft sie danach als Kette am Server. Eine Kette mit Tastern eines WLAN-Geräts oder „Andere Kette starten“ kann nicht umziehen – der Dialog nennt sie.
+- **Heizung:** Räume, Pläne und der Versatz bleiben am Thermostat.
+- **Gruppen:** Bei deCONZ legt das Plugin sie am neuen Gateway mit gleichem Namen und gleichen Lampen neu an, sobald die Lampen da sind; bei zigbee2mqtt bleiben es Gruppen des Plugins, die ihre Lampen einzeln schalten. Welche Lampen in einer Gruppe sind, merkt sich das Plugin ab 1.26.0 bei jedem Abgleich – war das alte Gateway schon vorher weg, wird die Gruppe ohne Lampen angelegt; die Lampen ordnest du dann in Phoscon zu.
 
 ### Geräte zuweisen und benennen
 
@@ -291,6 +313,9 @@ Jeder Raum ist eine Karte: Ist-Temperatur, Ventil, Fenster, Feuchte und Batterie
 
 ## Häufige Fragen / Fehlersuche
 
+**Das alte Phoscon-Gateway ist kaputt, das neue ist da – wie ziehen die Geräte um?**
+Mit „Gateway ersetzen“ ([Gateway ersetzen](#gateway-ersetzen)). Ist das alte seit über 2 Tagen nicht erreichbar, schlägt die Seite es selbst vor.
+
 **„Phoscon-Link-Fenster abgelaufen“.**
 Drücke in Phoscon noch einmal „App authentifizieren“ und verbinde innerhalb von 60 Sekunden.
 
@@ -344,6 +369,13 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.26.0
+
+- **Gateway ersetzen:** Ein defektes oder ausgetauschtes Zigbee-Gateway gibt alles an ein neues ab – Namen, Besitzer, Bereiche, Art, Logikketten, Heizung und Gruppen; deCONZ und zigbee2mqtt in beide Richtungen. Die Geräte ziehen beim Neu-Anlernen nach und nach um, auch über Tage, bis du abschließt; bis dahin lässt es sich rückgängig machen ([Gateway ersetzen](#gateway-ersetzen)).
+- **Hinweis oben auf der Seite**, wenn ein Gateway seit über 2 Tagen nicht erreichbar ist und ein neues Zigbee-Gateway da ist.
+- **Gruppen merken sich ihre Lampen**, damit sie sich auf einem neuen Gateway neu anlegen lassen.
+- **deCONZ vergibt Nummern neu:** Tauschen zwei Geräte ihre Nummer, behält jedes seinen Eintrag und seine Besitzer, und der Abgleich bricht nicht mehr ab.
 
 ## Neu in 1.24.0
 

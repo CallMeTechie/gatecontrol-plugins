@@ -1,4 +1,4 @@
-<!-- version: 1.24.0 -->
+<!-- version: 1.26.0 -->
 # Smart Home
 
 ## What the plugin does
@@ -103,6 +103,28 @@ The gateway controls Tuya (Smart Life) Wi-Fi plugs, power strips, switches, lamp
 2. In GateControl at the gateway **Radio › zigbee2mqtt › “Start pairing”**.
 3. Put the device into pairing mode (usually hold the button for 5 seconds).
 4. Give it name, area and owners in the plugin ([zigbee2mqtt](#zigbee2mqtt)).
+
+### Replacing a gateway (since 1.26.0) {#gateway-ersetzen}
+
+When a Zigbee gateway breaks or is exchanged (e.g. an old Phoscon device for a Raspberry Pi with a GateControl gateway and a RaspBee II), **“Replace gateway”** moves everything to the new one: names, owners, areas, the kind of an output, logic chains, heating and groups. This works from deCONZ to deCONZ, and also to zigbee2mqtt and back.
+
+- **By itself:** when a gateway has been unreachable **for over 2 days** and there is a new Zigbee gateway that came after that, the page shows the notice “… has been unreachable for … days. You have a new Zigbee gateway …” with **“Replace …”**.
+- **By hand:** **“Edit gateway” › “Replace with another gateway …”**; for the zigbee2mqtt devices of a GateControl gateway the button **“Replace gateway …”** at the top.
+
+How it goes:
+
+1. **Choose the new gateway.** Every other Zigbee gateway is offered – with its name, deCONZ or zigbee2mqtt and whether it is reachable. A GateControl gateway with a RaspBee or ConBee is added with one click first: **Gateways › the gateway › Radio › “Add to Smart Home”** – GateControl fetches the route and the key itself. Another Phoscon device in the home network is connected through “Another Phoscon device in the home network …”.
+2. **Overview.** The dialog shows what moves along (devices, logic chains, heating), what is created anew (groups) and what does not move: scenes and Phoscon's own rules lived only in the old device.
+3. **Pair anew.** The devices still hang in the old Zigbee network and have to be paired with the new gateway – step by step, even over days. With deCONZ, **“Start pairing (3 min)”** starts pairing; with zigbee2mqtt you start it in GateControl (gateway › Radio). Lamps: switch off and on (some 5 to 6 times) or – where the gateway can – **“Reset lamp (Touchlink) …”**. Sensors: hold the button for about 5 seconds while pairing runs. Each device is recognised by its fixed Zigbee id (IEEE) and takes **its entry** along: name, owners, area, kind and every reference. There is no duplicate entry. While the move is open, the top of the page shows “Move in progress – 7 of 17”.
+4. **Finish.** Devices that have not shown up yet are **kept** as “unreachable” (default – they still move as soon as they are paired) or **removed** with their owners and out of the logic chains. An old deCONZ gateway leaves the plugin only now; an old zigbee2mqtt gateway is removed in GateControl.
+
+Until it is finished everything can be **undone** (should the old gateway come back). Only administrators of the plugin may replace; every step is in the plugin's log.
+
+What happens to chains and groups:
+
+- **Logic chains:** references to the devices stay valid. A rule that ran on the old deCONZ is created anew on the new deCONZ once its devices are there. Moving to zigbee2mqtt (or away from it), it then runs as a chain on the server. A chain with buttons of a Wi-Fi device or “Start another chain” cannot move – the dialog names it.
+- **Heating:** rooms, plans and the offset stay with the thermostat.
+- **Groups:** with deCONZ the plugin creates them anew on the new gateway with the same name and the same lamps once the lamps are there; with zigbee2mqtt they stay groups of the plugin that switch their lamps one by one. Which lamps a group has is noted with every sync from 1.26.0 on – if the old gateway was gone before, the group is created without lamps; assign them in Phoscon then.
 
 ### Assigning and naming devices
 
@@ -291,6 +313,9 @@ Every room is a card: temperature, valve, window, humidity and battery, below th
 
 ## FAQ / troubleshooting
 
+**The old Phoscon gateway is broken and the new one is there – how do the devices move?**
+With “Replace gateway” ([Replacing a gateway](#gateway-ersetzen)). When the old one has been unreachable for over 2 days, the page proposes it itself.
+
 **“Phoscon link window expired”.**
 Press “Authenticate app” in Phoscon again and connect within 60 seconds.
 
@@ -344,6 +369,13 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.26.0
+
+- **Replace a gateway:** a broken or exchanged Zigbee gateway hands everything over to a new one – names, owners, areas, kind, logic chains, heating and groups; deCONZ and zigbee2mqtt in both directions. The devices move one by one as they are paired anew, even over days, until you finish; until then it can be undone ([Replacing a gateway](#gateway-ersetzen)).
+- **A notice at the top of the page** when a gateway has been unreachable for over 2 days and there is a new Zigbee gateway.
+- **Groups note their lamps**, so they can be created anew on a new gateway.
+- **deCONZ gives numbers anew:** when two devices swap their numbers, each keeps its entry and its owners, and the sync no longer stops.
 
 ## New in 1.24.0
 

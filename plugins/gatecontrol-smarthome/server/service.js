@@ -220,9 +220,13 @@ async function syncGatewayFull(gc, gatewayId) {
   // fetched first, written in one transaction: one commit for a sync instead of one per changed resource
   // (unchanged resources are not written at all, store.upsertResource)
   const sections = [];
+  // the lamps' fixed ids (uniqueid): a group keeps which lamps it has (capabilities.members, since 1.26.0) — what
+  // "Gateway ersetzen" needs to make it anew on another gateway once the old one is gone
+  const lightUid = new Map();
   try {
     const items = [];
     for (const [id, l] of entries(await fetchOk(client.getLights))) {
+      if (l && typeof l.uniqueid === 'string' && l.uniqueid) lightUid.set(String(id), l.uniqueid.slice(0, 64));
       const kind = lightKind(l);
       if (!kind) continue;
       items.push({ gateway_id: gw.id, deconz_id: id, deconz_type: 'lights', uniqueid: l.uniqueid || null, kind, name: l.name, capabilities: capsFromLight(l), state: lightStateOf(l), seen: `lights:${id}`, count: kind === 'plug' ? 'plugs' : 'lights' });
@@ -233,7 +237,10 @@ async function syncGatewayFull(gc, gatewayId) {
   try {
     const items = [];
     for (const [id, g] of entries(await fetchOk(client.getGroups))) {
-      items.push({ gateway_id: gw.id, deconz_id: id, deconz_type: 'groups', kind: 'group', name: g.name, capabilities: { on: true, bri: true, color: 'hs' }, state: groupStateOf(g), seen: `groups:${id}`, count: 'groups' });
+      const caps = { on: true, bri: true, color: 'hs' };
+      const members = (Array.isArray(g.lights) ? g.lights : []).map((x) => lightUid.get(String(x))).filter(Boolean).slice(0, 64);
+      if (members.length) caps.members = members;
+      items.push({ gateway_id: gw.id, deconz_id: id, deconz_type: 'groups', kind: 'group', name: g.name, capabilities: caps, state: groupStateOf(g), seen: `groups:${id}`, count: 'groups' });
       for (const sc of (Array.isArray(g.scenes) ? g.scenes : [])) {
         const sceneKey = `${id}/${sc.id}`;
         items.push({ gateway_id: gw.id, deconz_id: sceneKey, deconz_type: 'scenes', kind: 'scene', name: `${g.name} · ${sc.name}`, capabilities: { group_id: id, scene_id: sc.id }, seen: `scenes:${sceneKey}`, count: 'scenes' });
@@ -274,7 +281,8 @@ async function syncGatewayFull(gc, gatewayId) {
       if (seen.length) await store.markMissing(gc, gw.id, seen);
     });
   }
-  if (seen.length) await store.touchGateway(gc, gw.id);
+  // answered with its lists (since 1.26.0 also an empty new gateway: "Gateway ersetzen" needs to know it is there)
+  if (seen.length || sections.length) await store.touchGateway(gc, gw.id);
   return { counts, reachable: answered > 0, sensors: observed };
 }
 
@@ -308,6 +316,12 @@ async function setResourceState(gc, resourceId, raw) {
     if (resource.kind === 'sensor' || resource.kind === 'switch') throw codeError('SMARTHOME_NOT_CONTROLLABLE', `resource ${resourceId} is not controllable`);
     return require('./zigbee').setState(gc, resource, raw);
   }
+  if (resource.deconz_type === 'vgroup') {
+    // a group of the plugin (since 1.26.0, server/vgroup.js): each of its lamps
+    if (!resource.enabled) throw codeError('SMARTHOME_RESOURCE_NOT_FOUND', `resource ${resourceId} not found`);
+    return require('./vgroup').setState(gc, resource, validatePatch(resource, raw && typeof raw === 'object' ? raw : {}));
+  }
+  if (resource.deconz_type === 'moved') throw codeError('SMARTHOME_NOT_CONTROLLABLE', `resource ${resourceId} waits for its new gateway`);
   if (resource.deconz_type === 'edge') {
     // a Shelly / Tasmota device through a GateControl gateway (server/edge.js)
     if (resource.kind === 'sensor') throw codeError('SMARTHOME_NOT_CONTROLLABLE', `resource ${resourceId} is not controllable`);
