@@ -16,6 +16,13 @@
 //
 // Renames, moves and deletes of an app request are rows of the ransomware protection's journal (guard.js, since 1.6.0).
 //
+// A node of a vault (since 1.37.0, feature vaultPurge) never goes into the trash: every delete of one — DELETE
+// nodes/<id>, ops trash, a mark that comes due, the time travel, an undo, "Platzhalter entfernen" — removes it and
+// everything below it at once and for good (purgeTree: the media of the files and their versions, the rows, what
+// forget() removes; 'delete' and 'purge' in the change log). The vault's own folder goes only by DELETE vaults/<id>
+// (vault.js remove: 403 { reason: 'vault_delete' } here). What of a vault lay in the trash before goes for good at the
+// start and in the housekeeping (purgeVaultTrash).
+//
 // The history (since 1.7.0, table node_log — the time travel, timetravel.js): before each rename or move the name,
 // folder and area the node had (op 'move'), before each restore from the trash where each node of the batch was and
 // since when it was in the trash (op 'restore'). A node's `takenAt` (since 1.7.0): when the picture was taken
@@ -486,7 +493,8 @@ async function trash(ctx, id, everywhere = false) {
     gone = all.map((r) => r.id);
     await guard.note(ctx, { op: 'delete', node, name: node.name });
     const wipe = everywhere ? await wipes.create(ctx, node, all.filter((r) => r.is_dir === 0)) : null;
-    return { id: node.id, trashed: all.length, ...(wipe ? { wipe } : {}) };
+    // a node of a vault (since 1.37.0): gone for good, not in the trash — `purged: true` (`trashed` counts what went)
+    return { id: node.id, trashed: all.length, ...(node.vault_id ? { purged: true } : {}), ...(wipe ? { wipe } : {}) };
   });
   unlinkLater(ctx, 'all', gone);
   return out;
@@ -498,9 +506,16 @@ async function trash(ctx, id, everywhere = false) {
  * delete of a marked node (marks.js).
  */
 async function trashRows(ctx, node, area) {
-  // a placeholder of "Nur auf diesem Gerät" (since 1.32.0) never goes through the trash — only POST …/local/<id>/forget
-  if (node.vault_id) await local().checkTree(ctx, node);
+  if (node.vault_id) {
+    // a placeholder of "Nur auf diesem Gerät" (since 1.32.0), or a folder holding one, is refused — only POST …/local/<id>/forget
+    await local().checkTree(ctx, node);
+    // a vault's own folder: only DELETE vaults/<id> (with its proof); its nodes never go into the trash (since 1.37.0)
+    if (await isVaultTop(ctx.gc, node)) throw fail('forbidden', { reason: 'vault_delete' });
+    return purgeTree(ctx, node, area);
+  }
   const rows = node.is_dir === 1 ? (await below(ctx.gc, node.id)).filter((r) => r.deleted_at == null) : [];
+  // a folder that holds a vault (one of an older version, before it went into the top folder): the vault would go along
+  if (rows.some((r) => r.vault_id)) throw fail('forbidden', { reason: 'vault_delete' });
   const all = [node, ...rows];
   // the files leave their paths (free for new files; on a NAS below .gcdrive/files)
   const moved = [];
@@ -521,11 +536,71 @@ async function trashRows(ctx, node, area) {
   return all;
 }
 
+/** Is `node` the folder of its vault? */
+async function isVaultTop(gc, node) {
+  if (!node || !node.vault_id) return false;
+  const v = await store.one(gc, 'SELECT node_id FROM vaults WHERE id = ?', [node.vault_id]);
+  return !!v && v.node_id === node.id;
+}
+
+/**
+ * Inside a transaction: live node `node` of a vault (not its folder) and everything below it go at once and for good
+ * (since 1.37.0) — the media of the files and of their versions in the storage, the versions, the rows and what forget()
+ * removes (offline marks, the home cache's uses, the history …); whatever of it still lay in the trash goes too. 'delete'
+ * and 'purge' in the change log (the apps drop their copies on either). → the live rows removed (node first)
+ */
+async function purgeTree(ctx, node, area) {
+  const rows = node.is_dir === 1 ? await below(ctx.gc, node.id) : [];
+  const live = [node, ...rows.filter((r) => r.deleted_at == null)];
+  await purgeRows(ctx.gc, [node, ...rows]);
+  await log(ctx.gc, area.id, node.id, 'delete', ctx);
+  await log(ctx.gc, area.id, node.id, 'purge', ctx);
+  // the home cache withdraws its offers of these files at its next run
+  await require('./homecache').touch(ctx.gc);
+  return live;
+}
+
+/**
+ * What of a vault still lies in the trash (from before 1.37.0, or back from a placeholder's "Rückgängig") goes for good —
+ * at the start and in the housekeeping; each trash batch in a transaction of its own, logged with the count. A batch whose
+ * top is outside a vault (a folder that held a vault) keeps its other nodes. → { batches, files, touched: Set of area ids }
+ */
+async function purgeVaultTrash(gc, now = Date.now()) {
+  const ctx = { gc, viewer: null, deviceId: null, now, touched: new Set() };
+  const rows = await store.all(gc, `SELECT n.* FROM nodes n JOIN nodes t ON t.id = n.trash_id
+    WHERE n.vault_id IS NOT NULL AND n.deleted_at IS NOT NULL AND t.trash_id = t.id ORDER BY n.trash_id, n.id LIMIT 2000`);
+  const byBatch = new Map();
+  for (const r of rows) {
+    if (!byBatch.has(r.trash_id)) byBatch.set(r.trash_id, []);
+    byBatch.get(r.trash_id).push(r);
+  }
+  let batches = 0;
+  let files = 0;
+  for (const [trashId, list] of byBatch) {
+    try {
+      files += await store.tx(gc, async () => {
+        const ids = new Set(list.map((r) => r.id));
+        const n = await purgeRows(gc, list);
+        // 'purge' of the top-most of them (the batch's top, or each vault node whose folder is not among them)
+        for (const r of list) if (!ids.has(r.parent_id)) await log(gc, r.area_id, r.id, 'purge', ctx);
+        return n;
+      });
+      batches++;
+    } catch (e) { gc.log.warn('vault trash purge failed', (e && e.code) || 'error', trashId); }
+  }
+  if (batches) {
+    gc.log.info('vault trash purged', batches, files);
+    try { await require('./homecache').touch(gc); } catch { /* best effort */ }
+  }
+  return { batches, files, touched: ctx.touched };
+}
+
 /** GET trash?area= → what was deleted in the areas the viewer writes to (the deleted node, not each one below). */
 async function trashList(ctx, areaId) {
   const ids = (await ctx.visible()).filter((x) => areas.can(x.role, 'write') && (!areaId || x.area.id === areaId)).map((x) => x.area.id);
   if (!ids.length) return { items: [] };
-  const rows = await store.all(ctx.gc, `SELECT * FROM nodes WHERE area_id IN (${store.marks(ids.length)}) AND trash_id = id
+  // (nothing of a vault: since 1.37.0 it never goes into the trash — what lies there from before goes at the next run)
+  const rows = await store.all(ctx.gc, `SELECT * FROM nodes WHERE area_id IN (${store.marks(ids.length)}) AND trash_id = id AND vault_id IS NULL
     ORDER BY deleted_at DESC LIMIT 1000`, ids);
   const items = [];
   for (const r of rows) {
@@ -536,10 +611,10 @@ async function trashList(ctx, areaId) {
   return { items };
 }
 
-/** A trashed node the viewer may write to (`trash_id = id`). */
-async function trashed(ctx, id) {
+/** A trashed node the viewer may write to (`trash_id = id`); one of a vault only to purge it (since 1.37.0). */
+async function trashed(ctx, id, toRestore = false) {
   const n = Number.isSafeInteger(id) ? await row(ctx.gc, id) : null;
-  if (!n || n.trash_id !== n.id) throw fail('not_found');
+  if (!n || n.trash_id !== n.id || (toRestore && n.vault_id)) throw fail('not_found');
   const v = await areas.roleIn(ctx, n.area_id, 'write');
   return { node: n, area: v.area };
 }
@@ -547,19 +622,10 @@ async function trashed(ctx, id) {
 /** POST trash/<id>/restore → back to its folder (or the area's top when that is gone), a free name. */
 async function restore(ctx, id) {
   return store.tx(ctx.gc, async () => {
-    const { node, area } = await trashed(ctx, Number(id));
+    // a node of a vault never comes back (since 1.37.0 nothing of one is in the trash — 404)
+    const { node, area } = await trashed(ctx, Number(id), true);
     let parent = await row(ctx.gc, node.parent_id);
-    // a vault's folder (since 1.11.0): back into the top folder of its area, wherever it was
-    const vaultTop = node.vault_id ? await vaults().row(ctx.gc, node.vault_id) : null;
-    if (vaultTop && vaultTop.node_id === node.id) parent = await row(ctx.gc, area.root_id);
-    if (!parent || parent.deleted_at != null) {
-      // a node of a vault goes back into its vault (the vault's folder first, when that is in the trash too)
-      const v = node.vault_id ? await vaults().row(ctx.gc, node.vault_id) : null;
-      if (v && v.node_id !== node.id) {
-        parent = await row(ctx.gc, v.node_id);
-        if (!parent || parent.deleted_at != null) throw fail('conflict', { reason: 'vault_trashed', nodeId: v.node_id });
-      } else parent = await row(ctx.gc, area.root_id);
-    }
+    if (!parent || parent.deleted_at != null) parent = await row(ctx.gc, area.root_id);
     const name = await freeName(ctx.gc, area.id, parent.id, node.name);
     const batch = await store.all(ctx.gc, 'SELECT * FROM nodes WHERE trash_id = ?', [node.id]);
     const base = join(await pathOf(ctx.gc, parent), name);
@@ -660,4 +726,5 @@ async function purge(ctx, id) {
 module.exports = {
   row, pathOf, below, pathsBelow, view, takenOf, TAKEN, forget, log, reach, folderFor, taken, freeName, join, insertFolder, unmarkUp, UNMARKED, get, children, byPath, search, mediaClause,
   mkdir, update, vaultToRoot, trash, trashRows, unlinkLater, trashList, restore, purge, purgeBatch, purgeRows, moveMedia,
+  isVaultTop, purgeTree, purgeVaultTrash,
 };

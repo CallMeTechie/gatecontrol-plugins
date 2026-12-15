@@ -76,7 +76,7 @@ async function proofOf(call, v, dev) {
 
 const sent = (items) => items.map((x) => (x.isDir ? { id: x.id } : { id: x.id, rev: x.rev, sha256: x.sha256 }));
 
-/** A vault of Anna's own files with Ordner "Fotos" (a sub folder, two files, one file in the trash). */
+/** A vault of Anna's own files with Ordner "Fotos" (a sub folder, two files, one file deleted — since 1.37.0 for good). */
 async function setup(c, phone = 'phone-a') {
   const a = c.as(ANNA, phone);
   const mine = await c.area(ANNA, 'mine');
@@ -129,7 +129,8 @@ test('move to the device: manifest, lease, locks while moving, proof and manifes
     assert.equal(s.json.local.thisDevice, true);
     assert.deepEqual([s.json.manifest.files, s.json.manifest.folders], [2, 1]);
     assert.equal(s.json.versions.count, 1);
-    assert.deepEqual([s.json.trash.entries, s.json.trash.files], [1, 1]);
+    // nothing of a vault in the trash (1.37.0): the file deleted in the setup is gone already
+    assert.deepEqual([s.json.trash.entries, s.json.trash.files], [0, 0]);
     const item = s.json.manifest.items.find((x) => x.id === t.f1.id);
     assert.deepEqual([item.rev, item.sha256, item.mediaId, item.parentId], [2, t.f1.sha256, t.f1.mediaId, t.fotos.id]);
     assert.ok(item.nameCipher);
@@ -198,8 +199,9 @@ test('move to the device: manifest, lease, locks while moving, proof and manifes
     assert.equal(p.data.drive.event, 'local');
     assert.ok(host.events.some((e) => e.type === 'vault' && e.data.event === 'local' && e.data.node === t.fotos.id));
     assert.deepEqual((await a('GET', 'guard/incidents')).json.incidents || [], []);
-    // the media lie hidden for 24 hours, then they go — with the versions and the trash entry
-    const media = [t.f1.mediaId, t.f2.mediaId, t.old.mediaId];
+    // the media lie hidden for 24 hours, then they go — with the versions (the file deleted in the setup went at once, 1.37.0)
+    assert.equal(host.media.has(t.old.mediaId), false);
+    const media = [t.f1.mediaId, t.f2.mediaId];
     for (const m of media) assert.ok(host.media.has(m), 'still kept for the undo');
     c.clock.add(DAY - MIN);
     await host.tick();
@@ -306,7 +308,7 @@ test('a lease that runs out ends the move — nothing was deleted', async () => 
   });
 });
 
-test('"Rückgängig" within 24 hours: everything back as it was — paths, versions, the trash entry', async () => {
+test('"Rückgängig" within 24 hours: everything back as it was — paths, versions; what lay in the trash goes for good', async () => {
   await withHost(ON, async (host, c) => {
     const t = await setup(c);
     await move(c, t);
@@ -325,7 +327,7 @@ test('"Rückgängig" within 24 hours: everything back as it was — paths, versi
     const pt = concat(await VC.decryptContent(new Map([[1, t.v.tk]]), t.v.id, (x, y) => Promise.resolve(ct.subarray(x, y + 1)), ct.length));
     assert.equal(pt.toString('utf8'), 'Bild am Berg');
     assert.equal((await t.a('GET', `nodes/${t.f1.id}/versions`)).json.versions.length, 1);
-    assert.ok((await t.a('GET', 'trash')).json.items.some((x) => x.id === t.old.id), 'back in the trash');
+    assert.deepEqual((await t.a('GET', 'trash')).json.items, [], 'nothing of a vault in the trash (1.37.0)');
     assert.equal((await upload(c, ANNA, 'phone-a', t.v, t.fotos.id, 'Neu.jpg', 'neu')).status, 200);
     c.clock.add(DAY);
     await host.tick();
@@ -381,7 +383,7 @@ test('a return whose lease runs out is local again; what it uploaded stays out o
   });
 });
 
-test('"Platzhalter entfernen": another device only after the 24 hours, the device itself with its proof; into the trash, a push', async () => {
+test('"Platzhalter entfernen": another device only after the 24 hours, the device itself with its proof; gone for good, a push', async () => {
   await withHost(ON, async (host, c) => {
     const t = await setup(c);
     await move(c, t);
@@ -397,7 +399,9 @@ test('"Platzhalter entfernen": another device only after the 24 hours, the devic
     assert.equal(f.status, 200, JSON.stringify(f.json));
     assert.equal(f.json.trashed, 1);
     assert.equal((await pc('GET', `nodes/${t.fotos.id}`)).status, 404);
-    assert.ok((await pc('GET', 'trash')).json.items.some((x) => x.id === t.fotos.id), 'an empty folder in the trash');
+    // not into the trash (1.37.0): the empty folder is gone for good
+    assert.deepEqual((await pc('GET', 'trash')).json.items, []);
+    assert.equal((await host.gc.db.query('SELECT COUNT(*) AS n FROM nodes WHERE id = ?', [t.fotos.id])).rows[0].n, 0);
     assert.deepEqual((await pc('GET', `vaults/${t.v.id}/local`)).json.items, []);
     const p = c.pushes().filter((x) => x.topic === 'vault' && x.data.drive.event === 'local_forgotten').pop();
     assert.ok(p);

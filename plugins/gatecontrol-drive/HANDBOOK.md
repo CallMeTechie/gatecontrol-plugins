@@ -1,4 +1,4 @@
-<!-- version: 1.36.0 -->
+<!-- version: 1.37.0 -->
 # Drive
 
 ## What the plugin does
@@ -74,7 +74,7 @@ For each folder in a vault there are three choices. They sound alike but are som
 | **Also offline** (“Keep this folder offline”, “Available offline”) | the content stays there | an **extra** encrypted copy | open it as always |
 | **Only on this device** (from Drive 1.32.0) | **a placeholder only**, no content | the **only** copy | see only “Only on ‹device›”, open nothing |
 
-- **“Keep this folder offline” / “Available offline” is only an extra copy.** Nothing is taken off the server: the folder stays on the server, in the versions and in the trash, and all your approved devices keep opening it. Next to that the phone keeps an encrypted copy so it opens without a connection too. If the phone is lost or you delete the app, nothing is lost. The phone keeps only the encrypted content, exactly as the server has it; as always a file opens only after unlocking, in memory only. For that the phone keeps the wrapped vault key; it stays protected by the phone's device key. If the device is removed from the vault or you sign out, the app deletes these copies. On the PC the same mark is called “Available offline on mobile devices”.
+- **“Keep this folder offline” / “Available offline” is only an extra copy.** Nothing is taken off the server: the folder stays on the server and in the versions, and all your approved devices keep opening it. Next to that the phone keeps an encrypted copy so it opens without a connection too. If the phone is lost or you delete the app, nothing is lost. The phone keeps only the encrypted content, exactly as the server has it; as always a file opens only after unlocking, in memory only. For that the phone keeps the wrapped vault key; it stays protected by the phone's device key. If the device is removed from the vault or you sign out, the app deletes these copies. On the PC the same mark is called “Available offline on mobile devices”.
 - **“Only on this device” takes the folder off the server.** The phone fetches everything, checks every file and encrypts it with a key of its own that lies only on the phone. Only then does Drive delete the content on the server – with all versions, the time travel, the trash entries from this folder and the offline copies on your other phones. What is left is a placeholder: that the folder exists, on which device it lies and since when – no files, no sizes.
 - **Only in vaults “Only me”.** In a vault of the family or of a team folder it is not possible, as the folder would be taken away from the others. Only folders inside a vault, not the whole vault.
 - **24 hours “Undo”.** After the move the old content stays on the server, invisible, for 24 hours. Until then “Undo” on the device brings everything back as it was. After that it is gone for good. All your devices get a notification “a folder on one device only” – if that was not you, tap “Undo” on that device within the 24 hours.
@@ -89,12 +89,28 @@ A vault you no longer need you delete in the portal inside the vault with the me
 
 - **At once and for good:** The vault is deleted at once and for good – with everything in it, every version, the files in the storage (on a NAS or in S3 too), every key, the approved devices and the recovery access. There is **no trash and no undo**. Nobody can open the content afterwards, no administrator and not with the recovery key either.
 - **Confirming:** The dialog names the number of files, the size and whether the vault is private or shared (with the number of people with an approved device). Type the vault's name to confirm – only then the red button **“Delete for good”** turns on. Without a key for the vault in the browser you type **“DELETE”** instead.
-- **Who may:** You need the write right in the area and a device approved for the vault – or its recovery key. Someone who may write in the area but could never open the vault cannot delete it.
-- **No device approved any more:** Then nobody can open the vault with a device. Whoever manages the area (you yourself for “My files”, the managers of a team folder) may still remove it and types “DELETE”. For a family vault the family's **parents** may do so (whoever is a parent in the family); children and other family members delete it with the recovery key.
+- **Who may (from Drive 1.37.0):** The write right in the area is always needed. Plus one of these:
+  - **You have a device of your own approved for the vault.** Then you can delete it from any device or browser, also one not approved for the vault – without the recovery key. No key in the browser: you type “DELETE”.
+  - **You manage the area** (you yourself for “My files”, the managers of a team folder) **or, for a family vault, you are a parent** of the family (whoever is a parent in the family). This holds while devices are still approved for the vault too.
+  - **The recovery key** – this way stays open to everyone with the write right.
+  Children and other family members without an approved device of their own delete a vault only with the recovery key.
+- **The security trade-off:** Up to 1.36.0 deleting needed the key of an approved device or the recovery key. Since 1.37.0 the sign-in plus the confirmation is enough for people with an approved device of their own and for managers and parents. So someone who gets hold of their sign-in (a stolen sign-in token, say) can delete a vault – reading it still takes a key. Protection: sign out devices and sessions you no longer use; the other people with an approved device get the notification “Vault was deleted” on every delete, and the server logs the way.
+- **No device approved any more:** Then nobody can open the vault with a device. Managers and parents remove it as above with “DELETE”; the block by folders “Only on this device” (see below) does not apply then.
 - **Shared vaults** disappear for everyone. The other people with an approved device get the notification “Vault was deleted”. Who only no longer wants to see a shared vault removes their device instead.
 - **Offline copies** of the vault on the devices are deleted as soon as the apps learn of it.
 - **Folders “Only on this device”:** While a folder of the vault lies on one device only, the vault cannot be deleted yet – its content is not on the server and would be lost with no way back. Drive then shows those folders and devices. Bring them back to the server first, or export and delete them on that device.
 - **What the server cannot delete:** backups outside Drive (NAS snapshots, the recycle bin of a NAS share, S3 versioning) may keep the encrypted content as long as their retention runs. Without a key it cannot be read.
+
+### Deleting files in a vault
+
+What you delete **in a vault** – a file, a folder, several at once – **never goes into the trash**. It is deleted **at once and for good** (from Drive 1.37.0):
+
+- **What is gone:** the content, every version, the files in the storage (on a NAS or in S3 too), offline marks and the home gateway's copies. There is no “Restore” and no “Undo” for it, not through the ransomware protection either.
+- **In the portal** the menu item in a vault reads **“Delete for good”**; the dialog warns that nothing goes into the trash. For several files the question reads “… delete for good?”.
+- **The same on every way:** also when deleting by “Deleted on the device, will be deleted on …” (then for good at that time), in a time travel of a vault folder (what is new since is deleted for good – the preview says so) and when removing a placeholder “Only on this device”. Older apps that still offer “Move to trash” delete for good in a vault too – the server decides.
+- **The vault folder itself** cannot be deleted this way, only by “Delete vault …” (see above).
+- **What was in the trash already:** vault files that went into the trash before 1.37.0 Drive deletes for good on the first start of 1.37.0.
+- **Ransomware protection:** deletes in a vault still count. When it strikes it locks the device as usual – but its “Undo” cannot bring back what was deleted for good.
 
 ### Putting files into a vault – what happens to the original
 
@@ -159,6 +175,12 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.37.0
+
+- **Deleting files in a vault – for good:** What you delete in a vault no longer goes into the trash; it is gone at once and for good – with every version. Vault files still in the trash Drive deletes for good on start. See “Deleting files in a vault”.
+- **Deleting a vault without the recovery key:** Whoever has an approved device of their own for the vault now deletes it from any device or browser with “DELETE”. Managers and – for family vaults – parents may too, while devices are still approved. See “Deleting a vault” (with the security trade-off).
+- **Portal:** In a vault the menu item reads “Delete for good” (the menu ⋯ of files in a vault opens again).
 
 ## New in 1.36.0
 

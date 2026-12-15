@@ -277,21 +277,28 @@ test('a vault refuses what would leak: plain uploads, links, search, albums, the
     assert.equal(ren.status, 200, JSON.stringify(ren.json));
     assert.equal(ren.json.node.name, f.name);
     assert.equal(await VC.decryptName({ 1: v.tk }, v.id, ren.json.node.nameCipher), 'Neu.pdf');
-    // the trash: a file whose folder is gone comes back into the vault; the vault's folder may go and come back
+    // no trash in a vault (1.37.0): a file or a folder deleted there goes at once and for good — never comes back
     const sub = (await a('POST', 'nodes', { parentId: v.node.id, encrypted: true, nameCipher: await VC.encryptName(v.tk, v.id, 1, 'Sub'), keyVersion: 1 })).json.node;
     const g = (await putEncrypted(c, ANNA, v, sub.id, 'g', 'g')).json.node;
-    await a('DELETE', `nodes/${g.id}`);
-    await a('DELETE', `nodes/${sub.id}`);
-    await a('DELETE', `trash/${sub.id}`);
-    const back = await a('POST', `trash/${g.id}/restore`);
-    assert.equal(back.json.node.parentId, v.node.id);
+    const dg = await a('DELETE', `nodes/${g.id}`);
+    assert.equal(dg.status, 200, JSON.stringify(dg.json));
+    assert.deepEqual([dg.json.purged, dg.json.trashed], [true, 1]);
+    assert.equal(host.media.has(g.mediaId), false);
+    assert.equal((await a('POST', `trash/${g.id}/restore`)).status, 404);
+    assert.equal((await a('DELETE', `nodes/${sub.id}`)).json.purged, true);
+    assert.deepEqual((await a('GET', 'trash')).json.items, []);
     // the vault's folder moves within its area, never to another
     const fam = await c.area(ANNA, 'family');
     assert.equal((await a('PATCH', `nodes/${v.node.id}`, { parentId: fam.rootId })).status, 400);
-    // purged for good: its keys go
-    await a('DELETE', `nodes/${v.node.id}`);
+    // the vault's folder: only "Tresor löschen" (DELETE vaults/<id>) — not as a node, not by a mark
+    const top = await a('DELETE', `nodes/${v.node.id}`);
+    assert.equal(top.status, 403);
+    assert.equal(top.json.reason, 'vault_delete');
+    assert.equal((await a('DELETE', `nodes/${v.node.id}`, null, { after: 3600 })).json.reason, 'vault_delete');
+    assert.equal((await a('GET', 'vaults')).json.vaults.length, 1);
+    // gone for good: its keys go
+    assert.equal((await a('DELETE', `vaults/${v.id}`, { confirm: 'DELETE' })).json.via, 'member');
     assert.deepEqual((await a('GET', 'vaults')).json.vaults, []);
-    await a('DELETE', `trash/${v.node.id}`);
     assert.equal((await host.gc.db.query('SELECT COUNT(*) AS n FROM vault_wraps')).rows[0].n, 0);
     assert.equal((await host.gc.db.query('SELECT COUNT(*) AS n FROM vaults')).rows[0].n, 0);
   });

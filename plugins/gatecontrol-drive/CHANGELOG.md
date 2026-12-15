@@ -2,6 +2,36 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.0
+
+- **Nichts aus einem Tresor kommt in den Papierkorb (Feature-Wort `vaultPurge`).** Wird in einem Tresor eine Datei oder
+  ein Ordner gelöscht, ist er sofort und unwiderruflich weg – mit allen Versionen, den Dateien im Speicher (NAS, S3),
+  Offline-Markierungen und den Nutzungen des Heim-Zwischenspeichers (`nodes.purgeTree`). Gilt auf allen Wegen: `DELETE
+  nodes/<id>` (Antwort zusätzlich `purged: true`; auch ältere Apps, die „in den Papierkorb“ meinen), `ops` `trash`
+  (`POST ops/check` nennt `forGood`; kein Rückgängig für diese Schritte, ein reiner Tresor-Job ohne `undoUntil`), fällig
+  werdende Löschmarken, die Zeitreise eines Tresor-Ordners (Vorschau `forGood: true`), „Platzhalter entfernen“ und
+  „Rückgängig“ von „Nur auf diesem Gerät“. Änderungsprotokoll: `delete` und `purge`.
+- **Der Tresor-Ordner selbst** geht nur noch über „Tresor löschen“: `DELETE nodes/<id>`, eine Löschmarke und `ops` trash
+  antworten `403 { reason: 'vault_delete' }` – ebenso ein Ordner, der (aus einer alten Version) noch einen Tresor enthält.
+- **Papierkorb:** `GET trash` listet nichts aus Tresoren, `POST trash/<id>/restore` und `ops` `restore` antworten für
+  Tresor-Knoten `404`. Was aus Tresoren noch im Papierkorb lag, löscht Drive beim Start endgültig (und in der
+  Haushaltsführung alle 5 Minuten), protokolliert als `vault trash purged <Stapel> <Dateien>`.
+- **Tresor löschen ohne Wiederherstellungsschlüssel:** Neuer Weg `'member'` – wer ein eigenes freigegebenes Gerät des
+  Tresors hat, löscht ihn mit `confirm: 'DELETE'` allein, von jedem Gerät aus (`summary.ways` `['device', 'member', …]`,
+  `via: 'member'`). Der Weg `'manage'` (Verwalter, im Familienbereich Eltern) gilt jetzt auch, solange noch Geräte
+  freigegeben sind. Kinder und andere ohne eigenes Gerät: weiterhin nur mit dem Wiederherstellungsschlüssel (`403 {
+  reason: 'device' }`). Gerätenachweis und Wiederherstellungsschlüssel bleiben als Wege. Abwägung im Handbuch: ein
+  gestohlenes Anmelde-Token reicht für diese Personen jetzt zum Löschen (nicht zum Lesen).
+- **Portal:** Im Tresor „Endgültig löschen“ mit Warnung statt „In den Papierkorb“ (einzeln, Mehrfachauswahl,
+  Rechtsklick; Zeitreise im Tresor mit eigenem Hinweis); „Tresor löschen …“ aus einem nicht freigegebenen Browser mit
+  „LÖSCHEN“ für Personen mit freigegebenem Gerät bzw. Verwalter/Eltern. Behoben: Das Menü ⋯ an Dateien und Ordnern im
+  Tresor öffnete nicht (Skriptfehler).
+- Schutz vor Erpressungstrojanern: Löschungen im Tresor zählen weiter (eine Zeile `delete` je Löschung); sein
+  „Rückgängig“ kann endgültig Gelöschtes nicht zurückholen.
+- Tests: `vault_purge.test.js` (neu), `vault_delete.test.js`, `portal_vault_delete.test.js`, `vault.test.js`,
+  `vault_local.test.js`, `vaults_apart.test.js`; `big_speed.test.js` erlaubt die neue Abfrage über den kleinen
+  Papierkorb-Index.
+
 ## 1.36.0
 
 - **Tresor löschen: Eltern bei einem Familien-Tresor ohne freigegebenes Gerät.** Die Familie hat keinen Verwalter

@@ -34,6 +34,8 @@ const WHOLE = [
   /^SCAN nodes USING INDEX nodes_taken ← SELECT id, area_id, .* ORDER BY COALESCE\(taken_at, mtime, created_at\) DESC LIMIT \?$/,
   // the trash, every 5 minutes: its own small index (what is in the trash), never the files
   /^SCAN nodes USING INDEX nodes_trash ← SELECT id FROM nodes WHERE trash_id = id AND deleted_at < \?/,
+  // what of a vault still lies in the trash (1.37.0, every 5 minutes): along the same small index, never the files
+  /^SCAN nodes USING INDEX nodes_trash ← SELECT n\.\* FROM nodes n JOIN nodes t ON t\.id = n\.trash_id WHERE n\.vault_id IS NOT NULL /,
 ];
 const flat = (sql) => sql.replace(/\s+/g, ' ').trim();
 const rowsOf = (s, sql) => s.db.prepare(sql).all(...s.args);

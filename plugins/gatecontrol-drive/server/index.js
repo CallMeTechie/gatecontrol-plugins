@@ -40,7 +40,8 @@
 //     POST|GET vaults · GET vaults/<id> · GET vaults/<id>/keys?deviceId= · GET vaults/<id>/recovery · PUT vaults/<id>/recovery
 //     GET|POST vaults/<id>/devices · POST vaults/<id>/devices/<deviceId>/approve · DELETE vaults/<id>/devices/<deviceId>
 //     DELETE vaults/<id> · POST vaults/<id>/delete · GET vaults/<id>/summary · POST vaults/<id>/challenge ("Tresor löschen":
-//     at once and for good, with the device's proof or the recovery key's — vault.js remove, 1.35.0, feature vaultDelete)
+//     at once and for good, with the device's proof or the recovery key's — vault.js remove, 1.35.0, feature vaultDelete;
+//     since 1.37.0 also with confirm alone for a person with an approved device or a manager / parent — feature vaultPurge)
 //     POST vaults/<id>/rotate   (vault folders, end-to-end encrypted — vault.js, 1.9.0; nodes and uploads/commit take
 //                               encrypted, nameCipher, keyVersion)
 //     GET|POST vaults/<id>/local · POST vaults/<id>/local/challenge · GET|DELETE vaults/<id>/local/<nodeId> · POST
@@ -267,6 +268,12 @@ async function me(ctx) {
   };
 }
 
+// vaultPurge: nothing of a vault goes into the trash — DELETE nodes/<id>, ops trash, a mark that comes due, the time
+// travel and "Platzhalter entfernen" remove a vault's node at once and for good (`purged: true` on DELETE nodes/<id>,
+// ops/check forGood, timetravel forGood); the vault's own folder only by DELETE vaults/<id> (403 { reason:
+// 'vault_delete' }); a vault's node does not come out of the trash (404); what lay there from before is purged at the
+// start. "Tresor löschen" also with confirm alone for a person with an approved device of the vault (way and via
+// 'member') and for a manager / a parent of the family even while devices are approved ('manage') (1.37.0) ·
 // vaultDelete: "Tresor löschen" — DELETE vaults/<id> { confirm: 'DELETE', deviceId + proof (POST vaults/<id>/challenge) |
 // recoveryAuth } (or POST vaults/<id>/delete), GET vaults/<id>/summary; at once and for good, no trash; 409 local_only
 // { reason: 'vault_delete', folders }; push and live event 'vault' { event: 'deleted' } (1.35.0) ·
@@ -309,7 +316,7 @@ async function me(ctx) {
 // devices: GET/PUT/DELETE devices (1.5.0) · deleteAfter: DELETE nodes/<id>?after=, PATCH { deleteAt } (1.5.0) ·
 // emptyFiles: uploads/commit { size: 0 } without a mediaId (1.5.0) · wipes: DELETE ?everywhere=1 (1.2.0) ·
 // textSearch: uploads/commit { text } (1.3.0) · previews (1.1.0)
-const FEATURES = ['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles', 'links', 'guard', 'timeTravel', 'takenAt', 'photos', 'albums', 'frame', 'storage', 'vault', 'photosFolder', 'vaultsApart', 'bulk', 'photoClasses', 'photoSearch', 'photoPlaces', 'photoPeople', 'overview', 'scan', 'offline', 'mediaFilter', 'memoryCollections', 'memoryPicks', 'framePhotos', 'householdAlbums', 'vaultDelete'];
+const FEATURES = ['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles', 'links', 'guard', 'timeTravel', 'takenAt', 'photos', 'albums', 'frame', 'storage', 'vault', 'photosFolder', 'vaultsApart', 'bulk', 'photoClasses', 'photoSearch', 'photoPlaces', 'photoPeople', 'overview', 'scan', 'offline', 'mediaFilter', 'memoryCollections', 'memoryPicks', 'framePhotos', 'householdAlbums', 'vaultDelete', 'vaultPurge'];
 
 /**
  * What needs GateControl's AI service or cloud accounts (1.8.0) — only while the host has it and it is allowed (the
@@ -822,6 +829,12 @@ module.exports = {
     await hub.available(gc);
     // the history of names and folders (time travel) starts with the first start of 1.7.0
     try { await timetravel.historySince(gc, Date.now()); } catch (e) { gc.log.warn('history start failed', (e && e.code) || 'error'); }
+    // what of a vault lies in the trash goes for good, once (1.37.0: nothing of a vault goes into the trash any more; the
+    // housekeeping catches what comes later — logged with the count)
+    try {
+      const v = await nodes.purgeVaultTrash(gc, Date.now());
+      if (v.touched.size) await changes.announce(gc, v.touched, await areas.settingsOf(gc));
+    } catch (e) { gc.log.warn('vault trash purge failed', (e && e.code) || 'error'); }
     // vault folders of older versions into the top folder of their area (1.11.0; the background run keeps it so)
     try {
       const touched = await vault.toRoots(gc, Date.now());
