@@ -278,6 +278,23 @@ describe('deCONZ → deCONZ', () => {
   });
 });
 
+describe('with "Im Smart Home einbinden" (hook connectFromGateway, 1.25.0)', () => {
+  it('a gateway connected with one click is proposed as the new one and offered first', async () => {
+    const oldGw = oldGateway();
+    const newGw = newGateway();
+    newGw.newKey = 'KEY7654321';
+    await withHost({ gateways: [oldGw, newGw] }, async (host) => {
+      const s = await setUp(host, oldGw);
+      const c = await host.connectFromGateway({ target: 'gateway', index: 1, name: 'Raspberry Pi', unlocked: true });
+      assert.equal(c.ok, true, JSON.stringify(c));
+      const st = (await asAdmin(host, 'GET', '/replace')).json;
+      assert.deepEqual([st.suggestion.old.key, st.suggestion.new.key, st.suggestion.new.name], [`d:${s.oldId}`, `d:${c.gateway.id}`, 'Raspberry Pi']);
+      const cand = (await host.request({ path: '/replace/candidates', query: { old: `d:${s.oldId}` }, user: ADMIN })).json;
+      assert.deepEqual([cand.places[0].name, cand.places[0].fresh, cand.places[0].online], ['Raspberry Pi', true, true]);
+    });
+  });
+});
+
 describe('deCONZ → zigbee2mqtt and back', () => {
   const z2mDevice = (ieee, name, kind, extra = {}) => ({ id: 'z2m:' + ieee.replace(/:/g, ''), gatewayId: 7, gateway: 'DS918+', ieee, name, model: 'M', vendor: 'V', kind,
     caps: extra.caps || (kind === 'light' ? { bri: true } : {}), values: extra.values || (kind === 'light' ? { on: false, bri: 40 } : { occupancy: false }), online: true, seenAt: new Date().toISOString() });

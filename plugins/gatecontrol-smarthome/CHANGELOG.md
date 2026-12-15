@@ -38,6 +38,30 @@ Hook `connectFromGateway`); `gatecontrol` bleibt `>=1.326.0`.
   (`ui/replace.js`), „Gateway bearbeiten“ › „Durch anderes Gateway ersetzen …“, „Gateway ersetzen …“ bei zigbee2mqtt.
 - Tests `test/replace.test.js`; Handbuch „Gateway ersetzen“, „Neu in 1.26.0“.
 
+## 1.25.0
+
+„Im Smart Home einbinden“ mit einem Klick (Wunsch: ein einfacher Weg, neue Gateways einzubinden – etwa ein Pi mit RaspBee
+II statt eines defekten Phoscon-Geräts). Braucht für den Klick GateControl **1.351.0**; `gatecontrol` bleibt `>=1.326.0` –
+ältere Server rufen den neuen Hook nie auf, dort bleibt „Phoscon verbinden“ wie bisher.
+
+- **Hook `connectFromGateway({ target, index, name, unlocked })`** (`server/index.js` → `service.connectFromGateway`):
+  GateControl hat die Route zu deCONZ auf dem Gateway als Zugriffsziel `index` zugewiesen und deCONZ 60 s freigegeben.
+  Das Plugin holt sofort den Schlüssel (bei „nicht erreichbar“ – die neue Route ist evtl. noch nicht auf dem Gateway –
+  bis zu 4 Versuche im Abstand von 3 s), legt das Gateway mit dem Namen des GateControl-Gateways an oder behält ein
+  Gateway, das dieses Ziel schon nutzt (Name bleibt; der Schlüssel wird nur erneuert, wenn der alte nicht mehr geht),
+  und synchronisiert. Antwort `{ ok: true, gateway: { id, name, created }, counts }` oder `{ ok: false, code }`
+  (`DECONZ_LINK_BUTTON_NOT_PRESSED`, `DECONZ_UNREACHABLE`, `SMARTHOME_NO_TARGET`, `INVALID`, `SMARTHOME_BUSY` während
+  eines Imports) – Codes statt Ausnahmen, die verlieren ihren Code auf dem Weg zum Host.
+- **Leere Plätze der Zugriffsziele** (GateControl ≥ 1.351.0: eine gelöschte Route bleibt als Platz `missing: true`
+  stehen, damit `target_index` der anderen Gateways gilt): `GET /gateways` liefert `target_missing`, die Seite zeigt
+  „Route gelöscht (#…) – die Route gibt es nicht mehr …“; „Phoscon verbinden“ und „Bearbeiten“ bieten solche Plätze
+  nicht an (außer dem eigenen im Bearbeiten-Dialog).
+- Dialog „Phoscon verbinden“: Hinweis auf den Weg über die Gateway-Seite.
+- Mock-Host (`tools/testing/mock-host.js`): `host.connectFromGateway(payload)` wie der Bootstrap des Hosts
+  (`{ supported: false }` ohne Hook) und Ziele mit `missing: true`.
+- Tests: `test/connect_from_gateway.test.js` (neues Gateway, vorhandenes mit gültigem / ungültigem Schlüssel, kein
+  Schlüssel, Fehlercodes, erneute Versuche, leerer Platz).
+
 ## 1.24.0
 
 Auslöser „Hausalarm“ in Ketten am Server (freigegebener Entwurf „Auslöser Hausalarm in den Smart-Home-Logikketten“, offene

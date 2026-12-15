@@ -30,12 +30,18 @@
 
 ### Connecting Phoscon/deCONZ
 
+**A GateControl gateway with a RaspBee or ConBee (from 1.25.0, GateControl 1.351.0 or later): one click.** Under **Gateways › your gateway › Radio** (or in step 4 of the assistant) click **“Add to Smart Home”**. GateControl creates the route, assigns it to the plugin and opens deCONZ briefly; the plugin fetches the key at once, creates the gateway with the name of your GateControl gateway and synchronizes it. The message says how many lights and sensors it found. A gateway already connected here keeps its name; only a key that no longer works is renewed. If the message says “did not give a key”: in **Phoscon** › Settings › Gateway › Advanced press **“Authenticate app”** and click again within 60 seconds.
+
+**Another Phoscon device (or an older GateControl version)** is connected by hand:
+
 1. **Assign the access target:** **Settings › Plugins › Smart Home › Settings › Access targets** › assign your gateway to the target “Phoscon/deCONZ gateway” (route, VPN device or address). For several gateways, assign the target several times.
 2. In **Phoscon** › Settings › Gateway › Advanced press **“Authenticate app”**. You then have 60 seconds.
 3. In the plugin › **“Add source”** › **“Connect Phoscon”**: choose a name and the access target. Leave the **API key** empty – GateControl fetches the key itself. If you already have a key, you can enter it.
 4. **“Test connection”** and **“Synchronize”**. Lights, plugs, groups, scenes, sensors and switches then show on the page.
 
 The API key is stored encrypted.
+
+**Replaced an old device?** The new gateway joins as one more gateway. If the old one's route was deleted, it shows “Access target: Route deleted (#…) – the route no longer exists”; the other gateways keep their target. Delete the old gateway under **“Edit” › “Remove”** (its devices, owners and rules go with it). A deleted target is not offered for new gateways.
 
 ### Shelly and Tasmota through a gateway {#shelly-tasmota}
 
@@ -376,6 +382,12 @@ Copy the values from the project overview and choose the data center of your app
 - **A notice at the top of the page** when a gateway has been unreachable for over 2 days and there is a new Zigbee gateway.
 - **Groups note their lamps**, so they can be created anew on a new gateway.
 - **deCONZ gives numbers anew:** when two devices swap their numbers, each keeps its entry and its owners, and the sync no longer stops.
+
+## New in 1.25.0
+
+- **One click from the gateway:** “Add to Smart Home” on GateControl's gateway page (1.351.0 or later) connects the gateway here completely – fetches the key, creates the gateway (named like the GateControl gateway) or updates it, synchronizes ([Connecting Phoscon/deCONZ](#connecting-phoscon-deconz)).
+- **Deleted route:** a gateway whose route was deleted shows “Route deleted (#…)” with a hint; such targets are no longer offered for new gateways.
+- A hint at the gateway page in the dialog “Connect Phoscon”.
 
 ## New in 1.24.0
 

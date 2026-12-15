@@ -73,7 +73,7 @@ reaches `GET frame` (the photo frame, since 1.7.0) and nothing else (`403 forbid
 
 | Route | Body / query | Answer |
 |---|---|---|
-| `GET me` | | `me { id, name, seat, deviceId, admin }`, `licence { valid, tier }`, `areas`, `latest` (change log seq), `settings`, `limits { maxBytes }`, `wipes` (entries this device has yet to handle, since 1.2.0), `devices` (my devices a new wipe reaches), `features` (since 1.5.0: `['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles']`, since 1.6.0 also `'links'`, `'guard'`, since 1.7.0 `'timeTravel'`, `'takenAt'`, `'photos'`, `'albums'`, `'frame'`, `'storage'`, since 1.8.0 `'docAi'` and `'cloudImport'` — only while GateControl offers the AI service / cloud accounts and they are allowed, see "AI for documents" and "Import"; since 1.9.0 `'vault'` and — while set up — `'office'`, since 1.10.0 `'photosFolder'`, since 1.11.0 `'vaultsApart'`, since 1.12.0 `'bulk'`, — while GateControl's public links are allowed — `'zip'` and `'multiLink'`, with GateControl ≥ 1.215.0 also `'copyServer'` (copies on the server) and `'zipMixed'` (a ZIP and one link of any selection); since 1.13.0 `'photoClasses'` (work photos apart); since 1.14.0 `'photoSearch'` (photos by what is on them) and — with `docAi` — `'docAsk'` (questions to the documents), `'scanDocs'` (scans become documents) and, while the Familie plugin's `calendar_add` is reachable, `'deadlineCalendar'` (see "AI in Drive"); since 1.16.0 `'photoPlaces'` and `'photoPeople'` (see "Places and people"); since 1.17.0 — with `docAi`, while Mail's `calendar_add` is reachable and takes Drive — `'deadlineMailCalendar'` (see "Deadlines into a calendar of Mail"); since 1.18.0 `'overview'` (see "Overview"); since 1.19.0 `'scan'` (file nodes and photo items carry GateControl's virus scan `scan { state, blocked, finding }`, see "Virus scan"); since 1.20.0 `'offline'` and — while GateControl has the home cache (≥ 1.231.0, `permissions.homeCache`) — `'homeCache'` (see "Home cache"); since 1.24.0 — with GateControl ≥ 1.249.0 — `'homeCachePreviews'` (previews in the home cache, see "Home cache"); since 1.25.0 `'mediaFilter'` (`media=image|video` on the photos and the search, `durationMs` on videos); since 1.26.0 `'memoryCollections'` (the page „Erinnerungen“: `GET memories`, `GET memories/photos`, see "Memories"); since 1.28.0 `'memoryPicks'` (`GET overview` `memoryPicks`, see "Overview"); since 1.31.0 `'framePhotos'` (`frame/photos` and `GET frame` from an app device, see "Share for the photo frame"); since 1.32.0 — while the setting `vault_local` is on — `'vaultLocal'` ("Nur auf diesem Gerät", see "Only on this device")), `settings` (since 1.14.0 also `scanKeepOriginal`), `links { node, drive } \| null` (since 1.6.0, see "Direct links"), `guard { on, locked, incident }` and `incidents` (since 1.6.0, see "Ransomware protection") |
+| `GET me` | | `me { id, name, seat, deviceId, admin }`, `licence { valid, tier }`, `areas`, `latest` (change log seq), `settings`, `limits { maxBytes }`, `wipes` (entries this device has yet to handle, since 1.2.0), `devices` (my devices a new wipe reaches), `features` (since 1.5.0: `['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles']`, since 1.6.0 also `'links'`, `'guard'`, since 1.7.0 `'timeTravel'`, `'takenAt'`, `'photos'`, `'albums'`, `'frame'`, `'storage'`, since 1.8.0 `'docAi'` and `'cloudImport'` — only while GateControl offers the AI service / cloud accounts and they are allowed, see "AI for documents" and "Import"; since 1.9.0 `'vault'` and — while set up — `'office'`, since 1.10.0 `'photosFolder'`, since 1.11.0 `'vaultsApart'`, since 1.12.0 `'bulk'`, — while GateControl's public links are allowed — `'zip'` and `'multiLink'`, with GateControl ≥ 1.215.0 also `'copyServer'` (copies on the server) and `'zipMixed'` (a ZIP and one link of any selection); since 1.13.0 `'photoClasses'` (work photos apart); since 1.14.0 `'photoSearch'` (photos by what is on them) and — with `docAi` — `'docAsk'` (questions to the documents), `'scanDocs'` (scans become documents) and, while the Familie plugin's `calendar_add` is reachable, `'deadlineCalendar'` (see "AI in Drive"); since 1.16.0 `'photoPlaces'` and `'photoPeople'` (see "Places and people"); since 1.17.0 — with `docAi`, while Mail's `calendar_add` is reachable and takes Drive — `'deadlineMailCalendar'` (see "Deadlines into a calendar of Mail"); since 1.18.0 `'overview'` (see "Overview"); since 1.19.0 `'scan'` (file nodes and photo items carry GateControl's virus scan `scan { state, blocked, finding }`, see "Virus scan"); since 1.20.0 `'offline'` and — while GateControl has the home cache (≥ 1.231.0, `permissions.homeCache`) — `'homeCache'` (see "Home cache"); since 1.24.0 — with GateControl ≥ 1.249.0 — `'homeCachePreviews'` (previews in the home cache, see "Home cache"); since 1.25.0 `'mediaFilter'` (`media=image|video` on the photos and the search, `durationMs` on videos); since 1.26.0 `'memoryCollections'` (the page „Erinnerungen“: `GET memories`, `GET memories/photos`, see "Memories"); since 1.28.0 `'memoryPicks'` (`GET overview` `memoryPicks`, see "Overview"); since 1.31.0 `'framePhotos'` (`frame/photos` and `GET frame` from an app device, see "Share for the photo frame"); since 1.32.0 — while the setting `vault_local` is on — `'vaultLocal'` ("Nur auf diesem Gerät", see "Only on this device"); since 1.35.0 `'vaultDelete'` (see "Deleting a vault"); since 1.37.0 `'vaultPurge'` (nothing of a vault goes into the trash, more ways to delete a vault — see "Deleting in a vault")), `settings` (since 1.14.0 also `scanKeepOriginal`), `links { node, drive } \| null` (since 1.6.0, see "Direct links"), `guard { on, locked, incident }` and `incidents` (since 1.6.0, see "Ransomware protection") |
 | `GET areas` | | `areas [{ id, kind, label, role, via, rootId, owner, archived, storage { bytes, quota, form, target, state } }]` (+ `docAi` while the feature is on, since 1.14.0 `deadlinesToCalendar` with `deadlineCalendar`, since 1.17.0 `deadlinesTarget` — the viewer's target — and both while the family calendar or a calendar of Mail is reachable; also in `GET me` `areas`) |
 | `PATCH areas/<id>` | `{ docAi?: boolean, deadlinesToCalendar?: boolean, deadlinesTarget?: target \| null }` (since 1.8.0 / 1.14.0 / 1.17.0, write in the area) | `{ area: { id, docAi, deadlinesToCalendar?, deadlinesTarget? } }` — AI for documents on / off in this area; new deadlines into the family calendar on their own (the area's switch; Familie not reachable: `409 familie_unavailable`); since 1.17.0 my own target in this area (see "Deadlines into a calendar of Mail") |
 | `GET overview` | (since 1.18.0, feature `overview`) | `todo`, `recent`, `memories`, `memoryPicks` (since 1.28.0), `people`, `places`, `activity`, `storage` — the start of Drive in one request (see "Overview") |
@@ -84,7 +84,7 @@ reaches `GET frame` (the photo frame, since 1.7.0) and nothing else (`403 forbid
 | `POST nodes` | `{ parentId, name, rename? }` | `node` (a folder; `409 exists`, or a free name with `rename`) |
 | `PATCH nodes/<id>` | `{ name?, parentId? }` | `node` — rename / move, also into another area one writes to (a vault's folder never moves since 1.11.0: `400 invalid { field: 'parentId' }`) |
 | `PATCH nodes/<id>` | `{ deleteAt: <ISO \| ms> \| null, device? }` (since 1.5.0, alone — not with `name` / `parentId`) | `node` — set the mark exactly / end it (see "Delete later") |
-| `DELETE nodes/<id>` | `everywhere=1` (since 1.2.0) | `{ id, trashed }` — into the trash; with `everywhere=1` also `wipe { id, devices, files }` (see "Delete on all devices") |
+| `DELETE nodes/<id>` | `everywhere=1` (since 1.2.0) | `{ id, trashed }` — into the trash; with `everywhere=1` also `wipe { id, devices, files }` (see "Delete on all devices"). A node of a vault (since 1.37.0): gone for good, `purged: true`; the vault's own folder `403 { reason: 'vault_delete' }` (see "Deleting in a vault") |
 | `DELETE nodes/<id>` | `after=<seconds>` (1 … 31 536 000), `device?` (since 1.5.0) | `{ id, marked: true, deleteAt, node }` — into the trash later (see "Delete later"); `after=0` is the plain delete |
 | `GET nodes/<id>/content` | | `{ url, name, mime, size, mediaId }` — `url` signed for the viewer, 1 h; an empty file (since 1.5.0): `{ url: 'data:<mime>;base64,', size: 0, mediaId: null, empty: true }`; a file the virus scan holds back (since 1.19.0): `423 scan_pending \| quarantined \| scan_blocked { scan }`; since 1.20.0 an app in the home network also gets `lan { url, sha256, tlsSha256, exp }` when a home gateway holds the file (send `X-GC-Local` / `?local=`, see "Home cache"); the viewers of pictures and videos (since 1.21.0: portal, apps) stream from `url` or the app's media route with `Range` (206 / 416, the stored type) |
 | `GET offline` · `PUT nodes/<id>/offline` · `DELETE nodes/<id>/offline` | (since 1.20.0, feature `offline`) | "offline verfügbar": `{ items }` / `{ node }` with `offline`, `offlineAt` / `{ id, offline: false, removed }` (see "Home cache") |
@@ -95,8 +95,8 @@ reaches `GET frame` (the photo frame, since 1.7.0) and nothing else (`403 forbid
 | `POST uploads/check` | `{ parentId, name, sha256?, size? }` | `{ exists, same, node }` — `same`: no need to upload (two empty files are the same, also without `sha256`) |
 | `POST uploads/commit` | `{ mediaId, parentId, name, baseRev?, mtime?, onConflict?: 'rename' \| 'version', text?, entropy?, takenAt?, durationMs? }` — `durationMs` (since 1.25.0): how long a video runs, in ms (kept for a `video/*` only; 0 or more than 7 days: unknown; not a number: `400 invalid`, `field: 'durationMs'`; a new version without it: unknown again); `takenAt` (since 1.7.0): when the picture or video was taken, ISO-8601 or ms (else `400 invalid`, `field: 'takenAt'`; more than a day ahead or before 1900: ignored); — `text`: recognised text of a scan (≤ 100 000 characters, searchable); an empty file (since 1.5.0): `{ parentId, name, size: 0, mime?, sha256?, … }` without `mediaId`; `entropy` (since 1.6.0, optional): how random the device found the bytes, 0–8 bits per byte (else `400 invalid`, `field: 'entropy'`); into a vault (since 1.9.0): `{ mediaId, parentId, encrypted: true, nameCipher, keyVersion, name?, … }` — see "Vault folders" | `{ node, created }` |
 | `GET changes` | `since`, `limit` (≤ 1000) | `{ changes [{ seq, op, areaId, nodeId, at, by, device, node }], next, more }` — since 1.19.0 also `op: 'scan'` (the virus scan's state of the file changed, see "Virus scan") |
-| `GET trash` | `area?` | `items` (the deleted node with `from`, folders with `size`, `files`) |
-| `POST trash/<id>/restore` | | `node` (a free name; the area's top when its folder is gone) |
+| `GET trash` | `area?` | `items` (the deleted node with `from`, folders with `size`, `files`; since 1.37.0 never a node of a vault) |
+| `POST trash/<id>/restore` | | `node` (a free name; the area's top when its folder is gone); a node of a vault: `404` (since 1.37.0) |
 | `DELETE trash/<id>` | | `{ id, files }` — gone for good (wipes stay) |
 | `GET wipes` | | `{ wipes [{ id, wipeId, nodeId, name, sha256, size, mime, createdAt }], more }` — this device's, oldest first, ≤ 500 (since 1.2.0) |
 | `POST wipes/done` | `{ ids: [<entry id>, …] }` (≤ 1000) | `{ done, wipes }` — this device handled them (since 1.2.0) |
@@ -108,7 +108,7 @@ reaches `GET frame` (the photo frame, since 1.7.0) and nothing else (`403 forbid
 | `POST links` | `{ nodeId, mode: 'view' \| 'download' \| 'upload', expires: '1d' \| '7d' \| '30d' \| 'never', pin?, maxFiles?, maxBytes? }` | `link` (with `url`) |
 | `POST links` | `{ nodeIds: [id, …], mode?: 'view' \| 'download', expires?, pin?, note?, title? }` (since 1.12.0, feature `multiLink`) | `link` with `nodeIds`, `count` — one link for 2 … 20 files (see "Several at once") |
 | `POST zip` | `{ ids, name? }` (since 1.12.0, feature `zip`) | `{ url, name, expiresAt, files, skipped }` — see "Several at once" |
-| `POST ops/check` | `{ op, ids, target? }` (since 1.12.0, feature `bulk`) | `{ items, files, folders, bytes, conflicts, conflictsMore, merges, blocked, quota, limit, tooMany }` |
+| `POST ops/check` | `{ op, ids, target? }` (since 1.12.0, feature `bulk`) | `{ items, files, folders, bytes, conflicts, conflictsMore, merges, blocked, quota, limit, tooMany }`; for `op: 'trash'` since 1.37.0 also `forGood` (how many are nodes of a vault — they go for good, no undo) |
 | `POST ops` | `{ op: 'move' \| 'copy' \| 'trash' \| 'restore' \| 'purge', ids, target?, onConflict?: 'version' \| 'rename' \| 'skip' }` | `{ op }` — at once (since 1.12.2), with `files` (≤ 50) |
 | `GET ops` | `state?`, `files?` (since 1.12.1) | `{ ops }` — mine (without `state`: running and ended in the last hour; `files=1`: at most 50 files a job) |
 | `GET ops/<id>` · `DELETE ops/<id>` · `POST ops/<id>/undo` | `?files=1` (GET, since 1.12.1) | `{ op }` — the job (with `files`, `filesMore`), cancel it, undo it (at once, with `files`, since 1.12.2) |
@@ -120,7 +120,7 @@ reaches `GET frame` (the photo frame, since 1.7.0) and nothing else (`403 forbid
 | `GET guard/incidents/<id>` | | `{ incident, entries [{ op, name, oldName, nodeId, at, flags }] }` (≤ 500) |
 | `POST guard/incidents/<id>/release` | | `{ incident, restored: 0, trashed: 0 }` — a false alarm: the device may write again |
 | `POST guard/incidents/<id>/undo` | | `{ incident, restored, trashed, failed }` — every file back to how it was before, then released |
-| `GET nodes/<id>/timetravel` | `at` (ISO or ms, before now) (since 1.7.0) | `{ at, historySince, restore, revert, trash, move, sample [{ op, name, path }] (≤ 20), limited, lost, ops, max }` — the preview, changes nothing (see "Time travel") |
+| `GET nodes/<id>/timetravel` | `at` (ISO or ms, before now) (since 1.7.0) | `{ at, historySince, restore, revert, trash, move, sample [{ op, name, path }] (≤ 20), limited, lost, ops, max, forGood }` — the preview, changes nothing (see "Time travel"); `forGood: true` (since 1.37.0) for a folder of a vault: what `trash` counts goes for good |
 | `POST nodes/<id>/timetravel` | `{ at }` | `{ at, before, restored, reverted, trashed, moved, failed, lost }` |
 | `POST nodes/<id>/office` | | since 1.9.0: `{ url, mode, expiresAt }` — see "Office in the browser" |
 | `GET\|POST vaults`, `vaults/<id>/…` | | since 1.9.0 — see "Vault folders" |
@@ -1196,12 +1196,12 @@ characters, also the file name on a NAS). In a vault:
 A device of someone who no longer reads the area (a person left the family or the team, a parent may no longer look
 in) is revoked on the next request about the vault — its wraps are deleted, `needsRotation` turns on. The rotation
 gives new files the new key; older files stay readable for those who had the old one (every device keeps every
-version it got). A file whose folder is gone comes back from the trash into the vault's folder (`409 { reason:
-'vault_trashed' }` while that is in the trash too); purging the vault's folder deletes its keys.
+version it got). Since 1.37.0 nothing of a vault goes into the trash (see "Deleting in a vault"); the vault's folder
+goes only with "Tresor löschen", which deletes its keys.
 
 **Vaults apart (since 1.11.0, feature `vaultsApart`):** the vaults are in the apps' menu and the portal's menu only, not
 among the files. Every vault folder lies in the **top folder of its area**: `POST vaults` puts it there, it cannot be
-moved (renamed and deleted it can), a restore from the trash and the time travel leave it there. Vault folders an older
+moved (renamed it can; deleted only by "Tresor löschen" since 1.37.0), the time travel leaves it there. Vault folders an older
 version left in a folder below move there on the first start of 1.11.0 and whenever the background run finds one
 (idempotent; each in a transaction of its own): the paths of its files follow (`gc.media.move` — on a NAS a rename), the
 history (`node_log`) and the change log get a `move`, the readers of the area the live event `changed`. Nothing of the
@@ -1261,14 +1261,15 @@ before the rows, as with `DELETE trash/<id>`).
 GET    vaults/<id>/summary        → { summary: { vaultId, nodeId, areaId, scope: 'mine'|'family'|'team'|'child', files,
                                     folders, bytes (live), versions: { count, bytes }, trash: { files, bytes } (in the trash
                                     or hidden), people (persons with an approved device), devices (approved), keyless (no
-                                    approved device), canDelete, ways: ['device', 'recovery', 'manage'] (what the viewer
-                                    may use; 'device' = the person has an approved device of it), local: [Blocking] } }
+                                    approved device), canDelete, ways: ['device', 'member', 'recovery', 'manage'] (what
+                                    the viewer may use; 'device' and 'member' = the person has an approved device of it),
+                                    local: [Blocking] } }
 POST   vaults/<id>/challenge      { deviceId } → { challenge, expiresAt } — the device's proof, the same as
                                     POST vaults/<id>/local/challenge (HPKE to the device's public key, info
                                     "gcdrive-v1:local-proof:<vaultId>:<deviceId>", 60 seconds, once)
 DELETE vaults/<id>                { confirm: 'DELETE', deviceId?, proof?, recoveryAuth? }
 POST   vaults/<id>/delete         (the same body — for clients that send no body with DELETE)
-                                  → { deleted: true, vaultId, nodeId, files, folders, bytes, via: 'device'|'recovery'|'manage' }
+                                  → { deleted: true, vaultId, nodeId, files, folders, bytes, via: 'device'|'recovery'|'member'|'manage' }
 
 Blocking = { nodeId, parentId, nameCipher, keyVersion, deviceId, deviceName, platform, deviceState, state:
              'local'|'moving'|'returning', since }
@@ -1276,17 +1277,25 @@ Blocking = { nodeId, parentId, nameCipher, keyVersion, deviceId, deviceName, pla
 
 Who: the **write right** in the vault's area (archived: 403) and one of
 
-* `deviceId` + `proof`: an approved vault device of the person, the proof from the challenge above (a stolen login
-  token alone cannot delete a vault);
-* `recoveryAuth`: the recovery key's proof (as for `…/approve` with `via: 'recovery'`);
-* none of them: only when **no device of the vault is approved any more** (`keyless`) and the person **manages** the
-  area (role `manage`: "Meine Dateien", a child's own folder, a team folder's managers) or — in a family's area, which
-  has no manager (since 1.36.0) — is a **parent of the family** (group role `parent` in GateControl's family group, the
-  same source as the parents' look into a child's folder). The way is `'manage'` in both cases (`summary.ways`, `via`);
-  a child or another member of the family gets `403 { reason: 'manage' }` and needs the recovery key.
+* `deviceId` + `proof`: an approved vault device of the person, the proof from the challenge above → `via: 'device'`;
+* `recoveryAuth`: the recovery key's proof (as for `…/approve` with `via: 'recovery'`) → `via: 'recovery'`;
+* none of them (`confirm` alone), since 1.37.0 (feature `vaultPurge`): the person has **an approved device of this
+  vault** — any of theirs, the request need not come from it → `via: 'member'`;
+* none of them: the person **manages** the area (role `manage`: "Meine Dateien", a child's own folder, a team folder's
+  managers) or — in a family's area, which has no manager (since 1.36.0) — is a **parent of the family** (group role
+  `parent` in GateControl's family group, the same source as the parents' look into a child's folder) → `via:
+  'manage'`. Until 1.36.x only when **no device of the vault was approved any more** (`keyless`); since 1.37.0 also while
+  devices are approved.
+
+Everyone else (a child or another member without an approved device of the vault, not a manager nor a parent) needs the
+recovery key: `403 { reason: 'device' }` (keyless: `{ reason: 'manage' }`). `member` comes before `manage` when both
+apply. Security trade-off (1.37.0): the ways `member` and `manage` take no key, so a stolen login token of such a person
+is enough to delete a vault (not to read it) — before, it took a device's key or the recovery key. Write right,
+confirmation, the push to the others and the log stay.
 
 Answers: `400 invalid { field: 'confirm' }` (the word is `DELETE` in every language — the apps ask for the name or
-„LÖSCHEN“ / "DELETE" themselves); `403 forbidden { reason: 'device' }` (no or not an approved device of the person),
+„LÖSCHEN“ / "DELETE" themselves); `403 forbidden { reason: 'device' }` (`deviceId` not an approved device of the person;
+without `deviceId`: no device of the person, not a manager nor a parent),
 `{ reason: 'proof' }` (a wrong, old or used proof — ask for a new challenge), `{ reason: 'recovery_auth' }`, `{ reason:
 'manage' }` (keyless, not a manager nor a parent of the family); `404 not_found` (gone, or not readable); `409 local_only { reason: 'vault_delete',
 nodeId, deviceId, deviceName, state (the first), folders: [Blocking] }` while a folder lies on a device only (not for a
@@ -1298,6 +1307,35 @@ event `changed`; the live event `vault` `{ vault, event: 'deleted', node }` to e
 but the one who deleted it, body without the vault's name (who, and whether it was the family's or a team folder's),
 `data.drive = { vault, node, area, event: 'deleted', nameCipher }` — an app that still holds a key may show the name.
 Apps drop their offline copies and keys of the vault on either. Logged: `vault deleted <via>` (no ids, no names).
+
+### Deleting in a vault (since 1.37.0, feature `vaultPurge`)
+
+Nothing of a vault goes into the trash (`server/nodes.js` `purgeTree`). Every delete of a node of a vault removes it
+and everything below it **at once and for good** — the media of the files and of their versions in the storage (also on
+a NAS or in S3), the versions, the history, offline marks, the home cache's uses — on every way:
+
+* `DELETE nodes/<id>` (also `?everywhere=1`: the wipe as before) → `{ id, trashed (the nodes that went), purged: true }`;
+  an older app that means "into the trash" gets the same — the server decides;
+* `ops` `trash` (bulk): `POST ops/check` says `forGood` (how many of the ids are nodes of a vault); the job's steps of
+  them have no undo (a job of only those: no `undoUntil`; a mixed one: the undo skips them, reason `gone`);
+* a mark (`DELETE nodes/<id>?after=`, `PATCH { deleteAt }`) that comes due;
+* the time travel of a folder of a vault: what is new since goes for good (preview `forGood: true`; its undo cannot bring
+  it back);
+* `POST vaults/<id>/local/<nodeId>/forget` ("Platzhalter entfernen": the empty folder goes for good) and `…/undo` (what
+  lay in the trash before the move goes for good instead of back into the trash);
+* the ransomware protection's undo trashes what an incident made — in a vault: for good.
+
+The change log has `delete` and then `purge` of the deleted node (`node: null`); the live event `changed` as ever. The
+ransomware protection's journal counts each delete as before (a row `delete`; the area's total counts it). The vault's
+own folder is never deleted this way: `DELETE nodes/<id>`, a mark and `ops` trash answer `403 { reason: 'vault_delete'
+}` — only `DELETE vaults/<id>` (above); so does a folder that still holds a vault (an older layout, until the background
+run moved it to the top). A node of a vault does not come out of the trash (`POST trash/<id>/restore` and `ops`
+`restore`: `404 not_found`) and `GET trash` lists none. What lay there from an older version goes for good at the first
+start (and in the housekeeping every 5 minutes: e.g. from an undo of "Nur auf diesem Gerät"), logged as `vault trash
+purged <batches> <files>`.
+
+For the apps: with `vaultPurge` in `GET me` `features`, say „Endgültig löschen“ (not „In den Papierkorb“) for nodes of a
+vault, warn that there is no trash and no undo, and offer no undo for them.
 
 ### Only on this device (Nur auf diesem Gerät, since 1.32.0, feature `vaultLocal`)
 

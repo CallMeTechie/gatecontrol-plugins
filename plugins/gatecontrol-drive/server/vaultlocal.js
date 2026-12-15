@@ -25,8 +25,8 @@
 // Back: POST …/return → state returning (lease as above); only the GateControl device of that request may upload into
 // the folder; POST …/return/commit { deviceId, proof, count } → a plain folder again. "Platzhalter entfernen" (the
 // device is lost): POST …/forget — from the device itself with the proof, or from another approved device of the person
-// without one (then only after the 24 hours) — the placeholder goes into the trash as an empty folder; a push to every
-// device of the person.
+// without one (then only after the 24 hours) — the placeholder goes as an empty folder (since 1.37.0 for good: nothing
+// of a vault goes into the trash — nodes.purgeTree); a push to every device of the person.
 
 const crypto = require('node:crypto');
 const store = require('./store');
@@ -482,7 +482,7 @@ async function hide(ctx, node, area, rows) {
 
 /**
  * POST vaults/<id>/local/<nodeId>/undo { deviceId } → { local: null, restored } — within the 24 hours: the content comes
- * back as it was (paths, the trash entries of then). Only from the device with the copy; not once something of a return
+ * back as it was (paths; what lay in the trash then goes for good — since 1.37.0 nothing of a vault is kept there). Only from the device with the copy; not once something of a return
  * is on the server again (409 conflict { reason: 'not_empty' }).
  */
 async function undo(ctx, id, nodeId, body) {
@@ -502,7 +502,9 @@ async function undo(ctx, id, nodeId, body) {
     for (const part of store.chunks(back.map((x) => x.id), 90)) {
       await store.run(ctx.gc, `UPDATE nodes SET deleted_at = NULL, deleted_by = NULL, trash_id = NULL WHERE id IN (${store.marks(part.length)})`, part);
     }
-    await store.run(ctx.gc, 'UPDATE nodes SET trash_id = local_trash, local_trash = NULL WHERE trash_id = ? AND local_trash IS NOT NULL', [node.id]);
+    // what lay in the trash before the move (from before 1.37.0) does not go back there: it goes for good
+    const old = hidden.filter((x) => x.local_trash != null);
+    if (old.length) await nodes.purgeRows(ctx.gc, old);
     await store.run(ctx.gc, 'DELETE FROM vault_local WHERE node_id = ?', [node.id]);
     for (const x of back) if (x.parent_id === node.id) await nodes.log(ctx.gc, area.id, x.id, 'restore', ctx);
     await nodes.log(ctx.gc, area.id, node.id, 'local', ctx);
@@ -556,7 +558,8 @@ async function finishReturn(ctx, id, nodeId, body) {
  * POST vaults/<id>/local/<nodeId>/forget { deviceId, proof? } → { forgotten, trashed } — "Platzhalter entfernen" (the
  * device is lost): from the device itself with the proof, or from another approved device of the person without one —
  * then only once the 24 hours are over (409 conflict { reason: 'purge_pending', purgeAt }). What still lies hidden goes
- * for good; the placeholder (and what an interrupted return left in it) goes into the trash. A push to every device.
+ * for good; the placeholder (and what an interrupted return left in it) too — since 1.37.0 not into the trash (nothing
+ * of a vault goes there: nodes.purgeTree; `trashed` counts what went). A push to every device.
  */
 async function forget(ctx, id, nodeId, body) {
   const b = body && typeof body === 'object' ? body : {};

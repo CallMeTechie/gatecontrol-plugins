@@ -224,3 +224,70 @@ test('portal: folders „Nur auf diesem Gerät“ — „Noch nicht möglich“ 
     } finally { w.stop(); }
   });
 });
+
+// 1.37.0: "Tresor löschen" from a browser that is not approved — a person with an approved device elsewhere types
+// „LÖSCHEN“ (way 'member', no recovery key); a file deleted in a vault: „Endgültig löschen“, never the trash.
+test('portal: a browser that is not approved — with an approved device elsewhere „LÖSCHEN“ suffices (1.37.0)', async () => {
+  await withHost({}, async (host, c) => {
+    const a = c.as(ANNA);
+    const w1 = createWindow(portalHtml(), frameGc(host, ANNA, new Map()));
+    const $1 = (id) => w1.document.getElementById(id);
+    try {
+      w1.run();
+      await openMine($1);
+      await makeInUi($1, 'Ausweise');
+    } finally { w1.stop(); }
+    const v = (await a('GET', 'vaults')).json.vaults[0];
+    // another browser of Anna's (its own key store): not approved for the vault
+    const w = createWindow(portalHtml(), frameGc(host, ANNA, new Map()));
+    const $ = (id) => w.document.getElementById(id);
+    try {
+      w.run();
+      await until('the app', () => !$('dp-app').hidden && navItem($('dp-nav'), 'Meine Dateien'));
+      const row = await until('the row', () => $('dp-nav').querySelectorAll('.dp-tree-row').find((r) => textOf(r).includes('Verschlüsselt')));
+      row.dispatchEvent({ type: 'contextmenu' });
+      click(await until('the menu', () => byText($('dp-dialog'), 'span', 'Tresor löschen …') && $('dp-dialog')), 'Tresor löschen …');
+      await until('the dialog', () => textOf($('dp-dialog')).includes('Weil eines deiner Geräte für ihn freigegeben ist'));
+      assert.equal($('dp-dialog').querySelectorAll('textarea').length, 0, 'no recovery key asked');
+      await confirmWith($, 'LÖSCHEN', 'Tresor löschen?');
+      await until('deleted', () => textOf($('dp-toast')).includes('Der Tresor wurde gelöscht.'));
+      assert.equal((await a('GET', `vaults/${v.id}`)).status, 404);
+    } finally { w.stop(); }
+  });
+});
+
+test('portal: a folder in a vault — „Endgültig löschen“ with the warning, gone at once, not in the trash (1.37.0)', async () => {
+  await withHost({}, async (host, c) => {
+    const a = c.as(ANNA);
+    const keys = new Map();
+    const w = createWindow(portalHtml(), frameGc(host, ANNA, keys));
+    const $ = (id) => w.document.getElementById(id);
+    try {
+      w.run();
+      await openMine($);
+      await makeInUi($, 'Privat');
+      const v = (await a('GET', 'vaults')).json.vaults[0];
+      const kp = [...keys.values()][0];
+      const raw = await VC.exportPublic(kp.publicKey);
+      const dev = await VC.deviceId(raw);
+      const wrap = (await a('GET', `vaults/${v.id}/keys`, null, { deviceId: dev })).json.keys[0].wrap;
+      const tk = await VC.unwrapKey(wrap, kp.privateKey, raw, v.id, 1);
+      const sub = (await a('POST', 'nodes', { parentId: v.nodeId, encrypted: true, nameCipher: await VC.encryptName(tk, v.id, 1, 'Kontoauszüge'), keyVersion: 1 })).json.node;
+      navItem($('dp-nav'), 'Privat').click();
+      await until('inside', () => textOf($('dp-crumbs')).includes('Privat'));
+      const card = await until('the folder', () => $('dp-main').querySelectorAll('.dp-card').find((x) => textOf(x).includes('Kontoauszüge')));
+      card.querySelector('.dp-more').click();
+      await until('menu', () => byText($('dp-dialog'), 'span', 'Endgültig löschen'));
+      assert.equal(byText($('dp-dialog'), 'span', 'In den Papierkorb'), undefined, 'no trash in a vault');
+      byText($('dp-dialog'), 'span', 'Endgültig löschen').parentNode.click();
+      await until('confirm', () => textOf($('dp-dialog')).includes('Endgültig löschen?'));
+      const d = textOf($('dp-dialog'));
+      for (const x of ['„Kontoauszüge“', 'sofort und unwiderruflich gelöscht', 'kommt nicht in den Papierkorb']) assert.ok(d.includes(x), x);
+      assert.equal(d.includes('Tage'), false);
+      $('dp-dialog').querySelectorAll('button').find((b) => b.className.includes('dp-btn-danger')).click();
+      await until('deleted', () => textOf($('dp-toast')).includes('„Kontoauszüge“ wurde endgültig gelöscht.'));
+      assert.equal((await a('GET', `nodes/${sub.id}`)).status, 404);
+      assert.deepEqual((await a('GET', 'trash')).json.items, []);
+    } finally { w.stop(); }
+  });
+});

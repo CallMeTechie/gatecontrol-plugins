@@ -157,6 +157,64 @@ async function connectGateway(gc, { name, target_index, apiKey }) {
   return store.createGateway(gc, { name, target_index, apiKey: key, enabled: true });
 }
 
+/** Errors worth a second try right after "Im Smart Home einbinden": the new route may not be on the gateway yet. */
+function transient(e) {
+  const c = String((e && e.code) || '');
+  return c === 'DECONZ_UNREACHABLE' || c === 'DECONZ_BAD_RESPONSE' || /^DECONZ_HTTP_/.test(c);
+}
+
+/** Does this key still open the gateway behind target `index`? (a full config answer; an error answer or a refusal: no) */
+async function keyWorks(gc, index, apiKey) {
+  try {
+    const c = await createClient(gc, { index, apiKey, timeoutMs: 8000 }).getConfig();
+    return !!c && typeof c === 'object' && !Array.isArray(c);
+  } catch { return false; }
+}
+
+/**
+ * "Im Smart Home einbinden" on a GateControl gateway (hook connectFromGateway, GateControl ≥ 1.351.0): GateControl
+ * assigned the route to deCONZ on that gateway as target `index` and unlocked deCONZ for 60 s. Fetch the API key
+ * right away and create the gateway named like the GateControl gateway — or, when a gateway already uses this
+ * target, keep it (and its name) and only renew its key when the old one no longer works. Then a first sync.
+ * Throws codeError (DECONZ_LINK_BUTTON_NOT_PRESSED, DECONZ_UNREACHABLE, SMARTHOME_NO_TARGET …).
+ * @returns {Promise<{gateway:{id,name,created}, counts:object}>}
+ */
+async function connectFromGateway(gc, { index, name }, opts = {}) {
+  if (!Number.isInteger(index) || index < 0 || index >= 32) throw codeError('INVALID', 'invalid target index');
+  const label = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, 100) || 'Gateway';
+  const tries = Number.isInteger(opts.tries) ? opts.tries : 4;
+  const wait = opts.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const existing = (await store.listGateways(gc)).find((g) => g.target_index === index) || null;
+  let key = null;
+  if (existing) {
+    const old = await store.apiKeyOf(gc, existing.id);
+    if (old && await keyWorks(gc, index, old)) key = old;
+  }
+  let fresh = null;
+  for (let i = 0; !key && !fresh; i++) {
+    try {
+      fresh = (await createClient(gc, { index, timeoutMs: 8000 }).acquireApiKey()).apiKey;
+    } catch (e) {
+      if (!transient(e) || i + 1 >= tries) throw e;
+      await wait(3000);
+    }
+  }
+  let gw;
+  let created = false;
+  if (existing) {
+    const patch = { enabled: true };
+    if (fresh) patch.apiKey = fresh;
+    gw = await store.updateGateway(gc, existing.id, patch);
+  } else {
+    gw = await store.createGateway(gc, { name: label, target_index: index, apiKey: fresh, enabled: true });
+    created = true;
+  }
+  let counts = {};
+  try { counts = (await syncGateway(gc, gw.id)).counts || {}; } catch (e) { gc.log.warn('first sync after connecting failed', (e && (e.code || e.message)) || e); }
+  gc.log.info(`gateway "${gw.name}" ${created ? 'connected' : 'updated'} from GateControl (target #${index + 1})${fresh ? ', new API key' : ''}`);
+  return { gateway: { id: gw.id, name: gw.name, created }, counts };
+}
+
 // deCONZ sensor state keys that mean "alarm" (ZHAWater, ZHAFire, ZHACarbonMonoxide, ZHAAlarm).
 const ALARM_KEYS = [['water', 'water'], ['fire', 'smoke'], ['carbonmonoxide', 'co'], ['alarm', 'alarm']];
 
@@ -440,6 +498,6 @@ async function syncAll(gc) {
 
 module.exports = {
   xyFromHueSat,
-  connectGateway, syncGateway, syncGatewayFull, setResourceState, renameResource, findFocus, testGateway, gatewayTargets, targetLabel, syncAll, clientForGateway,
+  connectGateway, connectFromGateway, syncGateway, syncGatewayFull, setResourceState, renameResource, findFocus, testGateway, gatewayTargets, targetLabel, syncAll, clientForGateway,
   capsFromLight, sensorReading, sensorObservation, lightKind, sensorKind, validatePatch, thermostatOf, thermostatConfig,
 };

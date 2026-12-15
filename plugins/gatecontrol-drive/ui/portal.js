@@ -1036,7 +1036,7 @@
     var k = kindOf(n);
     var items = [];
     var item = function (ic, label, fn, danger) { items.push(h('button', { type: 'button', class: danger ? 'is-danger' : '', on: { click: function () { closeDialog(); fn(); } } }, [icon(ic), h('span', { text: label })])); };
-    if (n.encrypted) { vaultActions(n, write, item); return; }
+    if (n.encrypted) { vaultActions(n, write, item, items); return; }
     // held back by the virus scan (since 1.19.0): nothing that opens, downloads or shares it
     var held = scanBlocked(n);
     if (n.isDir) item('folder', T('p.open'), function () { openNode(n); });
@@ -1061,8 +1061,9 @@
     dialog(n.name, [scanNote(n), n.deleteAt ? h('div', { class: 'dp-note' }, [icon('info'), h('span', { text: markText(n) })]) : null, h('div', { class: 'dp-menu' }, items)],
       { sub: n.isDir ? T('p.folder') : fmtSize(n.size) + ' · ' + fmtDate(n.mtime || n.updatedAt) });
   }
-  /** The menu of a vault's node: open / download (decrypted here), rename, versions, the trash — nothing shared. */
-  function vaultActions(n, write, item) {
+  /** The menu of a vault's node: open / download (decrypted here), rename, versions, „Endgültig löschen“ — nothing shared.
+   * (`items`: the menu's buttons — 1.37.0, the menu ⋯ of a vault's node threw before.) */
+  function vaultActions(n, write, item, items) {
     var unlocked = !!(V && V.keysOf(n.vaultId));
     if (n.isDir) item('folder', T('p.open'), function () { openNode(n); });
     else if (unlocked) {
@@ -1072,7 +1073,8 @@
     if (S.links && S.links.node) item('link', T('p.copy_link'), function () { copyText(nodeLink(n.id)); });
     if (write && unlocked) item('edit', T('p.rename'), function () { V.rename(n); });
     if (!n.isDir && unlocked) item('history', T('p.versions'), function () { versions(n); });
-    if (write) item('trash', T('p.to_trash'), function () { toTrash(n); }, true);
+    // nothing of a vault goes into the trash (1.37.0): „Endgültig löschen“
+    if (write) item('trash', T('p.v.purge'), function () { toTrash(n); }, true);
     dialog(nm(n), [h('div', { class: 'dp-note' }, [icon('lock'), h('span', { text: T('p.v.node_note') })]), h('div', { class: 'dp-menu' }, items)],
       { sub: n.isDir ? T('p.folder') : fmtSize(n.size) + ' · ' + fmtDate(n.mtime || n.updatedAt) });
   }
@@ -1115,11 +1117,19 @@
   function toTrash(n) {
     // "also on all my devices" (wipes, since 1.2.0): only when Drive knows devices of mine — the browser keeps no copies
     var everywhere = h('input', { type: 'checkbox' });
+    // a node of a vault (1.37.0): no trash — gone at once and for good, the dialog says so
+    var vault = !!n.encrypted;
     var extra = S.meDevices > 0 ? [h('label', { class: 'dp-check' }, [everywhere, h('span', { text: P('p.everywhere', S.meDevices) })]),
-      h('p', { class: 'dp-hint', text: T('p.everywhere_hint') })] : null;
-    confirmDialog(T('p.to_trash'), T(n.isDir ? 'p.to_trash_folder' : 'p.to_trash_file', { name: nm(n), days: (S.meSettings && S.meSettings.trashDays) || 30 }), T('p.to_trash'), function () {
+      h('p', { class: 'dp-hint', text: T(vault ? 'p.v.purge_everywhere_hint' : 'p.everywhere_hint') })] : null;
+    var title = vault ? T('p.v.purge_title') : T('p.to_trash');
+    var text = vault ? T(n.isDir ? 'p.v.purge_folder' : 'p.v.purge_file', { name: nm(n) })
+      : T(n.isDir ? 'p.to_trash_folder' : 'p.to_trash_file', { name: nm(n), days: (S.meSettings && S.meSettings.trashDays) || 30 });
+    confirmDialog(title, text, vault ? T('p.v.purge') : T('p.to_trash'), function () {
       var all = !!(extra && everywhere.checked);
-      return api('DELETE', 'nodes/' + n.id, null, all ? { everywhere: 1 } : null).then(function () { reload(); loadStorage(); if (n.isDir) refreshTree([n.areaId]); if (n.encrypted && V) V.load().then(renderNav, function () {}); toast(T(all ? 'p.trashed_everywhere' : 'p.trashed', { name: nm(n) })); });
+      return api('DELETE', 'nodes/' + n.id, null, all ? { everywhere: 1 } : null).then(function () {
+        reload(); loadStorage(); if (n.isDir) refreshTree([n.areaId]); if (vault && V) V.load().then(renderNav, function () {});
+        toast(T(vault ? (all ? 'p.v.purged_everywhere' : 'p.v.purged') : (all ? 'p.trashed_everywhere' : 'p.trashed'), { name: nm(n) }));
+      });
     }, true, extra);
   }
 
@@ -2677,14 +2687,14 @@
         if (!total) { out.appendChild(h('p', { class: 'dp-hint', text: T('p.tt_nothing') })); return; }
         out.appendChild(h('ul', { class: 'dp-tt-list' }, [
           r.restore ? h('li', { text: P('p.tt_restore', r.restore) }) : null, r.revert ? h('li', { text: P('p.tt_revert', r.revert) }) : null,
-          r.move ? h('li', { text: P('p.tt_move', r.move) }) : null, r.trash ? h('li', { text: P('p.tt_trash', r.trash) }) : null]));
+          r.move ? h('li', { text: P('p.tt_move', r.move) }) : null, r.trash ? h('li', { class: r.forGood ? 'dp-err' : null, text: (r.forGood ? P('p.tt_purge', r.trash) : P('p.tt_trash', r.trash)) }) : null]));
         if (r.sample && r.sample.length) {
           out.appendChild(h('div', { attrs: { style: 'overflow-x:auto' } }, h('table', { class: 'dp-table' }, [h('tbody', null, r.sample.map(function (x) {
             return h('tr', null, [h('td', { text: T('p.tt_op_' + x.op) }), h('td', { text: x.path || x.name })]);
           }))])));
         }
         if (r.ops > r.max) { out.appendChild(h('p', { class: 'dp-err', text: T('p.tt_too_many', { max: r.max }) })); return; }
-        out.appendChild(h('p', { class: 'dp-hint', text: T('p.tt_safe') }));
+        out.appendChild(h('p', { class: 'dp-hint', text: T(r.forGood && r.trash ? 'p.tt_safe_vault' : 'p.tt_safe') }));
         run.disabled = false;
       }, function (e) { clear(out); err.textContent = errText(e); });
     };
@@ -2699,7 +2709,8 @@
       }, function (e) { run.disabled = false; err.textContent = errText(e); });
     };
     input.addEventListener('change', look);
-    dialog(T('p.tt_title', { name: folder.name || (areaOf(S.areaId) || {}).label || '' }), [h('p', { class: 'dp-hint', text: T('p.tt_hint') }),
+    // in a vault (1.37.0) what is new since goes for good — no trash there
+    dialog(T('p.tt_title', { name: folder.name || (areaOf(S.areaId) || {}).label || '' }), [h('p', { class: 'dp-hint', text: T(folder.encrypted ? 'p.tt_hint_vault' : 'p.tt_hint') }),
       h('label', { class: 'dp-field' }, [h('span', { class: 'dp-label', text: T('p.tt_when') }), input]), out, err,
       h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), run])], { wide: true });
     look();
@@ -2709,7 +2720,7 @@
   function ttDone(folder, r) {
     var err = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
     dialog(T('p.tt_done'), [h('ul', { class: 'dp-tt-list' }, [
-      h('li', { text: P('p.tt_restore', r.restored) }), h('li', { text: P('p.tt_revert', r.reverted) }), h('li', { text: P('p.tt_move', r.moved) }), h('li', { text: P('p.tt_trash', r.trashed) }),
+      h('li', { text: P('p.tt_restore', r.restored) }), h('li', { text: P('p.tt_revert', r.reverted) }), h('li', { text: P('p.tt_move', r.moved) }), h('li', { text: (folder.encrypted ? P('p.tt_purge', r.trashed) : P('p.tt_trash', r.trashed)) }),
       r.failed ? h('li', { class: 'dp-err', text: P('p.tt_failed', r.failed) }) : null]), err,
       h('div', { class: 'dp-actions' }, [btn(T('p.tt_undo'), function () {
         api('POST', 'nodes/' + folder.id + '/timetravel', { at: r.before }).then(function () { closeDialog(); reload(); loadStorage(); toast(T('p.tt_undone')); }, function (e) { err.textContent = errText(e); });

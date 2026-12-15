@@ -3,7 +3,7 @@
 // Time travel ("Zeitreise", since 1.7.0): a folder back to how it was at a time.
 //
 //   GET  nodes/<folderId>/timetravel?at=<ISO>   the preview — changes nothing
-//        → { at, historySince, restore, revert, trash, move, sample: [{ op, name, path }], limited, lost, ops, max }
+//        → { at, historySince, restore, revert, trash, move, sample: [{ op, name, path }], limited, lost, ops, max, forGood }
 //   POST nodes/<folderId>/timetravel { at }     the run
 //        → { at, before, restored, reverted, trashed, moved, failed, lost }
 //
@@ -15,7 +15,9 @@
 //   move     a name or folder that changed since (node_log, written since history_since): the name and folder of then;
 //            a node that came into the folder from elsewhere goes back there (when that folder is still there and the
 //            person may write in it, else into the trash)
-//   trash    new since then (or in the trash then): into the trash — nothing is deleted for good
+//   trash    new since then (or in the trash then): into the trash — nothing is deleted for good; in a vault (since
+//            1.37.0, feature vaultPurge) it goes for good instead (nothing of a vault goes into the trash): the preview
+//            says so with forGood: true, and the undo (a time travel to `before`) cannot bring it back
 // The preview and the run compute the same plan; the run applies it with the person's rights (as any request would),
 // is not watched by the ransomware protection (guardSkip) and answers `before` — the moment just before the run: a time
 // travel to `before` is its undo.
@@ -226,6 +228,8 @@ async function preview(ctx, id, q) {
     at: iso(at), historySince: iso(p.historySince),
     restore: p.restore.length, revert: p.reverts.length, trash: p.trashSet.size, move: p.moves.length + p.back.length,
     sample: sampleOf(p), limited: at < p.historySince, lost: p.lost.length, ops: opsOf(p), max: OPS_MAX,
+    // a vault's folder (1.37.0): what `trash` counts goes for good
+    forGood: !!p.top.vault_id,
   };
 }
 

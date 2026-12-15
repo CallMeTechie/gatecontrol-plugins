@@ -12,7 +12,9 @@
 // device of the asking token) and `deleteMarkedBy`. Each mark and each end of one is a row of the change log (op
 // 'mark' | 'unmark'). New content ends a mark (nodes.unmarkUp): a new version, a restored version, a rename or a move,
 // anything new in a marked folder. The background run (jobs.js → due) puts what is due into the trash — as the
-// person who marked it, from their device; a node of an archived team folder only loses its mark.
+// person who marked it, from their device; a node of an archived team folder only loses its mark. A node of a vault (since
+// 1.37.0) goes for good then, not into the trash (nodes.purgeTree); a vault's own folder cannot be marked (403 { reason:
+// 'vault_delete' }).
 //
 // Rights: writing in the area (as for DELETE), never the root, never in an archived team folder.
 
@@ -44,8 +46,12 @@ async function markable(ctx, id) {
   const { node, area } = await nodes.reach(ctx, Number(id), 'write');
   if (node.parent_id == null) throw fail('invalid');
   if (area.archived_at != null) throw fail('forbidden');
-  // a placeholder of "Nur auf diesem Gerät", or a folder holding one, never goes into the trash (1.32.0)
-  if (node.vault_id) await require('./vaultlocal').checkTree(ctx, node);
+  // a placeholder of "Nur auf diesem Gerät", or a folder holding one, never goes into the trash (1.32.0); a vault's own
+  // folder goes only by DELETE vaults/<id> (1.37.0 — its other nodes go for good when the mark comes due, not into the trash)
+  if (node.vault_id) {
+    await require('./vaultlocal').checkTree(ctx, node);
+    if (await nodes.isVaultTop(ctx.gc, node)) throw fail('forbidden', { reason: 'vault_delete' });
+  }
   return { node, area };
 }
 
@@ -113,7 +119,8 @@ async function due(gc, now) {
         if (!n || n.deleted_at != null || n.delete_at == null || n.delete_at > now) return null;
         const ctx = { gc, viewer: n.delete_by, deviceId: n.delete_device, now, touched };
         const area = await store.one(gc, 'SELECT * FROM areas WHERE id = ?', [n.area_id]);
-        if (!area || n.parent_id == null || area.archived_at != null) { await endMark(ctx, n); return null; }
+        // (a vault's own folder — marked by an older version: only its mark ends)
+        if (!area || n.parent_id == null || area.archived_at != null || await nodes.isVaultTop(gc, n)) { await endMark(ctx, n); return null; }
         return (await nodes.trashRows(ctx, n, area)).map((r) => r.id);
       });
       if (ids) { trashed++; gone.push(...ids); }

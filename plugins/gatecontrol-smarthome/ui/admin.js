@@ -546,7 +546,7 @@
     var e = currentEdge();
     var bg = currentBle();
     if (bg) info.textContent = T('ble.via', { name: bg.name });
-    else if (g) info.textContent = T('connect.target') + ': ' + (g.target_label || T('gateway.no_target')) + ' · ' + T('gateway.last_seen') + ': ' + (g.last_seen_at || T('gateway.never'));
+    else if (g) info.textContent = T('connect.target') + ': ' + (g.target_label || T('gateway.no_target')) + (g.target_missing ? ' – ' + T('gateway.target_missing') : '') + ' · ' + T('gateway.last_seen') + ': ' + (g.last_seen_at || T('gateway.never'));
     else if (e) {
       var parts = [T('source.via', { name: e.name })];
       if (e.state === 'running') {
@@ -663,11 +663,15 @@
     });
   }
 
+  // the targets that lead somewhere: an empty place (GateControl ≥ 1.351.0: missing — a deleted route) is offered only
+  // where a gateway still points at it (its own edit dialog), so a new gateway is never put there
+  function usableTargets() { return targets.filter(function (a) { return !a.missing; }); }
   function fillTargets(select, current) {
     S.clear(select);
-    targets.forEach(function (a) { select.appendChild(el('option', { value: String(a.index), text: a.label })); });
+    var list = targets.filter(function (a) { return !a.missing || a.index === current; });
+    list.forEach(function (a) { select.appendChild(el('option', { value: String(a.index), text: a.label })); });
     if (current != null) select.value = String(current);
-    select.disabled = !targets.length;
+    select.disabled = !list.length;
   }
 
   // Live values: the plugin polls deCONZ and gets the edge part's reports in the background; mirror that here.
@@ -692,8 +696,8 @@
     S.closeModal('sh-source-modal');
     fillTargets($('#sh-c-target'), null);
     var hint = $('#sh-c-target-hint');
-    hint.textContent = targets.length ? T('connect.target_hint') : T('connect.no_targets');
-    $('#sh-c-submit').disabled = !targets.length;
+    hint.textContent = (usableTargets().length ? T('connect.target_hint') : T('connect.no_targets')) + ' ' + T('connect.gateway_hint');
+    $('#sh-c-submit').disabled = !usableTargets().length;
     S.openModal('sh-connect-modal');
   });
   $('#sh-c-submit').addEventListener('click', function () {
@@ -742,7 +746,7 @@
   $('#sh-e-save').addEventListener('click', function () {
     var g = currentGateway(); if (!g) return;
     var body = { name: $('#sh-e-name').value.trim(), enabled: $('#sh-e-enabled').checked };
-    if (targets.length) body.target_index = Number($('#sh-e-target').value);
+    if (!$('#sh-e-target').disabled) body.target_index = Number($('#sh-e-target').value);
     if ($('#sh-e-key').value.trim()) body.apiKey = $('#sh-e-key').value.trim();
     S.api('PUT', 'gateways/' + g.id, body).then(function () { S.closeModal('sh-edit-modal'); S.toast(T('gateway.saved')); return loadGateways('d:' + g.id); }, warn);
   });
