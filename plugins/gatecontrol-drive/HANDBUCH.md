@@ -1,4 +1,4 @@
-<!-- version: 1.35.0 -->
+<!-- version: 1.36.0 -->
 # Drive
 
 ## Was das Plugin kann
@@ -90,7 +90,7 @@ Einen Tresor, den du nicht mehr brauchst, löschst du im Portal im Tresor über 
 - **Sofort und unwiderruflich:** Der Tresor wird sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen, den Dateien im Speicher (auch auf einer NAS oder in S3), allen Schlüsseln, den freigegebenen Geräten und dem Wiederherstellungszugang. Es gibt **keinen Papierkorb und kein Rückgängig**. Niemand kann den Inhalt danach wieder öffnen, auch kein Administrator und auch nicht mit dem Wiederherstellungsschlüssel.
 - **Bestätigen:** Der Dialog nennt die Zahl der Dateien, die Größe und ob der Tresor privat oder geteilt ist (mit der Zahl der Personen mit freigegebenem Gerät). Tippe zur Bestätigung den Namen des Tresors ein – erst dann wird der rote Knopf **„Endgültig löschen“** aktiv. Ist im Browser kein Schlüssel für den Tresor da, tippst du stattdessen **„LÖSCHEN“** ein.
 - **Wer darf:** Du brauchst das Schreibrecht im Bereich und ein für den Tresor freigegebenes Gerät – oder seinen Wiederherstellungsschlüssel. Wer im Bereich nur schreiben darf, den Tresor aber nie öffnen konnte, kann ihn also nicht löschen.
-- **Kein Gerät mehr freigegeben:** Dann kann niemand den Tresor mit einem Gerät öffnen. Wer den Bereich verwaltet (bei „Meine Dateien“ du selbst, bei Team-Ordnern die Verwalter), darf ihn trotzdem entfernen und tippt „LÖSCHEN“ ein. Die Familie hat keinen Verwalter – einen Familien-Tresor ohne freigegebenes Gerät löscht man mit dem Wiederherstellungsschlüssel.
+- **Kein Gerät mehr freigegeben:** Dann kann niemand den Tresor mit einem Gerät öffnen. Wer den Bereich verwaltet (bei „Meine Dateien“ du selbst, bei Team-Ordnern die Verwalter), darf ihn trotzdem entfernen und tippt „LÖSCHEN“ ein. Bei einem Familien-Tresor dürfen das die **Eltern** der Familie (wer in der Familie als Elternteil eingetragen ist); Kinder und andere Familienmitglieder löschen ihn mit dem Wiederherstellungsschlüssel.
 - **Geteilte Tresore** verschwinden für alle. Die anderen Personen mit freigegebenem Gerät bekommen die Mitteilung „Tresor wurde gelöscht“. Wer einen geteilten Tresor nur für sich nicht mehr sehen will, meldet stattdessen sein Gerät ab.
 - **Offline-Kopien** des Tresors auf den Geräten werden gelöscht, sobald die Apps davon erfahren.
 - **Ordner „Nur auf diesem Gerät“:** Liegt im Tresor ein Ordner nur auf einem Gerät, lässt sich der Tresor noch nicht löschen – sein Inhalt ist nicht auf dem Server und ginge ohne Rückweg verloren. Drive zeigt dann die betroffenen Ordner und Geräte. Hole sie zuerst zurück auf den Server oder exportiere und lösche sie auf dem jeweiligen Gerät.
@@ -159,6 +159,11 @@ Vollbild im Portal gibt es ab GateControl 1.244.0. Ältere Versionen zeigen das 
 
 **Zu Hause bauen sich die Fotos nicht schneller auf.**
 Die Vorschaubilder kommen erst nach und nach auf das Gateway (je Lauf einige Hundert, alle 15 Minuten). Prüfe am Gateway unter **Gateways › Zwischenspeicher**, dass er „aktiv“ ist und „Fotos“ bzw. „Drive“ eingeschaltet sind. Vorschaubilder aus dem Heimnetz braucht GateControl 1.249.0 und eine aktuelle App.
+
+## Neu in 1.36.0
+
+- **Familien-Tresor ohne freigegebenes Gerät:** Die Eltern der Familie dürfen ihn jetzt löschen – nach Eintippen von „LÖSCHEN“, ohne Wiederherstellungsschlüssel. Kinder und andere Familienmitglieder brauchen weiterhin den Wiederherstellungsschlüssel. Siehe „Tresor löschen“.
+- **Apps:** Die Android- und die Windows-App bieten den Weg mit ihrem Menüpunkt „Tresor löschen“ ohne eigene Änderung an.
 
 ## Neu in 1.35.0
 

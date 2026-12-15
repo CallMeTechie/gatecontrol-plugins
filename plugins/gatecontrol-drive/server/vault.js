@@ -447,14 +447,24 @@ async function setRecovery(ctx, id, body) {
 //     vaultlocal.js: a stolen login token alone cannot delete a vault), or
 //   * the recovery key's proof (recoveryAuth, as for …/approve via 'recovery'), or
 //   * without either, only when the vault has no approved device left (nobody can open it with a device any more —
-//     "keyless"): a manager of the area (role manage: my own files, a child's own folder, a team folder's managers).
-//     A family's area has no manager: a keyless vault of the family needs the recovery key.
+//     "keyless"): a manager of the area (role manage: my own files, a child's own folder, a team folder's managers) or,
+//     in a family's area (which has no manager, since 1.36.0), a parent of the family — by the group role 'parent' in
+//     GateControl's family group (people.families, the same source as the parents' look into a child's folder). Children
+//     and other members of the family: 403 { reason: 'manage' }. The way is 'manage' all the same (summary.ways, via).
 // A placeholder of "Nur auf diesem Gerät" holds it back (409 local_only { reason: 'vault_delete', folders }), unless the
 // vault is keyless (then no device of it can bring the content back). The people with an approved device (but the one
 // who deleted it) get a push; every reader of the area the live event 'vault' { event: 'deleted' } and 'changed' (op
 // 'purge' of the vault's folder in the change log — no name: the server has none).
 
 const CONFIRM = 'DELETE';
+
+/** May the viewer remove a keyless vault in `area` with their role `role` (the way 'manage')? A manager, or a parent of the family. */
+async function mayManage(ctx, area, role) {
+  if (areas.can(role, 'manage')) return true;
+  if (area.kind !== 'family' || !areas.can(role, 'write')) return false;
+  const f = (await ctx.families()).find((x) => x.id === area.group_id);
+  return !!f && f.parents.has(ctx.viewer);
+}
 
 const approvedOf = (gc, vaultId) => store.all(gc, "SELECT device_id, user_id FROM vault_devices WHERE vault_id = ? AND state = 'approved'", [vaultId]);
 const local = () => require('./vaultlocal');
@@ -476,7 +486,7 @@ async function contentOf(gc, v) {
  * GET vaults/<id>/summary → { summary: { vaultId, nodeId, areaId, scope, files, folders, bytes, versions, trash, people,
  * devices, keyless, canDelete, ways, local } } — what "Tresor löschen" would remove, for its dialog. people: the persons
  * with an approved device; ways: how the viewer may delete it ('device' — needs an approved device of theirs here —,
- * 'recovery', 'manage'); local: the placeholders that hold it back.
+ * 'recovery', 'manage' — a keyless vault: a manager of the area or a parent of the family); local: the placeholders that hold it back.
  */
 async function summary(ctx, id) {
   const r = await reach(ctx, id);
@@ -487,7 +497,7 @@ async function summary(ctx, id) {
   if (areas.can(r.role, 'write') && r.area.archived_at == null) {
     if (approved.some((d) => d.user_id === ctx.viewer)) ways.push('device');
     ways.push('recovery');
-    if (keyless && areas.can(r.role, 'manage')) ways.push('manage');
+    if (keyless && await mayManage(ctx, r.area, r.role)) ways.push('manage');
   }
   const blocking = keyless ? [] : await local().blocking(ctx, v.id);
   return {
@@ -529,7 +539,7 @@ async function remove(ctx, id, body) {
     const d = await local().myDevice(ctx, v.id, b.deviceId);
     await local().takeProof(ctx, v.id, d.device_id, b.proof);
     via = 'device';
-  } else if (keyless && areas.can(role, 'manage')) {
+  } else if (keyless && await mayManage(ctx, area, role)) {
     via = 'manage';
   } else {
     throw fail('forbidden', { reason: keyless ? 'manage' : 'device' });

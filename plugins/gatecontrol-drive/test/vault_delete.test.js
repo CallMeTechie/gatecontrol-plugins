@@ -2,14 +2,14 @@
 
 // "Tresor löschen" (1.35.0, vault.js summary / remove, feature vaultDelete): at once and for good — no trash, no undo.
 // Who: the write right and an approved vault device with its proof, or the recovery key's proof; a manager of the area
-// only for a vault without any approved device. A placeholder of "Nur auf diesem Gerät" holds it back (409 local_only
-// with the list of folders). Everything goes: nodes, media of files and versions, keys, devices, placeholders; a push to
+// (in a family's area, since 1.36.0, a parent of the family) only for a vault without any approved device. A placeholder
+// of "Nur auf diesem Gerät" holds it back (409 local_only with the list of folders). Everything goes: nodes, media of files and versions, keys, devices, placeholders; a push to
 // the others with an approved device, the live event 'vault' { event: 'deleted' }, op 'purge' in the change log.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const VC = require('../ui/vaultcrypto');
-const { withHost, ANNA, MARC, LENA } = require('./helpers');
+const { withHost, ANNA, MARC, LENA, OMA, BOB, FAMILY, GROUPS } = require('./helpers');
 
 const concat = (parts) => Buffer.concat(parts.map((p) => Buffer.from(p)));
 
@@ -205,7 +205,7 @@ test('the recovery key\'s proof deletes it too (a writer without a device); a wr
   });
 });
 
-test('no approved device left: the manager of the area removes it with the confirmation only — a family has none', async () => {
+test('no approved device left: the manager of the area removes it with the confirmation only', async () => {
   await withHost({}, async (host, c) => {
     const t = await setup(c);
     // Anna's only device goes (lost): nobody can open it with a device
@@ -219,17 +219,59 @@ test('no approved device left: the manager of the area removes it with the confi
     assert.equal(r.json.via, 'manage');
     assert.equal(host.media.has(t.f1.mediaId), false);
   });
+});
+
+// 1.36.0: a family's area has no manager — a keyless vault of the family: its parents (group role 'parent' in
+// GateControl's family group; a family there knows only 'parent' and 'child') may remove it with the confirmation only,
+// the same way 'manage'; a child not (403 { reason: 'manage' }), only with the recovery key; a parent of another family
+// does not even see it.
+const FAMILY_OMA = [...GROUPS, { id: FAMILY + 1, name: 'Familie Sonne', kind: 'family', members: [{ userId: OMA.id, role: 'parent' }] }];
+const SEATS_OMA = { [ANNA.id]: 'family', [MARC.id]: 'family', [LENA.id]: 'family', [OMA.id]: 'family', [BOB.id]: 'business' };
+
+test('no approved device left in the family: a parent removes it with the confirmation only — a child not', async () => {
+  await withHost({ groups: FAMILY_OMA, seats: SEATS_OMA }, async (host, c) => {
+    const fam = await c.area(ANNA, 'family');
+    const dev = await deviceOf();
+    const v = await makeVault(c.as(ANNA), fam.rootId, dev, 'Familie');
+    await upload(c, ANNA, v, v.node.id, 'Pass.pdf', 'Pass');
+    // while Anna's device is approved: Marc (a parent) only with a device or the recovery key
+    assert.deepEqual((await c.as(MARC)('GET', `vaults/${v.id}/summary`)).json.summary.ways, ['recovery']);
+    const early = await c.as(MARC)('DELETE', `vaults/${v.id}`, { confirm: 'DELETE' });
+    assert.equal(early.status, 403);
+    assert.equal(early.json.reason, 'device');
+    // Anna's only device goes: keyless
+    assert.equal((await c.as(ANNA)('DELETE', `vaults/${v.id}/devices/${dev.id}`)).status, 200);
+    // Lena (a child of the family): no way without the recovery key
+    const ls = (await c.as(LENA)('GET', `vaults/${v.id}/summary`)).json.summary;
+    assert.deepEqual([ls.scope, ls.keyless, ls.canDelete, ls.ways], ['family', true, true, ['recovery']]);
+    const no = await c.as(LENA)('DELETE', `vaults/${v.id}`, { confirm: 'DELETE' });
+    assert.equal(no.status, 403);
+    assert.equal(no.json.reason, 'manage');
+    // Oma (a parent of another family): not her family — she does not see it
+    assert.equal((await c.as(OMA)('GET', `vaults/${v.id}/summary`)).status, 404);
+    assert.equal((await c.as(OMA)('DELETE', `vaults/${v.id}`, { confirm: 'DELETE' })).status, 404);
+    // Marc (a parent): the way 'manage', the confirmation only
+    const s = (await c.as(MARC)('GET', `vaults/${v.id}/summary`)).json.summary;
+    assert.deepEqual([s.scope, s.keyless, s.canDelete, s.ways], ['family', true, true, ['recovery', 'manage']]);
+    assert.equal((await c.as(MARC)('DELETE', `vaults/${v.id}`, { confirm: 'LÖSCHEN' })).status, 400, 'the word of the API is DELETE');
+    const r = await c.as(MARC)('POST', `vaults/${v.id}/delete`, { confirm: 'DELETE' });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual([r.json.deleted, r.json.files, r.json.via], [true, 1, 'manage']);
+    assert.equal((await c.as(ANNA)('GET', `vaults/${v.id}`)).status, 404);
+    // no approved device: nobody to push; the live event to every reader of the family's area
+    assert.deepEqual(c.pushes().filter((x) => x.data && x.data.drive && x.data.drive.event === 'deleted'), []);
+    const ev = host.events.find((e) => e.type === 'vault' && e.data.event === 'deleted');
+    assert.deepEqual([...ev.users].sort(), [ANNA.id, MARC.id, LENA.id].sort());
+  });
+  // a keyless vault of the family: the recovery key still works for a child
   await withHost({}, async (host, c) => {
     const fam = await c.area(ANNA, 'family');
     const dev = await deviceOf();
     const v = await makeVault(c.as(ANNA), fam.rootId, dev, 'Familie');
     assert.equal((await c.as(ANNA)('DELETE', `vaults/${v.id}/devices/${dev.id}`)).status, 200);
-    const no = await c.as(MARC)('DELETE', `vaults/${v.id}`, { confirm: 'DELETE' });
-    assert.equal(no.status, 403);
-    assert.equal(no.json.reason, 'manage');
-    assert.deepEqual((await c.as(MARC)('GET', `vaults/${v.id}/summary`)).json.summary.ways, ['recovery']);
-    const r = await c.as(MARC)('DELETE', `vaults/${v.id}`, { confirm: 'DELETE', recoveryAuth: await VC.recoveryAuth(v.rec.key) });
+    const r = await c.as(LENA)('DELETE', `vaults/${v.id}`, { confirm: 'DELETE', recoveryAuth: await VC.recoveryAuth(v.rec.key) });
     assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.equal(r.json.via, 'recovery');
   });
 });
 
