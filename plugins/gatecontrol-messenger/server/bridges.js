@@ -423,10 +423,10 @@ async function unlinkChild(who, childId, net) {
   if (typeof b.unlinkFor !== 'function') return false;
   try {
     await b.unlinkFor(childId, net, who.parentId);
-    await store.tx(who.gc, async () => {
+    await store.tx(who.gc, () => withLinkState(who.gc, childId, net, who.now, async () => {
       await store.run(who.gc, 'DELETE FROM bridge_links WHERE user_id = ? AND network = ?', [childId, net]);
       await forgetNumbers(who.gc, childId, net);
-    });
+    }));
     return true;
   } catch (e) {
     await log.add(who.gc, 'bridge_refused', `unlinkFor: ${String((e && e.code) || 'error').slice(0, 40)}${e && e.reason ? ' ' + String(e.reason).slice(0, 40) : ''}`, who.now);
@@ -465,8 +465,50 @@ async function service(ctx, name, caller, user, payload) {
 
 // ─── A person's own link ───────────────────────────────
 
-async function remember(gc, userId, net, logins, now) {
+/**
+ * 1.28.3: what the chats of a person on a network show about the link — none (no link) | ok | logged_out — the same
+ * rule as bridgechats.stateFor. Read inside the transaction that changes bridge_links.
+ */
+async function linkState(gc, userId, net) {
+  const rows = await store.all(gc, 'SELECT state FROM bridge_links WHERE user_id = ? AND network = ?', [userId, net]);
+  if (!rows.length) return 'none';
+  return rows.some((r) => r.state !== 'logged_out') ? 'ok' : 'logged_out';
+}
+
+/**
+ * 1.28.3: the state of the link is part of each bridged chat's view (`bridge.state`), but the apps fetch only the chats
+ * that changed (`GET conversations?since=`). When the link drops or comes back, the person's chats of that network count
+ * as changed — otherwise a chat without a new message kept „hat die Brücke abgemeldet“ after linking again.
+ */
+async function touchChats(gc, userId, net, now) {
+  await store.run(gc, 'UPDATE conversations SET updated_at = ? WHERE bridge_owner = ? AND bridge_net = ? AND updated_at < ?', [now, userId, net, now]);
+}
+
+/** Run `fn` (it writes bridge_links of the person on the network); the chats count as changed when the state moved. */
+async function withLinkState(gc, userId, net, now, fn) {
+  const before = await linkState(gc, userId, net);
+  const out = await fn();
+  if ((await linkState(gc, userId, net)) !== before) await touchChats(gc, userId, net, now);
+  return out;
+}
+
+const RESYNC_KEY = 'bridge_state_resync';
+
+/**
+ * 1.28.3, once per server: every bridged chat counts as changed one time, so the apps fetch the state of the link again
+ * (chats an older version left with a stale „abgemeldet“).
+ */
+async function resyncChatsOnce(gc, now = Date.now()) {
+  if (await store.one(gc, 'SELECT 1 AS x FROM settings WHERE key = ?', [RESYNC_KEY])) return false;
   await store.tx(gc, async () => {
+    await store.run(gc, 'UPDATE conversations SET updated_at = ? WHERE bridge_net IS NOT NULL AND updated_at < ?', [now, now]);
+    await store.run(gc, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [RESYNC_KEY, JSON.stringify({ at: now })]);
+  });
+  return true;
+}
+
+async function remember(gc, userId, net, logins, now) {
+  await store.tx(gc, () => withLinkState(gc, userId, net, now, async () => {
     const seen = new Set();
     for (const l of logins) {
       if (!l || !ID_RE.test(String(l.id || ''))) continue;
@@ -482,7 +524,7 @@ async function remember(gc, userId, net, logins, now) {
     for (const r of rows) if (!seen.has(r.login_id)) await store.run(gc, 'DELETE FROM bridge_links WHERE user_id = ? AND network = ? AND login_id = ?', [userId, net, r.login_id]);
     // 1.16.0: no link left (ended at the service) — the keyed hashes of numbers go as well
     if (!seen.size && rows.length) await forgetNumbers(gc, userId, net);
-  });
+  }));
 }
 
 /** 1.14.0: ask the bridge for the viewer's logins on one network and keep what it says (their own request must be in flight). */
@@ -713,7 +755,7 @@ async function phoneNote(gc, userId, net, logins, now) {
   const state = list.some((l) => l.state === 'connected') ? 'connected' : (STATES.includes(list[0].state) ? list[0].state : 'unknown');
   const off = list.find((l) => l.phoneOffline === true);
   const since = off ? (Date.parse(off.since) || now) : null;
-  await store.tx(gc, async () => {
+  await store.tx(gc, () => withLinkState(gc, userId, net, now, async () => {
     const rows = await store.all(gc, 'SELECT * FROM bridge_links WHERE user_id = ? AND network = ?', [userId, net]);
     if (!rows.length) return;
     await store.run(gc, 'UPDATE bridge_links SET state = ?, seen_at = ?, phone_offline_since = ?, phone_warned_at = CASE WHEN ? IS NULL THEN NULL ELSE phone_warned_at END WHERE user_id = ? AND network = ?',
@@ -722,7 +764,7 @@ async function phoneNote(gc, userId, net, logins, now) {
       await store.run(gc, 'UPDATE bridge_links SET phone_warned_at = ? WHERE user_id = ? AND network = ?', [now, userId, net]);
       push = phoneOf([], [{ phone_offline_since: since }], now);
     }
-  });
+  }));
   if (!push) return false;
   const p = (await require('./people').prefsOf(gc, [userId])).get(userId) || {};
   const lang = p.lang === 'en' ? 'en' : 'de';
@@ -820,11 +862,11 @@ async function unlink(ctx, net, loginId) {
   const b = api(ctx.gc);
   if (!b) throw fail('bridge_off', { reason: 'no_host' });
   try { await b.logout(ctx.viewer, net, ident(loginId)); } catch (e) { throw mapped(e); }
-  await store.tx(ctx.gc, async () => {
+  await store.tx(ctx.gc, () => withLinkState(ctx.gc, ctx.viewer, net, ctx.now, async () => {
     await store.run(ctx.gc, 'DELETE FROM bridge_links WHERE user_id = ? AND network = ? AND login_id = ?', [ctx.viewer, net, loginId]);
     // 1.16.0: the keyed hashes of numbers go with the last link
     if (!(await store.one(ctx.gc, 'SELECT 1 AS x FROM bridge_links WHERE user_id = ? AND network = ?', [ctx.viewer, net]))) await forgetNumbers(ctx.gc, ctx.viewer, net);
-  });
+  }));
   return { unlinked: true };
 }
 
@@ -1168,6 +1210,6 @@ async function historyFeature(ctx) {
 }
 
 module.exports = {
-  route, service, offered, adminView, adminSet, mine, allowed, channelsAllowed, refresh, api, numberOf, chatByRef, newChatFeature, newChatOf, historyFeature, phoneCheck, phoneOf, forgetRawLoginIds, NETWORKS, FLOWS, LOOKUP_TIMEOUT_MS,
+  route, service, offered, adminView, adminSet, mine, allowed, channelsAllowed, refresh, api, numberOf, chatByRef, newChatFeature, newChatOf, historyFeature, phoneCheck, phoneOf, forgetRawLoginIds, resyncChatsOnce, NETWORKS, FLOWS, LOOKUP_TIMEOUT_MS,
   _resetLookups: () => { lookups.clear(); recent.clear(); handoffs.clear(); phoneCheckedAt = 0; }, HANDOFF_MS,
 };

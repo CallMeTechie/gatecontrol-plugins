@@ -3,6 +3,21 @@
 Chats zwischen den GateControl-Konten – in der GateControl-App (eigener Tab „Chats“), im
 Windows-Client und im Portal (eigener Tab „Chats“). Alles bleibt auf dem eigenen Server.
 
+## 1.28.3
+**„Hat die Brücke abgemeldet“ blieb in einzelnen Chats stehen.** Der Zustand der Verknüpfung steht in jeder Ansicht
+eines Brücken-Chats (`bridge.state`, je Person und Netz aus `bridge_links`), die Apps holen aber nur geänderte Chats
+(`GET conversations?since=` – `conversations.updated_at`). Fiel die Verknüpfung weg, sahen nur die Chats mit einer
+späteren Nachricht den Zustand; nach dem neuen Verknüpfen ebenso nur die mit einer neuen Nachricht. Chats ohne neue
+Nachricht behielten in der App „abgemeldet“ (und „Senden geht gerade nicht“), obwohl andere Chats desselben Dienstes
+wieder sendeten.
+- **Server** (`server/bridges.js`): `withLinkState` vergleicht den Zustand (keine Verknüpfung · ok · abgemeldet) vor
+  und nach jedem Schreiben von `bridge_links` (`remember` – `GET bridges`, Anmeldung, `refreshLinks` –, die stündliche
+  Prüfung `phoneNote`, Trennen, Trennen durch die Eltern). Ändert er sich, zählen alle Chats der Person in diesem Netz
+  als geändert (`updated_at`), in derselben Transaktion. Die Reihenfolge der Liste (nach neuester Nachricht) bleibt.
+- **Einmal je Server** (`resyncChatsOnce`, beim Start; Merker `bridge_state_resync` in `settings`): alle Brücken-Chats
+  zählen einmal als geändert, damit Chats mit dem alten falschen Zustand beim nächsten Abgleich in Ordnung kommen.
+- Keine API-Änderung; weiterhin GateControl ≥ 1.298.0. Tests in `test/bridgechats.test.js`.
+
 ## 1.28.2
 **Unbekannte Brücken-Netze ausgeblendet.** Kennt GateControl ein Netz, das diese Messenger-Version noch nicht kennt
 (neuer Server, altes Plugin – z. B. Telegram mit Messenger 1.23.0), zeigte die Karte „Brücken“ den rohen Textschlüssel
