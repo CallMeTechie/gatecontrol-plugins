@@ -110,6 +110,12 @@ async function housekeeping(gc, settings, now) {
   try { marked = await marks.due(gc, now); } catch (e) { gc.log.warn('marked deletes failed', (e && e.code) || 'error'); }
   for (const id of marked.touched) ctx.touched.add(id);
   let purged = 0;
+  // what of a vault still lies in the trash goes for good (since 1.37.0 nothing of a vault goes there; the start did the rest)
+  try {
+    const v = await nodes.purgeVaultTrash(gc, now);
+    purged += v.files;
+    for (const id of v.touched) ctx.touched.add(id);
+  } catch (e) { gc.log.warn('vault trash purge failed', (e && e.code) || 'error'); }
   const due = await store.all(gc, 'SELECT id FROM nodes WHERE trash_id = id AND deleted_at < ? ORDER BY deleted_at LIMIT ?', [now - settings.trashDays * DAY, BATCH]);
   for (const d of due) purged += await store.tx(gc, () => nodes.purgeBatch(gc, d.id, ctx));
   const old = await store.all(gc, `SELECT * FROM versions WHERE at < ? AND (hold_until IS NULL OR hold_until < ?) AND id NOT IN (SELECT l.version_id FROM guard_log l JOIN guard_incidents i ON i.id = l.incident_id

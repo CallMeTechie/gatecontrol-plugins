@@ -1,4 +1,4 @@
-<!-- version: 1.36.0 -->
+<!-- version: 1.37.0 -->
 # Drive
 
 ## Was das Plugin kann
@@ -74,7 +74,7 @@ Für jeden Ordner im Tresor gibt es drei Möglichkeiten. Sie klingen ähnlich, s
 | **Zusätzlich offline** („Diesen Ordner offline halten“, „Offline verfügbar“) | der Inhalt bleibt dort | eine **zusätzliche** verschlüsselte Kopie | öffnen ihn wie immer |
 | **Nur auf diesem Gerät** (ab Drive 1.32.0) | **nur ein Platzhalter**, kein Inhalt | die **einzige** Kopie | sehen nur „Nur auf ‹Gerät›“, öffnen nichts |
 
-- **„Diesen Ordner offline halten“ / „Offline verfügbar“ ist nur eine zusätzliche Kopie.** Nichts wird vom Server genommen: Der Ordner bleibt auf dem Server, in den Versionen und im Papierkorb, und alle deine freigegebenen Geräte öffnen ihn weiter. Das Handy hält daneben eine verschlüsselte Kopie, damit er auch ohne Netz aufgeht. Geht das Handy verloren oder löschst du die App, ist nichts verloren. Auf dem Handy liegt nur der verschlüsselte Inhalt, genau so wie auf dem Server; geöffnet wird wie immer erst nach dem Entsperren, nur im Arbeitsspeicher. Dafür merkt sich das Handy den verpackten Tresor-Schlüssel; er bleibt mit dem Geräteschlüssel des Handys geschützt. Wird das Gerät aus dem Tresor entfernt oder meldest du dich ab, löscht die App diese Kopien. Auf dem PC heißt dieselbe Markierung „Auf Mobilgeräten offline verfügbar“.
+- **„Diesen Ordner offline halten“ / „Offline verfügbar“ ist nur eine zusätzliche Kopie.** Nichts wird vom Server genommen: Der Ordner bleibt auf dem Server und in den Versionen, und alle deine freigegebenen Geräte öffnen ihn weiter. Das Handy hält daneben eine verschlüsselte Kopie, damit er auch ohne Netz aufgeht. Geht das Handy verloren oder löschst du die App, ist nichts verloren. Auf dem Handy liegt nur der verschlüsselte Inhalt, genau so wie auf dem Server; geöffnet wird wie immer erst nach dem Entsperren, nur im Arbeitsspeicher. Dafür merkt sich das Handy den verpackten Tresor-Schlüssel; er bleibt mit dem Geräteschlüssel des Handys geschützt. Wird das Gerät aus dem Tresor entfernt oder meldest du dich ab, löscht die App diese Kopien. Auf dem PC heißt dieselbe Markierung „Auf Mobilgeräten offline verfügbar“.
 - **„Nur auf diesem Gerät“ nimmt den Ordner vom Server.** Das Handy lädt alles, prüft jede Datei und verschlüsselt sie mit einem eigenen Schlüssel, der nur auf dem Handy liegt. Erst dann löscht Drive den Inhalt auf dem Server – mit allen Versionen, der Zeitreise, den Papierkorb-Einträgen aus diesem Ordner und den Offline-Kopien deiner anderen Handys. Übrig bleibt ein Platzhalter: dass es den Ordner gibt, auf welchem Gerät er liegt und seit wann – keine Dateien, keine Größen.
 - **Nur in Tresoren „Nur ich“.** In einem Tresor der Familie oder eines Team-Ordners geht das nicht, weil der Ordner sonst den anderen weggenommen würde. Nur Unterordner eines Tresors, nicht der ganze Tresor.
 - **24 Stunden „Rückgängig“.** Nach dem Umstellen liegt der alte Inhalt noch 24 Stunden unsichtbar auf dem Server. Bis dahin holt „Rückgängig“ auf dem Gerät alles zurück, wie es war. Danach ist er endgültig weg. Alle deine Geräte bekommen eine Mitteilung „Ordner nur noch auf einem Gerät“ – warst du das nicht, tippe innerhalb der 24 Stunden auf dem Gerät auf „Rückgängig“.
@@ -89,12 +89,28 @@ Einen Tresor, den du nicht mehr brauchst, löschst du im Portal im Tresor über 
 
 - **Sofort und unwiderruflich:** Der Tresor wird sofort und unwiderruflich gelöscht – mit allem Inhalt, allen Versionen, den Dateien im Speicher (auch auf einer NAS oder in S3), allen Schlüsseln, den freigegebenen Geräten und dem Wiederherstellungszugang. Es gibt **keinen Papierkorb und kein Rückgängig**. Niemand kann den Inhalt danach wieder öffnen, auch kein Administrator und auch nicht mit dem Wiederherstellungsschlüssel.
 - **Bestätigen:** Der Dialog nennt die Zahl der Dateien, die Größe und ob der Tresor privat oder geteilt ist (mit der Zahl der Personen mit freigegebenem Gerät). Tippe zur Bestätigung den Namen des Tresors ein – erst dann wird der rote Knopf **„Endgültig löschen“** aktiv. Ist im Browser kein Schlüssel für den Tresor da, tippst du stattdessen **„LÖSCHEN“** ein.
-- **Wer darf:** Du brauchst das Schreibrecht im Bereich und ein für den Tresor freigegebenes Gerät – oder seinen Wiederherstellungsschlüssel. Wer im Bereich nur schreiben darf, den Tresor aber nie öffnen konnte, kann ihn also nicht löschen.
-- **Kein Gerät mehr freigegeben:** Dann kann niemand den Tresor mit einem Gerät öffnen. Wer den Bereich verwaltet (bei „Meine Dateien“ du selbst, bei Team-Ordnern die Verwalter), darf ihn trotzdem entfernen und tippt „LÖSCHEN“ ein. Bei einem Familien-Tresor dürfen das die **Eltern** der Familie (wer in der Familie als Elternteil eingetragen ist); Kinder und andere Familienmitglieder löschen ihn mit dem Wiederherstellungsschlüssel.
+- **Wer darf (ab Drive 1.37.0):** Immer nötig ist das Schreibrecht im Bereich. Dazu eines davon:
+  - **Du hast ein eigenes, für den Tresor freigegebenes Gerät.** Löschen geht dann von jedem Gerät und Browser aus, auch von einem, das für den Tresor nicht freigegeben ist – ohne Wiederherstellungsschlüssel. Kein Schlüssel im Browser: du tippst „LÖSCHEN“ ein.
+  - **Du verwaltest den Bereich** (bei „Meine Dateien“ du selbst, bei Team-Ordnern die Verwalter) **oder bist bei einem Familien-Tresor Elternteil** der Familie (wer in der Familie als Elternteil eingetragen ist). Das gilt auch, wenn noch Geräte für den Tresor freigegeben sind.
+  - **Der Wiederherstellungsschlüssel** – dieser Weg bleibt für alle mit Schreibrecht.
+  Kinder und andere Familienmitglieder ohne eigenes freigegebenes Gerät löschen einen Tresor nur mit dem Wiederherstellungsschlüssel.
+- **Abwägung bei der Sicherheit:** Bis 1.36.0 brauchte das Löschen den Schlüssel eines freigegebenen Geräts oder den Wiederherstellungsschlüssel. Seit 1.37.0 genügt für Personen mit eigenem freigegebenem Gerät sowie für Verwalter und Eltern die Anmeldung mit der Bestätigung. Damit kann auch jemand, der deren Anmeldung (z. B. ein gestohlenes Anmelde-Token) in die Hände bekommt, einen Tresor löschen – lesen kann er ihn damit weiterhin nicht. Schutz: Geräte und Sitzungen, die du nicht mehr nutzt, abmelden; die anderen Personen mit freigegebenem Gerät bekommen bei jedem Löschen die Mitteilung „Tresor wurde gelöscht“, und der Server protokolliert den Weg.
+- **Kein Gerät mehr freigegeben:** Dann kann niemand den Tresor mit einem Gerät öffnen. Verwalter bzw. Eltern entfernen ihn wie oben mit „LÖSCHEN“; die Sperre durch Ordner „Nur auf diesem Gerät“ (siehe unten) entfällt dann.
 - **Geteilte Tresore** verschwinden für alle. Die anderen Personen mit freigegebenem Gerät bekommen die Mitteilung „Tresor wurde gelöscht“. Wer einen geteilten Tresor nur für sich nicht mehr sehen will, meldet stattdessen sein Gerät ab.
 - **Offline-Kopien** des Tresors auf den Geräten werden gelöscht, sobald die Apps davon erfahren.
 - **Ordner „Nur auf diesem Gerät“:** Liegt im Tresor ein Ordner nur auf einem Gerät, lässt sich der Tresor noch nicht löschen – sein Inhalt ist nicht auf dem Server und ginge ohne Rückweg verloren. Drive zeigt dann die betroffenen Ordner und Geräte. Hole sie zuerst zurück auf den Server oder exportiere und lösche sie auf dem jeweiligen Gerät.
 - **Was der Server nicht löschen kann:** Sicherungen außerhalb von Drive (NAS-Schnappschüsse, der Papierkorb einer NAS-Freigabe, S3-Versionierung) können den verschlüsselten Inhalt noch so lange halten, wie ihre Aufbewahrung läuft. Ohne Schlüssel ist er nicht lesbar.
+
+### Dateien im Tresor löschen
+
+Was du **in einem Tresor** löschst – eine Datei, einen Ordner, mehrere auf einmal –, kommt **nie in den Papierkorb**. Es wird **sofort und unwiderruflich** gelöscht (ab Drive 1.37.0):
+
+- **Was weg ist:** der Inhalt, alle Versionen, die Dateien im Speicher (auch auf einer NAS oder in S3), Offline-Markierungen und die Kopien des Heim-Gateways. „Wiederherstellen“ und „Rückgängig“ gibt es dafür nicht, auch nicht über den Schutz vor Erpressungstrojanern.
+- **Im Portal** heißt der Menüpunkt im Tresor **„Endgültig löschen“**; der Dialog warnt, dass nichts in den Papierkorb kommt. Bei mehreren Dateien sagt die Rückfrage „… endgültig löschen?“.
+- **Auf allen Wegen gleich:** auch beim Löschen über „Auf dem Gerät gelöscht, wird am … gelöscht“ (dann zum genannten Zeitpunkt endgültig), bei der Zeitreise eines Tresor-Ordners (was seitdem neu ist, wird endgültig gelöscht – die Vorschau sagt es) und beim Entfernen eines Platzhalters „Nur auf diesem Gerät“. Auch ältere Apps, die noch „In den Papierkorb“ anbieten, löschen in einem Tresor endgültig – der Server entscheidet.
+- **Der Tresor-Ordner selbst** lässt sich so nicht löschen, nur über „Tresor löschen …“ (siehe oben).
+- **Was schon im Papierkorb lag:** Tresor-Dateien, die vor 1.37.0 im Papierkorb gelandet sind, löscht Drive beim ersten Start von 1.37.0 endgültig.
+- **Schutz vor Erpressungstrojanern:** Löschungen im Tresor zählen weiter mit. Schlägt der Schutz an, sperrt er das Gerät wie gewohnt – endgültig Gelöschtes kann sein „Rückgängig“ aber nicht zurückholen.
 
 ### Dateien in den Tresor legen – was mit dem Original passiert
 
@@ -159,6 +175,12 @@ Vollbild im Portal gibt es ab GateControl 1.244.0. Ältere Versionen zeigen das 
 
 **Zu Hause bauen sich die Fotos nicht schneller auf.**
 Die Vorschaubilder kommen erst nach und nach auf das Gateway (je Lauf einige Hundert, alle 15 Minuten). Prüfe am Gateway unter **Gateways › Zwischenspeicher**, dass er „aktiv“ ist und „Fotos“ bzw. „Drive“ eingeschaltet sind. Vorschaubilder aus dem Heimnetz braucht GateControl 1.249.0 und eine aktuelle App.
+
+## Neu in 1.37.0
+
+- **Dateien im Tresor löschen – endgültig:** Was du in einem Tresor löschst, kommt nicht mehr in den Papierkorb, sondern ist sofort und unwiderruflich weg – mit allen Versionen. Tresor-Dateien, die noch im Papierkorb lagen, löscht Drive beim Start endgültig. Siehe „Dateien im Tresor löschen“.
+- **Tresor löschen ohne Wiederherstellungsschlüssel:** Wer ein eigenes freigegebenes Gerät für den Tresor hat, löscht ihn jetzt von jedem Gerät und Browser aus mit „LÖSCHEN“. Verwalter und – bei Familien-Tresoren – Eltern dürfen das auch, solange noch Geräte freigegeben sind. Siehe „Tresor löschen“ (mit der Abwägung zur Sicherheit).
+- **Portal:** Im Tresor heißt der Menüpunkt „Endgültig löschen“ (das Menü ⋯ an Dateien im Tresor öffnet wieder).
 
 ## Neu in 1.36.0
 

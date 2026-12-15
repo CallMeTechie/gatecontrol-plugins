@@ -208,7 +208,7 @@ test('vault folders of an older version move into the top folder of their area �
   });
 });
 
-test('a vault folder that comes back from the trash, or by a time travel, stays in the top folder', async () => {
+test('a vault folder stays in the top folder after a time travel; it never goes into the trash (1.37.0)', async () => {
   await withHost({}, async (host, c) => {
     const a = c.as(ANNA);
     const mine = await c.area(ANNA, 'mine');
@@ -229,11 +229,17 @@ test('a vault folder that comes back from the trash, or by a time travel, stays 
     assert.equal(tt.status, 200, JSON.stringify(tt.json));
     assert.equal(tt.json.failed, 0);
     assert.equal((await a('GET', `nodes/${v.node.id}`)).json.node.parentId, mine.rootId);
-    // the trash: a vault folder in a folder (an older layout) comes back to the top
+    // the trash (1.37.0): a vault's folder never goes there — only "Tresor löschen"; nor does a folder holding one (an
+    // older layout, until the background run brought it to the top)
     await intoFolder(host, v, old);
-    assert.equal((await a('DELETE', `nodes/${v.node.id}`)).status, 200);
-    const back = await a('POST', `trash/${v.node.id}/restore`);
-    assert.equal(back.status, 200, JSON.stringify(back.json));
-    assert.equal(back.json.node.parentId, mine.rootId);
+    for (const id of [v.node.id, old.id]) {
+      const r = await a('DELETE', `nodes/${id}`);
+      assert.equal(r.status, 403, `DELETE nodes/${id}`);
+      assert.equal(r.json.reason, 'vault_delete');
+    }
+    await host.tick();
+    assert.equal((await a('GET', `nodes/${v.node.id}`)).json.node.parentId, mine.rootId);
+    assert.equal((await a('DELETE', `nodes/${old.id}`)).status, 200, 'a plain folder again');
+    assert.equal((await a('GET', `nodes/${v.node.id}`)).status, 200);
   });
 });

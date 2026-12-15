@@ -23,7 +23,8 @@
  * renderLocked(main), banner(main), upload(u), onEvent(data), names(items), load(), list(), touch(), lockAll(why),
  * anyOpen(), deviceInfo(), menu(id) and remove(id) (since 1.35.0: "Tresor löschen" — at once and for good, after the name or,
  * without a key here, the word typed; with this browser's proof, the recovery key's, or as the area's manager — in a
- * family's area, since 1.36.0, as a parent of the family — when no device is approved any more).
+ * family's area, since 1.36.0, as a parent of the family — when no device is approved any more; since 1.37.0 also with an
+ * approved device of mine elsewhere, and as manager / parent while devices are approved).
  */
 (function () {
   'use strict';
@@ -773,11 +774,13 @@
         var s = r.summary;
         if (s.local && s.local.length) { blocked(v, s.local); return null; }
         if (!s.ways || !s.ways.length) { U.dialog(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return null; }
-        // this browser approved: unlock it first (the name to type); else the recovery key, or the manager without a key
+        // this browser approved: unlock it first (the name to type); else (1.37.0) an approved device of mine elsewhere or a
+        // manager / a parent — the confirmation alone; else the recovery key
         var mine = s.ways.indexOf('device') >= 0 ? supported().then(function (ok) { return ok ? probe(v) : 'none'; }).catch(function () { return 'none'; }) : Promise.resolve('none');
         return mine.then(function (state) {
           if (state === 'approved' && !keysOf(id)) return unlock(v).then(function () { return vaultName(v); }).then(function () { return 'device'; });
           if (state === 'approved') return 'device';
+          if (s.ways.indexOf('member') >= 0) return 'member';
           return s.ways.indexOf('manage') >= 0 ? 'manage' : (s.ways.indexOf('recovery') >= 0 ? 'recovery' : null);
         }).then(function (how) {
           if (!how) { U.dialog(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return; }
@@ -791,7 +794,9 @@
       var word = name || T('p.v.delete_word');
       var a = U.areaOf(v.areaId);
       var scope = s.keyless ? T('p.v.delete_keyless') : s.scope === 'mine' ? T('p.v.delete_private') : U.vaultScope(a) + ' · ' + U.P('p.v.people_n', s.people);
-      var text = how === 'manage' ? T(s.scope === 'family' ? 'p.v.delete_text_keyless_family' : 'p.v.delete_text_keyless') : s.scope === 'mine' ? T('p.v.delete_text') : T('p.v.delete_text_shared');
+      var fam = s.scope === 'family';
+      var text = how === 'manage' ? T(s.keyless ? (fam ? 'p.v.delete_text_keyless_family' : 'p.v.delete_text_keyless') : (fam ? 'p.v.delete_text_manage_family' : 'p.v.delete_text_manage'))
+        : s.scope === 'mine' ? T('p.v.delete_text') : T('p.v.delete_text_shared');
       var input = h('input', { class: 'dp-input', type: 'text', attrs: { autocomplete: 'off', spellcheck: 'false', 'aria-label': name ? T('p.v.delete_type_name') : T('p.v.delete_type_word', { word: word }) } });
       var key = how === 'recovery' ? h('textarea', { class: 'dp-input dp-recovery-in', attrs: { rows: '3', spellcheck: 'false', autocomplete: 'off', 'aria-label': T('p.v.recovery_key') } }) : null;
       var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
@@ -827,6 +832,7 @@
         h('p', { class: 'dp-hint', text: text }),
         s.keyless ? null : h('p', { class: 'dp-hint', text: T('p.v.delete_offline') }),
         key ? h('p', { class: 'dp-hint', text: T('p.v.delete_recovery_text') }) : null,
+        how === 'member' ? h('p', { class: 'dp-hint', text: T('p.v.delete_member_text') }) : null,
         key ? h('label', { class: 'dp-field' }, [h('span', { class: 'dp-label', text: T('p.v.recovery_key') }), key]) : null,
         h('label', { class: 'dp-field' }, [h('span', { class: 'dp-label', text: name ? T('p.v.delete_type_name') : T('p.v.delete_type_word', { word: word }) }), input]),
         errBox,
@@ -835,7 +841,7 @@
       (key || input).focus();
     }
 
-    /** The body of DELETE vaults/<id>: the device's proof (the challenge opened here), the recovery key's, or none (manager). */
+    /** The body of DELETE vaults/<id>: the device's proof (the challenge opened here), the recovery key's, or none ('member', 'manage'). */
     function body(v, how, keyBox) {
       var b = { confirm: 'DELETE' };
       if (how === 'device') {

@@ -51,7 +51,9 @@
 //
 // Undo (POST ops/<id>/undo, until undoUntil — 15 minutes after the end): a move goes back, a trash comes out of the
 // trash, the copies go into the trash (a copy that became the new content of a file: the content before comes back).
-// What changed since is skipped and reported. The undo is a job of its own (kind 'undo', undoOf).
+// What changed since is skipped and reported. The undo is a job of its own (kind 'undo', undoOf). Nodes of a vault
+// (since 1.37.0, feature vaultPurge) never go into the trash: a trash of them is gone for good (ops/check says how many:
+// forGood) — its undo skips them (reason 'gone'); copies in a vault go for good on an undo too.
 //
 // Limits: 10 000 ids, 10 000 nodes after the folders are counted (413 too_large { max }), 5 running jobs a person (409
 // job_limit { max }), the room for a copy or a move into another area (507 quota { needed, free }).
@@ -194,6 +196,8 @@ async function examine(ctx, kind, ids, target) {
     const n = await nodes.row(gc, id);
     const no = (reason) => blocked.push({ id, name: n ? n.name : null, reason, ...(n && n.vault_id ? { encrypted: true, nameCipher: n.name_cipher || null } : {}) });
     if (!n || (trashBin ? n.trash_id !== n.id : n.deleted_at != null)) { no('not_found'); continue; }
+    // a node of a vault never comes out of the trash (since 1.37.0 nothing of one goes in)
+    if (kind === 'restore' && n.vault_id) { no('not_found'); continue; }
     const v = visible.find((x) => x.area.id === n.area_id);
     if (!v) { no('not_found'); continue; }
     if (!areas.can(v.role, kind === 'copy' ? 'read' : 'write') || (kind !== 'copy' && v.area.archived_at != null)) { no('forbidden'); continue; }
@@ -307,6 +311,8 @@ async function check(ctx, body) {
     items: s.ok.length, files: s.files, folders: s.folders, bytes: s.bytes,
     conflicts: s.conflicts.conflicts, conflictsMore: s.conflicts.more, merges: s.conflicts.merges,
     blocked: s.blocked, quota: s.quota, limit: NODES_MAX, tooMany: s.nodes > NODES_MAX,
+    // trash (since 1.37.0): how many of the ids are nodes of a vault — they go for good, not into the trash (no undo)
+    ...(a.kind === 'trash' ? { forGood: s.ok.filter((x) => x.node.vault_id).length } : {}),
   };
 }
 
@@ -546,7 +552,8 @@ async function finish(gc, op, state, error = null) {
   if (state !== 'done') {
     await store.run(gc, "UPDATE op_items SET state = 'cancelled', lease_until = NULL WHERE op_id = ? AND state IN ('pending', 'transfer')", [op.id]);
   }
-  const steps = await store.one(gc, 'SELECT COUNT(*) AS n FROM op_steps WHERE op_id = ?', [op.id]);
+  // (what of a vault went for good — 'purged', 1.37.0 — has no undo: a job of only that offers none)
+  const steps = await store.one(gc, "SELECT COUNT(*) AS n FROM op_steps WHERE op_id = ? AND action <> 'purged'", [op.id]);
   const undo = UNDOABLE.includes(op.kind) && steps.n > 0 ? now + UNDO_MS : null;
   await store.run(gc, "UPDATE ops SET state = ?, error = COALESCE(?, error), finished_at = ?, updated_at = ?, undo_until = ? WHERE id = ? AND state = 'running'",
     [state, error, now, now, undo, op.id]);
@@ -625,8 +632,7 @@ async function handle(ctx, op, item) {
     if (!n || n.deleted_at != null) return settle(ctx.gc, op, item, 'failed', { reason: 'not_found' });
     if (await officeLocked(ctx.gc, n, ctx.now)) return settle(ctx.gc, op, item, 'failed', { reason: 'locked' });
     await nodes.trash(ctx, n.id);
-    const t = await nodes.row(ctx.gc, n.id);
-    await step(ctx.gc, op, 'trashed', n.id, { at: t.deleted_at });
+    await trashedStep(ctx.gc, op, n.id);
     return settle(ctx.gc, op, item, 'done');
   }
   if (op.kind === 'restore') {
@@ -639,6 +645,13 @@ async function handle(ctx, op, item) {
   }
   if (op.kind === 'undo') return undoItem(ctx, op, item);
   return settle(ctx.gc, op, item, 'failed', { reason: 'invalid' });
+}
+
+/** The step of a node the job deleted: 'trashed' (the undo brings it back), 'purged' for a vault's (gone for good, 1.37.0). */
+async function trashedStep(gc, op, id) {
+  const t = await nodes.row(gc, id);
+  if (t) await step(gc, op, 'trashed', id, { at: t.deleted_at });
+  else await step(gc, op, 'purged', id, {});
 }
 
 // ─── Move ───────────────────────────────────────
@@ -676,16 +689,14 @@ async function moveNode(ctx, op, n, dest) {
     }
     if (!skipped && !(await liveChildren(gc, n.id)).length) {
       await nodes.trash(ctx, n.id);
-      const t = await nodes.row(gc, n.id);
-      await step(gc, op, 'trashed', n.id, { at: t.deleted_at });
+      await trashedStep(gc, op, n.id);
     }
     return skipped ? { state: 'skipped', reason: 'partly', resultId: ex.id } : { state: 'done', resultId: ex.id };
   }
   if (sameContent(n, ex)) {
     // the same content is there: nothing is stored twice — this one goes into the trash
     await nodes.trash(ctx, n.id);
-    const t = await nodes.row(gc, n.id);
-    await step(gc, op, 'trashed', n.id, { at: t.deleted_at });
+    await trashedStep(gc, op, n.id);
     return { state: 'done', reason: 'same', resultId: ex.id };
   }
   if (op.on_conflict === 'skip') return { state: 'skipped', reason: 'exists' };

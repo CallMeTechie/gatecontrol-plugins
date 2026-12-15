@@ -397,7 +397,8 @@
       mi(T('p.b.link'), 'link');
       if (list.length === 1) mi(T('p.b.more_actions'), null, null, { fn: function () { U.actions(list[0]); } });
       sep();
-      mi(T('p.b.to_trash'), 'trash', T('p.b.k_del'), { danger: true });
+      // in a vault (1.37.0): „Endgültig löschen“ — no trash there
+      mi(T(inVault(list) ? 'p.v.purge' : 'p.b.to_trash'), 'trash', T('p.b.k_del'), { danger: true });
       var menu = h('div', { class: 'dp-ctx', attrs: { role: 'menu', 'aria-label': P('p.b.ctx_head', list.length), style: 'left:' + Math.max(8, x) + 'px;top:' + Math.max(8, y) + 'px' } }, items);
       $('dp-root').appendChild(menu);
       st.ctx = menu;
@@ -519,11 +520,21 @@
       return U.errText(e);
     }
 
-    function trash(list) {
+    /** Are nodes of a vault among them? Those go for good, never into the trash (1.37.0). */
+    function inVault(list) { return list.some(function (x) { return x && x.encrypted; }); }
+
+    /** The question before a delete: into the trash — or, in a vault, at once and for good. */
+    function askTrash(list, then, extra) {
       var days = (S.meSettings && S.meSettings.trashDays) || 30;
-      U.confirmDialog(P('p.b.trash_title', list.length), T('p.b.trash_text', { days: days }), T('p.to_trash'), function () {
+      var v = inVault(list);
+      U.confirmDialog((v ? P('p.b.purge_title', list.length) : P('p.b.trash_title', list.length)), v ? T('p.b.purge_text') : T('p.b.trash_text', { days: days }),
+        T(v ? 'p.v.purge' : 'p.to_trash'), then, true, extra);
+    }
+
+    function trash(list) {
+      askTrash(list, function () {
         return start('trash', list, null, 'version').then(function () { all(false); });
-      }, true, [h('p', { class: 'dp-hint', text: list.slice(0, 6).map(function (x) { return U.nm(x); }).join(', ') + (list.length > 6 ? ' …' : '') })]);
+      }, [h('p', { class: 'dp-hint', text: list.slice(0, 6).map(function (x) { return U.nm(x); }).join(', ') + (list.length > 6 ? ' …' : '') })]);
     }
 
     // ── "Ziel wählen" ──────────────────────────────────────
@@ -741,7 +752,8 @@
       if (target) { body.target = target.id; body.onConflict = onConflict || 'version'; }
       return api('POST', 'ops', body).then(function (r) {
         var op = r.op;
-        st.mine[op.id] = { label: target ? target.label : null, count: list.length, target: target };
+        // a delete in a vault (1.37.0): for good — "endgültig gelöscht", no undo
+        st.mine[op.id] = { label: target ? target.label : null, count: list.length, target: target, purge: kind === 'trash' && inVault(list) };
         // (1.12.2: the answer comes at once — the job's last event may have come before it)
         var fin = st.early[op.id];
         delete st.early[op.id];
@@ -791,7 +803,7 @@
       }
       var n = op.items;
       var res = op.results || {};
-      var key = op.kind === 'move' ? 'p.b.done_move' : op.kind === 'copy' ? 'p.b.done_copy' : op.kind === 'trash' ? 'p.b.done_trash' : op.kind === 'restore' ? 'p.b.done_restore' : 'p.b.done_purge';
+      var key = op.kind === 'move' ? 'p.b.done_move' : op.kind === 'copy' ? 'p.b.done_copy' : op.kind === 'trash' && !m.purge ? 'p.b.done_trash' : op.kind === 'restore' ? 'p.b.done_restore' : 'p.b.done_purge';
       var text = P(key, n, { target: m.label || op.targetName || '' });
       if (op.state === 'cancelled') text = T('p.b.cancelled');
       if (op.state === 'failed') text = T('p.b.failed', { why: op.error ? (U.errText({ code: op.error })) : '' });
@@ -829,7 +841,8 @@
     function verb(op) {
       var name = op.items === 1 && op.label ? '„' + op.label + '“' : P('p.b.items', op.items);
       var to = op.targetName || (st.mine[op.id] && st.mine[op.id].label) || '';
-      var k = { move: 'p.b.run_move', copy: 'p.b.run_copy', trash: 'p.b.run_trash', restore: 'p.b.run_restore', purge: 'p.b.run_purge', undo: 'p.b.run_undo' }[op.kind] || 'p.b.run_move';
+      var kind = op.kind === 'trash' && st.mine[op.id] && st.mine[op.id].purge ? 'purge' : op.kind;
+      var k = { move: 'p.b.run_move', copy: 'p.b.run_copy', trash: 'p.b.run_trash', restore: 'p.b.run_restore', purge: 'p.b.run_purge', undo: 'p.b.run_undo' }[kind] || 'p.b.run_move';
       return T(k, { what: name, target: to });
     }
 
@@ -954,7 +967,7 @@
       return [
         b(T('p.b.zip'), 'download', 'zip', function () { zip(list); }),
         b(T('p.b.move_to'), 'move', 'move', function () { pickTarget('move', list); }),
-        b(T('p.b.delete'), 'trash', 'trash', function () { U.confirmDialog(P('p.b.trash_title', list.length), T('p.b.trash_text', { days: (S.meSettings && S.meSettings.trashDays) || 30 }), T('p.to_trash'), function () { return start('trash', list, null).then(done); }, true); }, { danger: true }),
+        b(T('p.b.delete'), 'trash', 'trash', function () { askTrash(list, function () { return start('trash', list, null).then(done); }); }, { danger: true }),
       ];
     }
 
