@@ -56,6 +56,12 @@
 //     since 1.13.0: the battery of a device as the widget's badge (server/battery.js), sensors on batteries last as
 //     buttons sensor:<id> with a widget that only shows (its value, the badge; a run answers with it)
 //   PUT  /resources/:id { kind }     since 1.13.0: light | plug | relay for one output of a zigbee2mqtt device with several
+//   Gateway ersetzen (since 1.26.0, server/replace.js — a Zigbee gateway hands everything over to a new one)
+//     GET  /replace                     the banner: suggestion (a gateway silent for over two days + a new one), active
+//     GET  /replace/candidates?old=<place> · /replace/preview?old&new   step 1 and 2 of the dialog
+//     POST /replace { old, new }        start · GET /replace/:id (reads the new place, one step) · POST /replace/:id/join
+//     POST /replace/:id/touchlink · /replace/:id/finish { rest: keep | remove } · /replace/:id/undo
+//          place 'd:<gateway id>' (deCONZ here) | 'z:<GateControl gateway id>' (its zigbee2mqtt)
 //   Heizung (since 1.14.0, server/heating.js — rooms = areas of the thermostats, presets, weekly plans, boost, window,
 //   holiday, "Heizung abwesend"; the plan runs in the background run)
 //     GET  /heating                    house, rooms, plans (administrators: every room)
@@ -88,6 +94,7 @@ const zigbee = require('./zigbee');
 const edgerules = require('./edgerules');
 const serverchains = require('./serverchains');
 const heating = require('./heating');
+const replace = require('./replace');
 /** 1.22.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): the house's devices, all of them. */
 const isHousehold = heating.isHousehold;
 const { validApiKey } = require('./deconz');
@@ -145,6 +152,13 @@ const ERRORS = {
   SMARTHOME_TUYA_FILE: [400, 'error.tuya_file'],
   SMARTHOME_TUYA_KEY: [409, 'error.tuya_key'],
   SMARTHOME_TUYA_OFFLINE: [502, 'error.tuya_offline'],
+  SMARTHOME_REPLACE_INVALID: [400, 'error.replace_invalid'],
+  SMARTHOME_REPLACE_PLACE: [404, 'error.replace_place'],
+  SMARTHOME_REPLACE_NOT_FOUND: [404, 'error.replace_not_found'],
+  SMARTHOME_REPLACE_BUSY: [409, 'error.replace_busy'],
+  SMARTHOME_REPLACE_STATE: [409, 'error.replace_state'],
+  SMARTHOME_REPLACE_JOIN: [409, 'error.replace_join'],
+  SMARTHOME_REPLACE_TOUCHLINK: [409, 'error.replace_touchlink'],
   FORBIDDEN: [403, 'error.forbidden'],
   NOT_FOUND: [404, 'error.not_found'],
   INVALID: [400, 'error.invalid'],
@@ -193,6 +207,8 @@ function portalResource(r) {
   let caps = r.capabilities || {};
   if (r.deconz_type === 'edge') caps = Object.fromEntries(EDGE_CAPS.filter((k) => k in caps).map((k) => [k, caps[k]]));
   if (r.deconz_type === 'z2m') caps = Object.fromEntries(Z2M_CAPS.filter((k) => k in caps).map((k) => [k, caps[k]]));
+  // a group's lamps (their Zigbee ids, since 1.26.0) are the plugin's — never the portal's
+  if (r.kind === 'group') caps = Object.fromEntries(['on', 'bri', 'color'].filter((k) => k in caps).map((k) => [k, caps[k]]));
   return { id: r.id, kind: r.kind, name: r.name, area: r.area || null, capabilities: caps, state: st };
 }
 
@@ -1013,6 +1029,31 @@ async function adminRoute(req, gc, seg) {
 
   if (a === 'edge') return edge.route(req, gc, seg.slice(1), body, usersById);
 
+  // "Gateway ersetzen" (since 1.26.0, server/replace.js)
+  if (a === 'replace') {
+    const q = req.query || {};
+    if (seg.length === 1 && m === 'GET') return { json: { ok: true, ...(await replace.status(gc)) } };
+    if (seg.length === 2 && b === 'candidates' && m === 'GET') return { json: { ok: true, ...(await replace.candidates(gc, q.old)) } };
+    if (seg.length === 2 && b === 'preview' && m === 'GET') return { json: { ok: true, preview: await replace.preview(gc, q.old, q.new) } };
+    if (seg.length === 1 && m === 'POST') {
+      if (typeof body.old !== 'string' || typeof body.new !== 'string') throw fail('INVALID');
+      return { json: { ok: true, replacement: await replace.start(gc, body.old, body.new, req.user && req.user.id) } };
+    }
+    const id = posInt(b);
+    if (!id) throw fail('NOT_FOUND');
+    if (seg.length === 2 && m === 'GET') {
+      // the dialog asks: the new place read now, then one step
+      const rep = await replace.getRep(gc, id);
+      if (rep.state === 'open' || q.refresh === '1') { await replace.refreshNew(gc, rep); await replace.step(gc, { only: id }); }
+      return { json: { ok: true, replacement: await replace.view(gc, id) } };
+    }
+    if (seg.length === 3 && c === 'join' && m === 'POST') return { json: await replace.permitJoin(gc, id) };
+    if (seg.length === 3 && c === 'touchlink' && m === 'POST') return { json: await replace.touchlink(gc, id) };
+    if (seg.length === 3 && c === 'finish' && m === 'POST') return { json: { ok: true, replacement: await replace.finish(gc, id, body.rest === undefined ? 'keep' : body.rest) } };
+    if (seg.length === 3 && c === 'undo' && m === 'POST') return { json: { ok: true, replacement: await replace.undo(gc, id) } };
+    throw fail('NOT_FOUND');
+  }
+
   if (a === 'heating') return heatingRoute(req, gc, seg, body);
 
   if (a === 'rules') {
@@ -1219,6 +1260,8 @@ module.exports = {
     // the plan of the heating (since 1.14.0): what each room should have now, sent where it changed
     await heating.tick(gc).catch((e) => gc.log.warn('heating failed', (e && (e.code || e.message)) || e));
     await serverchains.refresh(gc).catch(() => null);
+    // "Gateway ersetzen": devices that turned up at the new gateway move (only while a replacement waits for some)
+    await replace.tick(gc).catch((e) => gc.log.warn('replace failed', (e && (e.code || e.message)) || e));
     const s = await gc.settings.all();
     const interval = Math.max(30, Math.min(3600, Number(s.interval) || 30));
     if (Date.now() - state.lastSync < interval * 1000 - 2000) return;

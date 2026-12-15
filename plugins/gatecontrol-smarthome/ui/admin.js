@@ -559,6 +559,8 @@
     $$('[data-for="deconz"]').forEach(function (b) { b.hidden = isEdge || !g; b.disabled = !g; });
     if (bg) $$('[data-for="deconz"]').forEach(function (b) { b.hidden = true; });
     $$('[data-for="edge"]').forEach(function (b) { b.hidden = !isEdge; b.disabled = !e || e.state !== 'running'; });
+    // "Gateway ersetzen" for the zigbee2mqtt devices of a GateControl gateway (a deCONZ one: "Gateway bearbeiten")
+    $('#sh-replace-radio').hidden = !(bg && bg.devices > 0);
     $('#sh-source-open').classList.toggle('btn-primary', !isEdge);
     $('#sh-test-result').hidden = true;
     if (!isEdge) $('#sh-found').hidden = true;
@@ -655,6 +657,8 @@
       if (want) sel.value = want;
       var m = /^([deb]):(\d+)$/.exec(want || '');
       source = m ? { type: m[1], id: Number(m[2]) } : null;
+      // the banner of "Gateway ersetzen" (a gateway silent for over two days and a new one, a move in progress)
+      window.SH_REPLACE.refresh();
       return loadView();
     });
   }
@@ -746,6 +750,16 @@
     if ($('#sh-e-key').value.trim()) body.apiKey = $('#sh-e-key').value.trim();
     S.api('PUT', 'gateways/' + g.id, body).then(function () { S.closeModal('sh-edit-modal'); S.toast(T('gateway.saved')); return loadGateways('d:' + g.id); }, warn);
   });
+  // "Durch anderes Gateway ersetzen …" (since 1.26.0, ui/replace.js)
+  $('#sh-e-replace').addEventListener('click', function () {
+    var g = currentGateway(); if (!g) return;
+    S.closeModal('sh-edit-modal');
+    window.SH_REPLACE.open('d:' + g.id);
+  });
+  $('#sh-replace-radio').addEventListener('click', function () {
+    var bg = currentBle(); if (bg) window.SH_REPLACE.open('z:' + bg.id);
+  });
+  window.SH_REPLACE.init({ reload: function (select) { return loadGateways(select); }, connect: function () { $('#sh-connect-open').click(); } });
   $('#sh-e-remove').addEventListener('click', function () {
     var g = currentGateway(); if (!g) return;
     S.confirm(T('gateway.remove_confirm', { name: g.name }), T('gateway.remove'), true).then(function (ok) {

@@ -3,6 +3,41 @@
 Phoscon/deCONZ-Integration als GateControl-Plugin – bisher fest in GateControl eingebaut; seit 1.7.0 auch Shelly und
 Tasmota über ein GateControl-Gateway.
 
+## 1.26.0
+
+„Gateway ersetzen“ (freigegebener Entwurf „Gateway ersetzen“ mit allen Empfehlungen; abweichend davon schlägt die Seite den
+Austausch schon nach **2 Tagen** ohne Antwort vor, nicht nach 7). Baut auf dem Einbinden mit einem Klick auf (1.25.0,
+Hook `connectFromGateway`); `gatecontrol` bleibt `>=1.326.0`.
+
+- **`server/replace.js`, `migrations/008_replace.sql`** (`replacements`, `replacement_items`): ein Umzug von einem Ort
+  (`d:<gateway>` deCONZ hier, `z:<GateControl-Gateway>` zigbee2mqtt) zu einem anderen, in beide Richtungen. Beim Start werden
+  Geräte (mit IEEE: deCONZ `uniqueid` → IEEE-Teil, zigbee2mqtt `ieee`), deCONZ-Gruppen und die Ketten des alten Orts notiert
+  (`old_json` für „Rückgängig“). Jeder Hintergrundlauf (und der Dialog) paart neu aufgetauchte Geräte (`pairUp`: gleiche
+  uniqueid, dann gleiche Art/Messgröße, dann gleiche Klasse; Endpunkte/Kanäle der Reihe nach) und **die alte Zeile übernimmt
+  die neue Identität** (`adopt`): ihre id bleibt, damit Name, Besitzer, Bereich, Art (`kind_set`), Ketten und Heizung
+  weiter auf sie zeigen; die frische Zeile geht (Besitzer und Verweise wandern mit, auch Heizungsraum `t:<id>`, `members_json`,
+  Versatz). deCONZ: der Name geht ins neue deCONZ; zigbee2mqtt: `named`.
+- **Gruppen:** deCONZ merkt sich beim Abgleich die Lampen einer Gruppe (`capabilities.members`, uniqueids; im Portal
+  ausgeblendet). Am neuen deCONZ wird die Gruppe angelegt, sobald alle ihre Lampen da sind (`POST /groups`, `PUT /groups/:id`);
+  bei zigbee2mqtt wird sie eine Gruppe des Plugins (`server/vgroup.js`, `deconz_type 'vgroup'`, schaltet die Lampen einzeln,
+  Zustand aus den Lampen, steht unter der Funk-Quelle).
+- **Ketten:** eine deCONZ-Regel zieht zum neuen deCONZ (Objekte neu, höchstens alle 10 min ein neuer Versuch), sonst wird
+  sie eine Kette am Server (`toV2`, `edgerules.check`); Taster eines WLAN-Geräts / „Andere Kette starten“ → „kann nicht
+  umziehen“.
+- **Abschluss** `{ rest: 'keep' | 'remove' }`: Nachzügler bleiben als „nicht erreichbar“ (`deconz_type 'moved'`, aus) und
+  ziehen später noch um, oder gehen mit Besitzern und aus den Ketten; das alte deCONZ-Gateway wird entfernt. **Rückgängig**
+  bis dahin (Zeilen zurück, Regeln/Gruppen am neuen deCONZ gelöscht).
+- **Vorschlag** (`suggestion`): ein Gateway seit über 2 Tagen ohne Antwort und ein Zigbee-Gateway, das danach dazukam und in
+  der letzten Stunde antwortete. Ein leeres deCONZ-Gateway gilt jetzt als erreicht (`last_seen_at`), wenn es seine Listen liefert.
+- **Touchlink** nur, wenn GateControl `gc.radio.touchlink` hat und das Gateway `radio-touchlink` meldet (Server-Teil folgt).
+- **Kollisionen** (`store.upsertResource`): eine deCONZ-id, die schon eine andere Zeile hat, parkt diese (`~<id>`, aus) –
+  der Unique-Index `(gateway_id, deconz_type, deconz_id)` ließ sonst den ganzen Abschnitt des Abgleichs scheitern; eine andere
+  uniqueid unter derselben id ist nie dieselbe Zeile (Besitzer gingen sonst ans falsche Gerät).
+- **API** (nur Admins): `GET /replace`, `/replace/candidates?old`, `/replace/preview?old&new`, `POST /replace`,
+  `GET /replace/:id`, `POST /replace/:id/join | touchlink | finish | undo`. Seite: Hinweis oben, Dialog in vier Schritten
+  (`ui/replace.js`), „Gateway bearbeiten“ › „Durch anderes Gateway ersetzen …“, „Gateway ersetzen …“ bei zigbee2mqtt.
+- Tests `test/replace.test.js`; Handbuch „Gateway ersetzen“, „Neu in 1.26.0“.
+
 ## 1.25.0
 
 „Im Smart Home einbinden“ mit einem Klick (Wunsch: ein einfacher Weg, neue Gateways einzubinden – etwa ein Pi mit RaspBee

@@ -6,6 +6,7 @@
     <button class="btn" type="button" id="sh-sync" data-for="deconz">{{t:sync}}</button>
     <button class="btn" type="button" id="sh-edit" data-for="deconz">{{t:gateway.edit}}</button>
     <button class="btn" type="button" id="sh-refresh" data-for="edge" hidden>{{t:edge.refresh}}</button>
+    <button class="btn" type="button" id="sh-replace-radio" hidden>{{t:replace.open_radio}}</button>
     <button class="btn" type="button" data-nav="rules">{{t:rules.title}}</button>
     <button class="btn" type="button" data-nav="heating">{{t:heat.title}}</button>
     <span class="sh-spacer"></span>
@@ -14,6 +15,12 @@
     <button class="btn btn-primary" type="button" id="sh-add-open" data-for="edge" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{t:device.add}}</button>
   </div>
   <div class="sh-gwinfo" id="sh-gwinfo"></div>
+  <!-- Gateway ersetzen (since 1.26.0): the proposal, a move in progress, devices that still wait -->
+  <div class="sh-notice" id="sh-replace" role="status" hidden>
+    <svg class="sh-notice-ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg>
+    <span class="sh-notice-text" id="sh-replace-text"></span>
+    <button class="btn" type="button" id="sh-replace-go"></button>
+  </div>
   <div class="sh-test-result" id="sh-test-result" role="status" hidden></div>
   <div class="sh-notice" id="sh-found" role="status" hidden>
     <svg class="sh-notice-ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
@@ -439,11 +446,76 @@
           <input class="form-input" id="sh-e-key" type="text" maxlength="80" autocomplete="off" spellcheck="false">
         </div>
         <label class="check"><input type="checkbox" id="sh-e-enabled"> {{t:gateway.enabled}}</label>
+        <div class="page-actions sh-sep" style="margin-top:14px">
+          <button class="btn" type="button" id="sh-e-replace">{{t:replace.open}}</button>
+        </div>
       </div>
       <div class="modal-foot">
         <button class="btn btn-danger" type="button" id="sh-e-remove">{{t:gateway.remove}}</button>
         <button class="btn" type="button" data-close="sh-edit-modal">{{t:common.cancel}}</button>
         <button class="btn btn-primary" type="button" id="sh-e-save">{{t:common.save}}</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gateway ersetzen (since 1.26.0): 1 the new gateway · 2 what moves · 3 pairing anew (open for days) · 4 finish -->
+  <div class="modal-overlay" id="sh-replace-modal" role="dialog" aria-modal="true" aria-labelledby="sh-r-title" hidden>
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="sh-r-title"></h2>
+        <button class="btn modal-close" type="button" data-close="sh-replace-modal" aria-label="{{t:common.close}}">×</button>
+      </div>
+      <div class="modal-body sh-stack">
+        <section id="sh-r-p1" class="sh-stack">
+          <fieldset class="sh-fieldset">
+            <legend class="form-label">{{t:replace.new}}</legend>
+            <div class="sh-opts" id="sh-r-places"></div>
+          </fieldset>
+          <div class="sh-info">
+            <svg class="sh-info-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+            <span>{{t:replace.oneclick}}</span>
+          </div>
+        </section>
+        <section id="sh-r-p2" class="sh-stack" hidden>
+          <span class="form-label">{{t:replace.what}}</span>
+          <ul class="sh-list" id="sh-r-what"></ul>
+          <div class="sh-info">
+            <svg class="sh-info-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+            <span>{{t:replace.repair}}</span>
+          </div>
+        </section>
+        <section id="sh-r-p3" class="sh-stack" hidden>
+          <div class="page-actions">
+            <button class="btn btn-primary" type="button" id="sh-r-join">{{t:replace.join}}</button>
+            <button class="btn" type="button" id="sh-r-touchlink" hidden>{{t:replace.touchlink}}</button>
+          </div>
+          <p class="sh-sub" id="sh-r-join-z2m" hidden></p>
+          <p class="sh-lead" id="sh-r-done-lead" hidden></p>
+          <ul class="sh-list" id="sh-r-devices" aria-live="polite"></ul>
+          <p class="sh-sub" id="sh-r-summary" hidden></p>
+          <div class="sh-stack-sm" id="sh-r-failed"></div>
+          <div class="sh-info" id="sh-r-open-note">
+            <svg class="sh-info-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+            <span>{{t:replace.open_note}}</span>
+          </div>
+        </section>
+        <section id="sh-r-p4" class="sh-stack" hidden>
+          <p class="sh-lead" id="sh-r-f-lead"></p>
+          <ul class="sh-list" id="sh-r-f-list"></ul>
+          <div class="sh-opts" id="sh-r-f-rest" role="radiogroup" aria-labelledby="sh-r-f-lead">
+            <label class="sh-opt"><input type="radio" name="sh-r-rest" value="keep" checked><span class="sh-opt-text"><strong>{{t:replace.rest.keep}}</strong><span class="sh-sub">{{t:replace.rest.keep_sub}}</span></span></label>
+            <label class="sh-opt"><input type="radio" name="sh-r-rest" value="remove"><span class="sh-opt-text"><strong>{{t:replace.rest.remove}}</strong><span class="sh-sub">{{t:replace.rest.remove_sub}}</span></span></label>
+          </div>
+          <p class="sh-sub" id="sh-r-f-note"></p>
+        </section>
+        <p class="sh-form-error" id="sh-r-error" role="alert" hidden></p>
+      </div>
+      <div class="modal-foot sh-foot-split">
+        <button class="btn" type="button" id="sh-r-undo" hidden>{{t:replace.undo}}</button>
+        <span class="sh-foot-right">
+          <button class="btn" type="button" id="sh-r-cancel">{{t:common.cancel}}</button>
+          <button class="btn btn-primary" type="button" id="sh-r-next">{{t:replace.next}}</button>
+        </span>
       </div>
     </div>
   </div>

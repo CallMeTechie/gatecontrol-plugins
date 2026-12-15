@@ -143,6 +143,19 @@ async function upsertResource(gc, { gateway_id, deconz_id, deconz_type, uniqueid
   }
   if (!existing) {
     existing = (await gc.db.get(`SELECT ${COLS} FROM resources WHERE gateway_id = ? AND deconz_type = ? AND deconz_id = ?`, [gateway_id, deconz_type, String(deconz_id)])).row;
+    // since 1.26.0: a light / sensor with ANOTHER uniqueid under this id is another device (deCONZ gave the id anew — a
+    // device paired again, or the ids of a new gateway): never the same resource, its owners would go to the wrong
+    // device. That row is parked; its own entry (found by its uniqueid) gives it its id back, else it stays off.
+    if (existing && uniqueid && existing.uniqueid && existing.uniqueid !== uniqueid && (deconz_type === 'lights' || deconz_type === 'sensors')) {
+      await parkResource(gc, existing.id);
+      existing = null;
+    }
+  }
+  // the id changed (deCONZ renumbered): another row may still hold the new id until its own entry comes — park it, the
+  // unique index (gateway_id, deconz_type, deconz_id) would refuse the write (and with it the whole section of the sync)
+  if (existing && existing.deconz_id !== String(deconz_id)) {
+    const holder = (await gc.db.get('SELECT id FROM resources WHERE gateway_id = ? AND deconz_type = ? AND deconz_id = ? AND id <> ?', [gateway_id, deconz_type, String(deconz_id), existing.id])).row;
+    if (holder) await parkResource(gc, holder.id);
   }
   const caps = JSON.stringify(capabilities || {});
   // state omitted → keep the cached state
@@ -165,6 +178,14 @@ async function upsertResource(gc, { gateway_id, deconz_id, deconz_type, uniqueid
   const r = await gc.db.run('INSERT INTO resources (gateway_id, deconz_id, deconz_type, uniqueid, kind, name, capabilities_json, state_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [gateway_id, String(deconz_id), deconz_type, uniqueid, kind, name, caps, stateJson === undefined ? null : stateJson]);
   return Number(r.lastInsertRowid);
+}
+
+/**
+ * A resource whose deCONZ id another device has now: '~<row id>' and off until its own entry comes again (since 1.26.0).
+ * The id never reaches deCONZ (a '~' is no deCONZ id; the row is off).
+ */
+async function parkResource(gc, id) {
+  await gc.db.run("UPDATE resources SET deconz_id = ?, enabled = 0, updated_at = datetime('now') WHERE id = ?", ['~' + Number(id), Number(id)]);
 }
 
 /** seenKeys: `${deconz_type}:${deconz_id}`; resources not seen → enabled = 0. */
@@ -245,6 +266,6 @@ async function allOwners(gc) {
 
 module.exports = {
   TOUCH_MS, tx, keyName, parseJson, setArea, getGateway, listGateways, apiKeyOf, setApiKey, createGateway, updateGateway, touchGateway, removeGateway,
-  listResources, getResource, upsertResource, markMissing,
+  listResources, getResource, upsertResource, parkResource, markMissing,
   ASSIGNABLE, ownerIdsOf, setOwners, resourcesOwnedBy, canAccess, inheritedOwnerIdsOf, allOwners,
 };

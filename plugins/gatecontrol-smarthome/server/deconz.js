@@ -124,6 +124,11 @@ function createClient(gc, { index, apiKey = null, timeoutMs = 10000 } = {}) {
     createClipSensor: (sensor) => raw(api('/sensors'), { method: 'POST', body: sensor }).then(assertNoError).then(firstId),
     setClipSensorState: (id, state) => raw(api(`/sensors/${seg(id)}/state`), { method: 'PUT', body: state }).then(assertNoError),
     deleteClipSensor: (id) => raw(api(`/sensors/${seg(id)}`), { method: 'DELETE' }), // CLIP sensors live under /sensors
+    // since 1.26.0 ("Gateway ersetzen"): a group anew on the new gateway, its lamps, and pairing ("Anlernen", seconds)
+    createGroup: (name) => raw(api('/groups'), { method: 'POST', body: { name } }).then(assertNoError).then(firstId),
+    setGroupLights: (id, lights) => raw(api(`/groups/${seg(id)}`), { method: 'PUT', body: { lights: lights.map(String) } }).then(assertNoError),
+    deleteGroup: (id) => raw(api(`/groups/${seg(id)}`), { method: 'DELETE' }),
+    permitJoin: (seconds) => raw(api('/config'), { method: 'PUT', body: { permitjoin: seconds } }).then(assertNoError),
   };
 }
 
