@@ -117,7 +117,8 @@ async function withHost(o, fn) {
     gatecontrol: o.gatecontrol || '1.317.1',
     settings: o.settings,
     license: o.license,
-    targets: { gateway: gateways.map((g, i) => ({ label: `phoscon-${i}.example.com`, fetch: g.fetch })) },
+    // { missing: true, label }: an empty place of GateControl ≥ 1.351.0 (a deleted route)
+    targets: { gateway: gateways.map((g, i) => (g.missing ? { label: g.label || `Route gelöscht (#${100 + i})`, missing: true } : { label: `phoscon-${i}.example.com`, fetch: g.fetch })) },
     ...(o.radio ? { radio: o.radio } : {}),
   });
   try {
