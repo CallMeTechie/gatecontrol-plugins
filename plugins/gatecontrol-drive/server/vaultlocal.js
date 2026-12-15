@@ -191,6 +191,27 @@ async function checkTree(ctx, node) {
   }
 }
 
+/**
+ * Every placeholder of vault `vaultId` that holds the vault's deletion back (since 1.35.0, DELETE vaults/<id>): its folder
+ * node with the encrypted name (the apps show it decrypted) and the device it lies on → [{ nodeId, parentId, nameCipher,
+ * keyVersion, deviceId, deviceName, platform, deviceState, state, since }] (by node id).
+ */
+async function blocking(ctx, vaultId) {
+  const out = [];
+  for (const r of await rowsOfVault(ctx.gc, vaultId)) {
+    const s = stateOf(r, ctx.now);
+    if (!s) continue;
+    const n = await nodes.row(ctx.gc, r.node_id);
+    const d = await deviceRow(ctx.gc, r);
+    out.push({
+      nodeId: r.node_id, parentId: n ? n.parent_id : null, nameCipher: (n && n.name_cipher) || null, keyVersion: n && n.key_version != null ? n.key_version : null,
+      deviceId: r.device_id, deviceName: (d && d.name) || null, platform: (d && d.platform) || null, deviceState: d ? d.state : null,
+      state: s, since: iso(r.state === 'moving' ? r.started_at : r.since),
+    });
+  }
+  return out;
+}
+
 /** The placeholder as the API shows it (`deviceId` of the asking app: thisDevice). */
 async function view(ctx, r, deviceId) {
   const s = stateOf(r, ctx.now);
@@ -630,4 +651,6 @@ async function push(ctx, vault, device, nodeId, ev) {
 module.exports = {
   enabled, hpkeSeal, challenge, checkWrite, checkTree, attach, childrenOf, list, get, start, lease, cancel, commit, undo,
   startReturn, finishReturn, forget, tick, stateOf, GRACE_MS, LEASE_MS, PROOF_MS,
+  // since 1.35.0: "Tresor löschen" (vault.js remove) — the device's proof, the placeholders that hold it back
+  myDevice, takeProof, blocking,
 };

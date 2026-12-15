@@ -436,6 +436,131 @@ async function setRecovery(ctx, id, body) {
   return { vault: await view(ctx, await row(ctx.gc, v.id), node, area) };
 }
 
+// ─── "Tresor löschen" (since 1.35.0, feature vaultDelete) ─────
+//
+// DELETE vaults/<id> { confirm: 'DELETE', deviceId + proof | recoveryAuth } removes a vault at once and for good — no
+// trash, no undo: every node of it (live, in the trash, hidden below a placeholder), the media of the files and of their
+// versions in the storage, the history, offline marks and the home cache's uses, the keys (every wrap, the recovery key's
+// too), the devices, the placeholders of "Nur auf diesem Gerät", open proofs and the vault row (nodes.purgeRows → forget).
+// Who: the write right in the vault's area and
+//   * an approved vault device of the person, with its proof (POST vaults/<id>/challenge — the same HPKE challenge as
+//     vaultlocal.js: a stolen login token alone cannot delete a vault), or
+//   * the recovery key's proof (recoveryAuth, as for …/approve via 'recovery'), or
+//   * without either, only when the vault has no approved device left (nobody can open it with a device any more —
+//     "keyless"): a manager of the area (role manage: my own files, a child's own folder, a team folder's managers).
+//     A family's area has no manager: a keyless vault of the family needs the recovery key.
+// A placeholder of "Nur auf diesem Gerät" holds it back (409 local_only { reason: 'vault_delete', folders }), unless the
+// vault is keyless (then no device of it can bring the content back). The people with an approved device (but the one
+// who deleted it) get a push; every reader of the area the live event 'vault' { event: 'deleted' } and 'changed' (op
+// 'purge' of the vault's folder in the change log — no name: the server has none).
+
+const CONFIRM = 'DELETE';
+
+const approvedOf = (gc, vaultId) => store.all(gc, "SELECT device_id, user_id FROM vault_devices WHERE vault_id = ? AND state = 'approved'", [vaultId]);
+const local = () => require('./vaultlocal');
+
+/** What the vault holds: { files, folders, bytes, versions: { count, bytes }, trash: { files, bytes } } (live / trashed or hidden). */
+async function contentOf(gc, v) {
+  const s = await store.one(gc, `SELECT
+      COALESCE(SUM(CASE WHEN deleted_at IS NULL AND is_dir = 0 THEN 1 ELSE 0 END), 0) AS files,
+      COALESCE(SUM(CASE WHEN deleted_at IS NULL AND is_dir = 1 AND id <> ? THEN 1 ELSE 0 END), 0) AS folders,
+      COALESCE(SUM(CASE WHEN deleted_at IS NULL AND is_dir = 0 THEN size ELSE 0 END), 0) AS bytes,
+      COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL AND is_dir = 0 THEN 1 ELSE 0 END), 0) AS tfiles,
+      COALESCE(SUM(CASE WHEN deleted_at IS NOT NULL AND is_dir = 0 THEN size ELSE 0 END), 0) AS tbytes
+    FROM nodes WHERE vault_id = ?`, [v.node_id, v.id]);
+  const ver = await store.one(gc, 'SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS b FROM versions WHERE node_id IN (SELECT id FROM nodes WHERE vault_id = ?)', [v.id]);
+  return { files: s.files, folders: s.folders, bytes: s.bytes, versions: { count: ver.n, bytes: ver.b }, trash: { files: s.tfiles, bytes: s.tbytes } };
+}
+
+/**
+ * GET vaults/<id>/summary → { summary: { vaultId, nodeId, areaId, scope, files, folders, bytes, versions, trash, people,
+ * devices, keyless, canDelete, ways, local } } — what "Tresor löschen" would remove, for its dialog. people: the persons
+ * with an approved device; ways: how the viewer may delete it ('device' — needs an approved device of theirs here —,
+ * 'recovery', 'manage'); local: the placeholders that hold it back.
+ */
+async function summary(ctx, id) {
+  const r = await reach(ctx, id);
+  const v = await refresh(ctx, r.vault, r.area);
+  const approved = await approvedOf(ctx.gc, v.id);
+  const keyless = approved.length === 0;
+  const ways = [];
+  if (areas.can(r.role, 'write') && r.area.archived_at == null) {
+    if (approved.some((d) => d.user_id === ctx.viewer)) ways.push('device');
+    ways.push('recovery');
+    if (keyless && areas.can(r.role, 'manage')) ways.push('manage');
+  }
+  const blocking = keyless ? [] : await local().blocking(ctx, v.id);
+  return {
+    summary: {
+      vaultId: v.id, nodeId: v.node_id, areaId: r.area.id, scope: r.area.kind, ...(await contentOf(ctx.gc, v)),
+      people: new Set(approved.map((d) => d.user_id)).size, devices: approved.length, keyless,
+      canDelete: ways.length > 0 && !blocking.length, ways, local: blocking,
+    },
+  };
+}
+
+/**
+ * DELETE vaults/<id> { confirm: 'DELETE', deviceId?, proof?, recoveryAuth? } → { deleted: true, vaultId, nodeId, files,
+ * folders, bytes, via } — the vault at once and for good (see above). 400 invalid { field: 'confirm' } without the
+ * confirmation; 403 forbidden { reason: 'device' | 'proof' | 'recovery_auth' | 'manage' }; 409 local_only { reason:
+ * 'vault_delete', folders }.
+ */
+async function remove(ctx, id, body) {
+  const b = body && typeof body === 'object' ? body : {};
+  const { vault, node, area, role } = await reach(ctx, id, 'write');
+  if (b.confirm !== CONFIRM) throw fail('invalid', { field: 'confirm' });
+  if (area.archived_at != null) throw fail('forbidden');
+  const v = await refresh(ctx, vault, area);
+  const approved = await approvedOf(ctx.gc, v.id);
+  const keyless = approved.length === 0;
+  // "Nur auf diesem Gerät": its content is not on the server — refused, naming every such folder and its device
+  if (!keyless) {
+    const folders = await local().blocking(ctx, v.id);
+    if (folders.length) {
+      const f = folders[0];
+      throw fail('local_only', { reason: 'vault_delete', nodeId: f.nodeId, deviceId: f.deviceId, deviceName: f.deviceName, state: f.state, folders });
+    }
+  }
+  let via;
+  if (b.recoveryAuth != null) {
+    if (!authOk(b.recoveryAuth, v.recovery_auth)) throw fail('forbidden', { reason: 'recovery_auth' });
+    via = 'recovery';
+  } else if (b.deviceId != null) {
+    const d = await local().myDevice(ctx, v.id, b.deviceId);
+    await local().takeProof(ctx, v.id, d.device_id, b.proof);
+    via = 'device';
+  } else if (keyless && areas.can(role, 'manage')) {
+    via = 'manage';
+  } else {
+    throw fail('forbidden', { reason: keyless ? 'manage' : 'device' });
+  }
+  const told = [...new Set(approved.map((d) => d.user_id))].filter((u) => u !== ctx.viewer);
+  const out = await store.tx(ctx.gc, async () => {
+    const cur = await row(ctx.gc, v.id);
+    if (!cur) throw fail('not_found');
+    const rows = await store.all(ctx.gc, 'SELECT * FROM nodes WHERE vault_id = ?', [v.id]);
+    // whatever lies below the vault's folder without being marked as the vault's (never made so — to leave nothing behind)
+    const seen = new Set(rows.map((x) => x.id));
+    for (const x of await nodes.below(ctx.gc, cur.node_id)) if (!seen.has(x.id)) { rows.push(x); seen.add(x.id); }
+    const live = rows.filter((x) => x.deleted_at == null);
+    const count = {
+      files: live.filter((x) => x.is_dir === 0).length,
+      folders: live.filter((x) => x.is_dir === 1 && x.id !== cur.node_id).length,
+      bytes: live.filter((x) => x.is_dir === 0).reduce((sum, x) => sum + (x.size || 0), 0),
+    };
+    await nodes.purgeRows(ctx.gc, rows);
+    // the keys, the devices, the placeholders, the vault row (purgeRows did it with the folder; again in case it was gone)
+    await forget(ctx.gc, [cur.node_id]);
+    await nodes.log(ctx.gc, area.id, cur.node_id, 'purge', ctx);
+    return count;
+  });
+  await require('./homecache').touch(ctx.gc);
+  (ctx.vaultEvents || (ctx.vaultEvents = [])).push({ area, vault: v.id, event: 'deleted', node: v.node_id });
+  (ctx.vaultGone || (ctx.vaultGone = [])).push({ vault: v.id, node: v.node_id, area: area.id, kind: area.kind, users: told, nameCipher: node.name_cipher || null });
+  ctx.gc.log.info('vault deleted', via);
+  return { deleted: true, vaultId: v.id, nodeId: v.node_id, ...out, via };
+}
+
 // ─── Nodes inside a vault (nodes.js, files.js) ─────
 
 /**
@@ -522,6 +647,21 @@ async function announce(gc, ctx, texts) {
       } catch (e) { gc.log.warn('vault push failed', (e && e.code) || 'error'); }
     }
   }
+  // "Tresor löschen" (since 1.35.0): a push to the people with an approved device but the one who deleted it — no name
+  // (the server has none; the apps may show it from nameCipher with a key they still hold)
+  for (const g of ctx.vaultGone || []) {
+    for (const u of g.users) {
+      const lang = (ctx.users.get(u) || {}).lang === 'en' ? 'en' : 'de';
+      try {
+        await gc.notify({
+          topic: 'vault', users: [u], collapseKey: `drive-vault-deleted:${g.vault}`,
+          title: texts(lang, 'vault.deleted.title'),
+          body: texts(lang, 'vault.deleted.body.' + (g.kind === 'family' ? 'family' : g.kind === 'team' ? 'team' : 'other'), { who: (ctx.users.get(ctx.viewer) || {}).name || '' }),
+          data: { drive: { vault: g.vault, node: g.node, area: g.area, event: 'deleted', ...(g.nameCipher ? { nameCipher: g.nameCipher } : {}) } },
+        });
+      } catch (e) { gc.log.warn('vault push failed', (e && e.code) || 'error'); }
+    }
+  }
   for (const ev of ctx.vaultEvents || []) {
     let users = ev.users;
     if (!users && ev.area) users = await areas.readers(gc, ev.area, ctx.settings);
@@ -534,4 +674,5 @@ module.exports = {
   VAULT_ID_RE, DEVICE_ID_RE, OPAQUE_RE, RECOVERY, WRAP_BYTES,
   pubArg, wrapArg, nameCipherArg, nameVersion, deviceIdOf, opaqueName, keyVersionArg,
   row, reach, of, refresh, view, create, list, get, keys, recovery, devices, ask, approve, revoke, rotate, setRecovery, forNewNode, forget, announce, toRoots,
+  summary, remove, CONFIRM,
 };

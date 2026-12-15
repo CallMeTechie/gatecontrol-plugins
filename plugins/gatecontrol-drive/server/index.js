@@ -39,6 +39,8 @@
 //     GateControl's gc.cloud (imports.js, 1.8.0)
 //     POST|GET vaults · GET vaults/<id> · GET vaults/<id>/keys?deviceId= · GET vaults/<id>/recovery · PUT vaults/<id>/recovery
 //     GET|POST vaults/<id>/devices · POST vaults/<id>/devices/<deviceId>/approve · DELETE vaults/<id>/devices/<deviceId>
+//     DELETE vaults/<id> · POST vaults/<id>/delete · GET vaults/<id>/summary · POST vaults/<id>/challenge ("Tresor löschen":
+//     at once and for good, with the device's proof or the recovery key's — vault.js remove, 1.35.0, feature vaultDelete)
 //     POST vaults/<id>/rotate   (vault folders, end-to-end encrypted — vault.js, 1.9.0; nodes and uploads/commit take
 //                               encrypted, nameCipher, keyVersion)
 //     GET|POST vaults/<id>/local · POST vaults/<id>/local/challenge · GET|DELETE vaults/<id>/local/<nodeId> · POST
@@ -149,7 +151,9 @@ function errorResponse(e, lang) {
   if (code === 'device_locked') return { status: STATUS[code], json: { ok: false, code, error: code, message: t(lang, 'error.' + code), ...((e && e.extra) || {}) } };
   // "Nur auf diesem Gerät" (1.32.0): the text names the device
   const params = (code === 'local_only' || code === 'local_moving' || code === 'local_nested') ? { device: (e.extra && e.extra.deviceName) || t(lang, 'vault.device.other') } : undefined;
-  return { status: STATUS[code], json: { ok: false, code, error: t(lang, 'error.' + code, params), ...((isKnown(e) && e.extra) || {}) } };
+  // "Tresor löschen" (1.35.0): the vault holds folders that lie on a device only
+  const key = code === 'local_only' && e.extra && e.extra.reason === 'vault_delete' ? 'error.local_only_vault' : 'error.' + code;
+  return { status: STATUS[code], json: { ok: false, code, error: t(lang, key, params), ...((isKnown(e) && e.extra) || {}) } };
 }
 
 /** A person: a signed-in portal viewer or an app user — never a kiosk device, never the admin UI. */
@@ -263,6 +267,9 @@ async function me(ctx) {
   };
 }
 
+// vaultDelete: "Tresor löschen" — DELETE vaults/<id> { confirm: 'DELETE', deviceId + proof (POST vaults/<id>/challenge) |
+// recoveryAuth } (or POST vaults/<id>/delete), GET vaults/<id>/summary; at once and for good, no trash; 409 local_only
+// { reason: 'vault_delete', folders }; push and live event 'vault' { event: 'deleted' } (1.35.0) ·
 // vaultLocal: "Nur auf diesem Gerät" — vaults/<id>/local/… (challenge, start, lease, commit, undo, return, forget), `local`
 // on placeholders (children, nodes/<id>, changes), 409 local_only / local_moving; only while the administrator switched
 // it on (vault_local, default off) — placeholders made before stay as they are when it goes off (1.32.0) ·
@@ -302,7 +309,7 @@ async function me(ctx) {
 // devices: GET/PUT/DELETE devices (1.5.0) · deleteAfter: DELETE nodes/<id>?after=, PATCH { deleteAt } (1.5.0) ·
 // emptyFiles: uploads/commit { size: 0 } without a mediaId (1.5.0) · wipes: DELETE ?everywhere=1 (1.2.0) ·
 // textSearch: uploads/commit { text } (1.3.0) · previews (1.1.0)
-const FEATURES = ['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles', 'links', 'guard', 'timeTravel', 'takenAt', 'photos', 'albums', 'frame', 'storage', 'vault', 'photosFolder', 'vaultsApart', 'bulk', 'photoClasses', 'photoSearch', 'photoPlaces', 'photoPeople', 'overview', 'scan', 'offline', 'mediaFilter', 'memoryCollections', 'memoryPicks', 'framePhotos', 'householdAlbums'];
+const FEATURES = ['previews', 'wipes', 'textSearch', 'devices', 'deleteAfter', 'emptyFiles', 'links', 'guard', 'timeTravel', 'takenAt', 'photos', 'albums', 'frame', 'storage', 'vault', 'photosFolder', 'vaultsApart', 'bulk', 'photoClasses', 'photoSearch', 'photoPlaces', 'photoPeople', 'overview', 'scan', 'offline', 'mediaFilter', 'memoryCollections', 'memoryPicks', 'framePhotos', 'householdAlbums', 'vaultDelete'];
 
 /**
  * What needs GateControl's AI service or cloud accounts (1.8.0) — only while the host has it and it is allowed (the
@@ -607,6 +614,12 @@ async function vaultRoute(ctx, m, seg, q, body) {
   if (seg.length === 1 && m === 'GET') return vault.list(ctx);
   if (seg.length === 1 && m === 'POST') return vault.create(ctx, body);
   if (seg.length === 2 && m === 'GET') return vault.get(ctx, id);
+  // "Tresor löschen" (1.35.0): at once and for good — DELETE with the body, POST …/delete for clients that send none with DELETE
+  if (seg.length === 2 && m === 'DELETE') return vault.remove(ctx, id, body);
+  if (seg.length === 3 && c === 'delete' && m === 'POST') return vault.remove(ctx, id, body);
+  if (seg.length === 3 && c === 'summary' && m === 'GET') return vault.summary(ctx, id);
+  // the device's proof (vaultlocal.js): the same challenge as vaults/<id>/local/challenge
+  if (seg.length === 3 && c === 'challenge' && m === 'POST') return vaultlocal.challenge(ctx, id, body);
   if (seg.length === 3 && c === 'keys' && m === 'GET') return vault.keys(ctx, id, q);
   if (seg.length === 3 && c === 'recovery' && m === 'GET') return vault.recovery(ctx, id);
   if (seg.length === 3 && c === 'recovery' && m === 'PUT') return vault.setRecovery(ctx, id, body);

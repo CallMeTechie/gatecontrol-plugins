@@ -2,6 +2,33 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.35.0
+
+- **Tresor löschen (Feature-Wort `vaultDelete`):** `DELETE vaults/<id> { confirm: 'DELETE', deviceId + proof | recoveryAuth }`
+  (gleich: `POST vaults/<id>/delete`) löscht einen Tresor **sofort und unwiderruflich** – kein Papierkorb, kein
+  Rückgängig: alle Knoten (auch im Papierkorb und unter Platzhaltern verborgene), die Medien der Dateien und ihrer
+  Versionen im Speicher, Verlauf, Offline-Markierungen, die Nutzungen des Heim-Zwischenspeichers, alle Schlüssel (auch
+  die des Wiederherstellungsschlüssels), die Geräte, Platzhalter und offene Nachweise – in einer Transaktion über die
+  vorhandenen Wege (`nodes.purgeRows`, `vault.forget`).
+- **Wer darf:** Schreibrecht im Bereich und ein freigegebenes Tresor-Gerät der Person mit Gerätenachweis (`POST
+  vaults/<id>/challenge` – dieselbe HPKE-Herausforderung wie `…/local/challenge`) oder der Nachweis des
+  Wiederherstellungsschlüssels (`recoveryAuth`). Ist kein Gerät des Tresors mehr freigegeben, darf ein Verwalter des
+  Bereichs (Rolle `manage`) ihn ohne Nachweis entfernen; ein Familien-Tresor ohne Gerät braucht den
+  Wiederherstellungsschlüssel (die Familie hat keinen Verwalter). Fehler: `400 invalid { field: 'confirm' }`, `403 {
+  reason: 'device' | 'proof' | 'recovery_auth' | 'manage' }`.
+- **„Nur auf diesem Gerät“:** abgelehnt wie bisher, jetzt mit Liste: `409 local_only { reason: 'vault_delete', folders:
+  [{ nodeId, parentId, nameCipher, keyVersion, deviceId, deviceName, platform, deviceState, state, since }] }` (nicht bei
+  einem Tresor ohne freigegebenes Gerät).
+- **`GET vaults/<id>/summary`:** Dateien, Ordner, Größe, Versionen, Papierkorb, Personen und Geräte mit Freigabe,
+  `keyless`, `ways` (wie die Person löschen darf), `local` – für den Dialog.
+- **Mitteilungen:** Push „Tresor wurde gelöscht“ (Thema `vault`) an alle Personen mit freigegebenem Gerät außer der
+  auslösenden, ohne Namen (`data.drive.nameCipher` für Apps mit Schlüssel); Live-Ereignis `vault { event: 'deleted' }`
+  an alle Leser des Bereichs; im Änderungsprotokoll `purge` des Tresor-Ordners ohne Namen.
+- **Portal:** „Tresor löschen …“ im neuen Menü ⋯ der Tresor-Ansicht (dort auch „Sperren“) und per Rechtsklick in der
+  Liste „Tresore“. Der Dialog nennt Dateien, Größe, privat oder geteilt mit der Zahl der Personen; der rote Knopf
+  „Endgültig löschen“ wird erst aktiv, wenn der Name stimmt (ohne Schlüssel in diesem Browser: „LÖSCHEN“, mit dem
+  Wiederherstellungsschlüssel oder als Verwalter). Bei Ordnern „Nur auf diesem Gerät“ zeigt er sie mit ihrem Gerät.
+
 ## 1.34.0
 
 - **Familien-Alben am Fernseher ohne Anmeldung (Haushaltsgeräte, GateControl ≥ 1.329.0):** Ein Album im Bereich einer Familie erscheint im Fotorahmen eines GateControl TV ohne Anmeldung nur, wenn jemand mit Zugriff darauf es ausdrücklich für den Haushalt freigibt: `PATCH albums/<id> { household: true }` (Lesen genügt, kein Kind einer Familie), zurücknehmen mit `{ household: false }` – das darf jedes Familienmitglied mit Zugriff. Gespeichert als `albums.household_by` (Migration 027, schreibt keine Zeile: anfangs ist nichts freigegeben).

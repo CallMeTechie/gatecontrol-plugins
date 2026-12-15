@@ -1,4 +1,4 @@
-<!-- version: 1.34.0 -->
+<!-- version: 1.35.0 -->
 # Drive
 
 ## What the plugin does
@@ -83,6 +83,19 @@ For each folder in a vault there are three choices. They sound alike but are som
 - **Back to the server:** on the device, “Save on the server again” in the folder menu. The app uploads everything again; then the folder is a plain vault folder.
 - **What the server cannot delete:** backups outside Drive (NAS snapshots, Hyper Backup, the recycle bin of a NAS share, S3 versioning) may keep the old, encrypted content as long as they keep things. A home gateway no longer offers the files but may keep an encrypted copy it already has until it needs the space.
 
+### Deleting a vault
+
+A vault you no longer need you delete in the portal inside the vault with the menu **⋯ › “Delete vault …”** or with a right click on the vault in the menu under “Vaults” (in the apps with their next update at the same places).
+
+- **At once and for good:** The vault is deleted at once and for good – with everything in it, every version, the files in the storage (on a NAS or in S3 too), every key, the approved devices and the recovery access. There is **no trash and no undo**. Nobody can open the content afterwards, no administrator and not with the recovery key either.
+- **Confirming:** The dialog names the number of files, the size and whether the vault is private or shared (with the number of people with an approved device). Type the vault's name to confirm – only then the red button **“Delete for good”** turns on. Without a key for the vault in the browser you type **“DELETE”** instead.
+- **Who may:** You need the write right in the area and a device approved for the vault – or its recovery key. Someone who may write in the area but could never open the vault cannot delete it.
+- **No device approved any more:** Then nobody can open the vault with a device. Whoever manages the area (you yourself for “My files”, the managers of a team folder) may still remove it and types “DELETE”. The family has no manager – a family vault without an approved device is deleted with the recovery key.
+- **Shared vaults** disappear for everyone. The other people with an approved device get the notification “Vault was deleted”. Who only no longer wants to see a shared vault removes their device instead.
+- **Offline copies** of the vault on the devices are deleted as soon as the apps learn of it.
+- **Folders “Only on this device”:** While a folder of the vault lies on one device only, the vault cannot be deleted yet – its content is not on the server and would be lost with no way back. Drive then shows those folders and devices. Bring them back to the server first, or export and delete them on that device.
+- **What the server cannot delete:** backups outside Drive (NAS snapshots, the recycle bin of a NAS share, S3 versioning) may keep the encrypted content as long as their retention runs. Without a key it cannot be read.
+
 ### Putting files into a vault – what happens to the original
 
 A file you put into a vault is encrypted on your device and uploaded that way. What happens afterwards to the unencrypted file on your device depends on what you upload it with:
@@ -146,6 +159,12 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.35.0
+
+- **Delete a vault:** In the portal inside the vault with **⋯ › “Delete vault …”** or with a right click in the list “Vaults”. The vault is deleted at once and for good – with everything in it, every version and every key, without a trash. You type its name to confirm. See “Deleting a vault”.
+- **Shared vaults:** The other people with an approved device get the notification “Vault was deleted”.
+- **Apps:** the Android and the Windows app get the menu item with their next update.
 
 ## New in 1.34.0
 
