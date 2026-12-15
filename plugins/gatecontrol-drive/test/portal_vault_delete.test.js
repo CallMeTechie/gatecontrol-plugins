@@ -2,18 +2,18 @@
 
 // "Tresor löschen" in the portal (1.35.0, ui/vault.js menu / remove): the menu ⋯ of the vault and a right click in the
 // menu "Tresore", the dialog (what goes, private or shared, the name typed — the red button only then), at once and for
-// good with this browser's proof; without an approved device the area's manager types „LÖSCHEN“; a vault with folders
-// that lie on a device only shows them instead.
+// good with this browser's proof; without an approved device the area's manager (1.36.0: in a family's area a parent)
+// types „LÖSCHEN“; a vault with folders that lie on a device only shows them instead.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const ui = require('../server/ui');
 const { t } = require('../server/text');
 const VC = require('../ui/vaultcrypto');
-const { withHost, ANNA } = require('./helpers');
+const { withHost, ANNA, MARC } = require('./helpers');
 const { createWindow } = require('./fake-dom');
 
-const portalHtml = () => ui.render({ view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true } }, t);
+const portalHtml = (u = ANNA) => ui.render({ view: 'portal', lang: 'de', user: { id: u.id, loggedIn: true } }, t);
 const tick = () => new Promise((r) => setTimeout(r, 2));
 async function until(what, fn, n = 2500) {
   for (let i = 0; i < n; i++) {
@@ -151,6 +151,41 @@ test('portal: a right click in the menu „Tresore“; no approved device left �
       await confirmWith($, 'LÖSCHEN', 'Tresor löschen?');
       await until('deleted', () => textOf($('dp-toast')).includes('Der Tresor wurde gelöscht.'));
       assert.deepEqual((await a('GET', 'vaults')).json.vaults, []);
+    } finally { w.stop(); }
+  });
+});
+
+test('portal: a family vault without an approved device — a parent types „LÖSCHEN“ (1.36.0)', async () => {
+  await withHost({}, async (host, c) => {
+    // Anna made it in the family's area with her phone, the phone is gone: keyless
+    const fam = await c.area(ANNA, 'family');
+    const kp = await VC.generateDeviceKey();
+    const raw = await VC.exportPublic(kp.publicKey);
+    const id = VC.newVaultId();
+    const tk = VC.newVaultKey();
+    const rec = VC.newRecoveryKey();
+    const rk = await VC.recoveryKeyPair(rec.key);
+    const made = await c.as(ANNA)('POST', 'vaults', {
+      id, parentId: fam.rootId, nameCipher: await VC.encryptName(tk, id, 1, 'Ausweise'), recoveryPub: VC.b64u(rk.publicRaw), recoveryAuth: await VC.recoveryAuth(rec.key),
+      recoveryWrap: await VC.wrapKey(tk, rk.publicRaw, id, 1), device: { publicKey: VC.b64u(raw), name: 'Pixel 8', platform: 'android' }, wrap: await VC.wrapKey(tk, raw, id, 1),
+    });
+    assert.equal(made.status, 200, JSON.stringify(made.json));
+    assert.equal((await c.as(ANNA)('DELETE', `vaults/${id}/devices/${await VC.deviceId(raw)}`)).status, 200);
+    // Marc (a parent of the family) in the portal
+    const w = createWindow(portalHtml(MARC), frameGc(host, MARC, new Map()));
+    const $ = (x) => w.document.getElementById(x);
+    try {
+      w.run();
+      await until('the app', () => !$('dp-app').hidden && navItem($('dp-nav'), 'Meine Dateien'));
+      const row = await until('the row', () => $('dp-nav').querySelectorAll('.dp-tree-row').find((r) => textOf(r).includes('Verschlüsselt')));
+      row.dispatchEvent({ type: 'contextmenu' });
+      click(await until('the menu', () => byText($('dp-dialog'), 'span', 'Tresor löschen …') && $('dp-dialog')), 'Tresor löschen …');
+      await until('the dialog', () => textOf($('dp-dialog')).includes('Kein Gerät ist mehr freigegeben'));
+      assert.ok(textOf($('dp-dialog')).includes('Als Elternteil der Familie'));
+      assert.equal($('dp-dialog').querySelectorAll('textarea').length, 0, 'no recovery key asked');
+      await confirmWith($, 'LÖSCHEN', 'Tresor löschen?');
+      await until('deleted', () => textOf($('dp-toast')).includes('Der Tresor wurde gelöscht.'));
+      assert.equal((await c.as(ANNA)('GET', `vaults/${id}`)).status, 404);
     } finally { w.stop(); }
   });
 });

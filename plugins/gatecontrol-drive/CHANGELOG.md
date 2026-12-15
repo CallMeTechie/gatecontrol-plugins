@@ -2,6 +2,23 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.36.0
+
+- **Tresor löschen: Eltern bei einem Familien-Tresor ohne freigegebenes Gerät.** Die Familie hat keinen Verwalter
+  (Rolle `manage`), deshalb ließ sich ein Familien-Tresor ohne freigegebenes Gerät (`keyless`) bisher nur mit dem
+  Wiederherstellungsschlüssel löschen. Jetzt dürfen ihn die **Eltern** der Familie mit der Bestätigung allein entfernen
+  (`confirm: 'DELETE'`, im Portal „LÖSCHEN“ eintippen). Eltern = Gruppenrolle `parent` in der Familiengruppe von
+  GateControl (`people.families`, dieselbe Quelle wie beim Einblick der Eltern in die Ordner der Kinder); Schreibrecht im
+  Bereich bleibt Pflicht.
+- **Gleicher Weg `'manage'`:** `GET vaults/<id>/summary` nennt für Eltern `ways: [..., 'manage']`, die Antwort `via:
+  'manage'` – die Apps brauchen keine Änderung. Kinder und andere Familienmitglieder: weiterhin `403 { reason: 'manage'
+  }`. Ist noch ein Gerät freigegeben, gilt für alle wie bisher nur Gerät oder Wiederherstellungsschlüssel (`403 {
+  reason: 'device' }`).
+- Push, Live-Ereignis und Änderungsprotokoll unverändert. **Portal:** Der Dialog sagt bei Eltern „Als Elternteil der
+  Familie kannst du ihn entfernen“ (Text `p.v.delete_text_keyless_family`).
+- Tests: Elternteil erlaubt (API und Portal), Kind abgelehnt, Elternteil einer anderen Familie sieht ihn nicht, mit
+  freigegebenem Gerät abgelehnt (`vault_delete.test.js`, `portal_vault_delete.test.js`).
+
 ## 1.35.0
 
 - **Tresor löschen (Feature-Wort `vaultDelete`):** `DELETE vaults/<id> { confirm: 'DELETE', deviceId + proof | recoveryAuth }`

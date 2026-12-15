@@ -1,4 +1,4 @@
-<!-- version: 1.35.0 -->
+<!-- version: 1.36.0 -->
 # Drive
 
 ## What the plugin does
@@ -90,7 +90,7 @@ A vault you no longer need you delete in the portal inside the vault with the me
 - **At once and for good:** The vault is deleted at once and for good – with everything in it, every version, the files in the storage (on a NAS or in S3 too), every key, the approved devices and the recovery access. There is **no trash and no undo**. Nobody can open the content afterwards, no administrator and not with the recovery key either.
 - **Confirming:** The dialog names the number of files, the size and whether the vault is private or shared (with the number of people with an approved device). Type the vault's name to confirm – only then the red button **“Delete for good”** turns on. Without a key for the vault in the browser you type **“DELETE”** instead.
 - **Who may:** You need the write right in the area and a device approved for the vault – or its recovery key. Someone who may write in the area but could never open the vault cannot delete it.
-- **No device approved any more:** Then nobody can open the vault with a device. Whoever manages the area (you yourself for “My files”, the managers of a team folder) may still remove it and types “DELETE”. The family has no manager – a family vault without an approved device is deleted with the recovery key.
+- **No device approved any more:** Then nobody can open the vault with a device. Whoever manages the area (you yourself for “My files”, the managers of a team folder) may still remove it and types “DELETE”. For a family vault the family's **parents** may do so (whoever is a parent in the family); children and other family members delete it with the recovery key.
 - **Shared vaults** disappear for everyone. The other people with an approved device get the notification “Vault was deleted”. Who only no longer wants to see a shared vault removes their device instead.
 - **Offline copies** of the vault on the devices are deleted as soon as the apps learn of it.
 - **Folders “Only on this device”:** While a folder of the vault lies on one device only, the vault cannot be deleted yet – its content is not on the server and would be lost with no way back. Drive then shows those folders and devices. Bring them back to the server first, or export and delete them on that device.
@@ -159,6 +159,11 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.36.0
+
+- **Family vault without an approved device:** The family's parents may now delete it – after typing “DELETE”, without the recovery key. Children and other family members still need the recovery key. See “Deleting a vault”.
+- **Apps:** The Android and the Windows app offer this way with their menu item “Delete vault” without a change of their own.
 
 ## New in 1.35.0
 

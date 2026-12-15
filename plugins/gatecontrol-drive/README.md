@@ -1280,13 +1280,15 @@ Who: the **write right** in the vault's area (archived: 403) and one of
   token alone cannot delete a vault);
 * `recoveryAuth`: the recovery key's proof (as for `…/approve` with `via: 'recovery'`);
 * none of them: only when **no device of the vault is approved any more** (`keyless`) and the person **manages** the
-  area (role `manage`: "Meine Dateien", a child's own folder, a team folder's managers). A family's area has no
-  manager — a keyless vault of a family needs the recovery key.
+  area (role `manage`: "Meine Dateien", a child's own folder, a team folder's managers) or — in a family's area, which
+  has no manager (since 1.36.0) — is a **parent of the family** (group role `parent` in GateControl's family group, the
+  same source as the parents' look into a child's folder). The way is `'manage'` in both cases (`summary.ways`, `via`);
+  a child or another member of the family gets `403 { reason: 'manage' }` and needs the recovery key.
 
 Answers: `400 invalid { field: 'confirm' }` (the word is `DELETE` in every language — the apps ask for the name or
 „LÖSCHEN“ / "DELETE" themselves); `403 forbidden { reason: 'device' }` (no or not an approved device of the person),
 `{ reason: 'proof' }` (a wrong, old or used proof — ask for a new challenge), `{ reason: 'recovery_auth' }`, `{ reason:
-'manage' }` (keyless, not a manager); `404 not_found` (gone, or not readable); `409 local_only { reason: 'vault_delete',
+'manage' }` (keyless, not a manager nor a parent of the family); `404 not_found` (gone, or not readable); `409 local_only { reason: 'vault_delete',
 nodeId, deviceId, deviceName, state (the first), folders: [Blocking] }` while a folder lies on a device only (not for a
 keyless vault: no device of it can bring the content back) — checked before the proof is used.
 

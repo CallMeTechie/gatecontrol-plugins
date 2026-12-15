@@ -22,8 +22,8 @@
  * portal.js calls DriveVault.attach(ui) with its helpers and asks it: nameOf(node), prepare(folder, items),
  * renderLocked(main), banner(main), upload(u), onEvent(data), names(items), load(), list(), touch(), lockAll(why),
  * anyOpen(), deviceInfo(), menu(id) and remove(id) (since 1.35.0: "Tresor löschen" — at once and for good, after the name or,
- * without a key here, the word typed; with this browser's proof, the recovery key's, or as the area's manager when no
- * device is approved any more).
+ * without a key here, the word typed; with this browser's proof, the recovery key's, or as the area's manager — in a
+ * family's area, since 1.36.0, as a parent of the family — when no device is approved any more).
  */
 (function () {
   'use strict';
@@ -791,7 +791,7 @@
       var word = name || T('p.v.delete_word');
       var a = U.areaOf(v.areaId);
       var scope = s.keyless ? T('p.v.delete_keyless') : s.scope === 'mine' ? T('p.v.delete_private') : U.vaultScope(a) + ' · ' + U.P('p.v.people_n', s.people);
-      var text = how === 'manage' ? T('p.v.delete_text_keyless') : s.scope === 'mine' ? T('p.v.delete_text') : T('p.v.delete_text_shared');
+      var text = how === 'manage' ? T(s.scope === 'family' ? 'p.v.delete_text_keyless_family' : 'p.v.delete_text_keyless') : s.scope === 'mine' ? T('p.v.delete_text') : T('p.v.delete_text_shared');
       var input = h('input', { class: 'dp-input', type: 'text', attrs: { autocomplete: 'off', spellcheck: 'false', 'aria-label': name ? T('p.v.delete_type_name') : T('p.v.delete_type_word', { word: word }) } });
       var key = how === 'recovery' ? h('textarea', { class: 'dp-input dp-recovery-in', attrs: { rows: '3', spellcheck: 'false', autocomplete: 'off', 'aria-label': T('p.v.recovery_key') } }) : null;
       var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
