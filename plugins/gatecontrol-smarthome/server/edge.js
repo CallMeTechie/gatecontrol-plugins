@@ -30,6 +30,13 @@
 // carries `tuya` [{ id, key, ip?, hint?, ver?, p }] (the local keys from the plugin's secrets — gc.edge.configure is held
 // only in the edge part's memory), their reports the link (info.tuya: ok | connecting | searching | offline | key |
 // denied | busy) besides the channels. Routes /edge/tuya/… for the assistant "Tuya-Geräte hinzufügen".
+// Since 1.28.0 taken over by themselves: a Shelly or Tasmota that reports at the gateway's broker but is not set up here —
+// also with an account made by hand in GateControl's tab MQTT (the device keeps it: mqtt_user stays empty, the plugin
+// never touches that account) — event `seen` { devices: [{ base, family, name, model, firmware, ip, mac, id }] } (and
+// gc.edge.call 'seen' after $started / $online) → a device in the area "Neu", named as the device calls itself; the page
+// says "n Gerät(e) neu übernommen" (settings edge.adopted) until it was looked at. A device removed here is remembered
+// (settings edge.ignored: gateway, base, MAC) and not taken over again unasked — "Wieder aufnehmen" on the page, or
+// setting it up by hand, takes it off that list.
 
 const crypto = require('node:crypto');
 const store = require('./store');
@@ -58,6 +65,12 @@ const KINDS = new Set(['light', 'plug', 'relay']);
 const COVERS = new Set(['shutter', 'awning', 'gate']);
 const NAME_MAX = 60;
 const AREA_MAX = 40;
+const IGNORED_KEY = 'edge.ignored';
+const IGNORED_MAX = 300;
+const ADOPTED_KEY = 'edge.adopted';
+const ADOPTED_MAX = 100;
+const ADOPT_AREA = 'Neu';
+const SEEN_BASE_RE = /^(shellies|tasmota)\/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
 const mem = {
   found: new Map(),   // gateway id → Map ip → candidate
@@ -66,6 +79,8 @@ const mem = {
   orphanAt: 0,
   z2mSeen: false,     // recheckZ2m looked at the gateways' chains once since the start
   heatTooBig: new Set(), // gateways whose heating did not fit into the configuration (logged once)
+  adopting: Promise.resolve(), // the take-overs one after the other (the same device in two events)
+  scanning: new Map(),   // gateway id → the edge part still probes its neighbours (since 1.28.0)
 };
 
 const available = (gc) => !!(gc.edge && gc.mqtt && gc.mqtt.accounts);
@@ -471,7 +486,12 @@ function rememberFound(gatewayId, list) {
 /** Found and not yet added (by MAC, device id or address). */
 async function newFound(gc, gatewayId, { ask = false } = {}) {
   if (ask && available(gc)) {
-    try { rememberFound(gatewayId, (await gc.edge.call(gatewayId, 'discover', {}, { timeoutMs: INFO_MS })).devices); } catch { /* cached list */ }
+    try {
+      const r = await gc.edge.call(gatewayId, 'discover', {}, { timeoutMs: INFO_MS });
+      rememberFound(gatewayId, r.devices);
+      // since 1.28.0 the edge part also probes the gateway's neighbours: still running → the page asks again
+      mem.scanning.set(Number(gatewayId), r.scanning === true);
+    } catch { /* cached list */ }
   }
   const devices = await es.listDevices(gc, gatewayId);
   const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -487,6 +507,8 @@ function setup(gc) {
   mem.orphanAt = 0;
   mem.z2mSeen = false;
   mem.heatTooBig.clear();
+  mem.scanning.clear();
+  mem.adopting = Promise.resolve();
   tuya._mem.sessions.clear();
   edgerules._z2mMem.clear();
   require('./heating').resetEdge();
@@ -497,9 +519,11 @@ function setup(gc) {
     // heating keeps such a room here only while it does (server/heating.js z2mOn)
     const m = edgerules._z2mMem.get(Number(gatewayId));
     if (m && m.edge === 'denied') m.edge = null;
-    return configureGateway(gc, gatewayId).then(() => catchUp(gc, gatewayId));
+    return configureGateway(gc, gatewayId).then(() => catchUp(gc, gatewayId)).then(() => pullSeen(gc, gatewayId));
   });
-  gc.edge.on('$online', ({ gatewayId }) => configureGateway(gc, gatewayId).then(() => catchUp(gc, gatewayId)));
+  gc.edge.on('$online', ({ gatewayId }) => configureGateway(gc, gatewayId).then(() => catchUp(gc, gatewayId)).then(() => pullSeen(gc, gatewayId)));
+  // since 1.28.0: a Shelly or Tasmota at the broker that is not set up here → taken over
+  gc.edge.on('seen', ({ gatewayId, data }) => adoptSeen(gc, gatewayId, data && data.devices).catch((e) => gc.log.warn('edge take-over failed', (e && (e.code || e.message)) || e)));
   gc.edge.on('runs', ({ gatewayId, data }) => edgerules.storeRuns(gc, gatewayId, data && data.runs)
     .then((stopped) => (stopped ? configureGateway(gc, gatewayId) : null))
     .catch((e) => gc.log.warn('edge rule runs failed', (e && (e.code || e.message)) || e)));
@@ -520,6 +544,102 @@ function setup(gc) {
   gc.edge.on('cal', ({ gatewayId, data }) => require('./heating').noteCal(gatewayId, data && data.list));
   gc.edge.on('fired', ({ gatewayId, data }) => edgerules.markFired(gc, gatewayId, data).catch((e) => gc.log.warn('edge rule mark failed', (e && (e.code || e.message)) || e)));
   return true;
+}
+
+// ─── Taken over by themselves (since 1.28.0) ─────
+
+const normMac = (v) => String(v || '').toLowerCase().replace(/[^a-f0-9]/g, '').slice(0, 12);
+
+function cleanSeen(c) {
+  if (!c || typeof c !== 'object' || typeof c.base !== 'string' || !SEEN_BASE_RE.test(c.base)) return null;
+  const tasmota = c.base.startsWith('tasmota/');
+  const family = tasmota ? 'tasmota' : (c.family === 'shelly1' || c.family === 'shelly2' ? c.family : null);
+  if (!family || (c.family === 'tasmota') !== tasmota) return null;
+  const ip = typeof c.ip === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(c.ip) && isPrivateIp(c.ip) ? c.ip : null;
+  return {
+    base: c.base, prefix: c.base.slice(c.base.indexOf('/') + 1), family, name: cleanText(c.name, NAME_MAX) || null, model: cleanText(c.model, 40) || null,
+    firmware: cleanText(c.firmware, 60) || null, ip, mac: cleanText(c.mac, 20) || null, id: cleanText(c.id, 64) || null,
+  };
+}
+
+async function ignoredList(gc) {
+  const v = await gc.settings.get(IGNORED_KEY).catch(() => null);
+  return Array.isArray(v) ? v.filter((x) => x && Number.isInteger(x.g) && typeof x.base === 'string').slice(-IGNORED_MAX) : [];
+}
+
+function ignoredHit(list, gatewayId, c) {
+  const mac = normMac(c.mac);
+  return list.find((x) => x.g === Number(gatewayId) && (x.base === c.base || (mac && x.mac && normMac(x.mac) === mac))) || null;
+}
+
+/** A device removed here: not taken over again unasked (a Tuya device never is). */
+async function ignoreDevice(gc, dev) {
+  if (!dev || dev.family === 'tuya' || !SEEN_BASE_RE.test(String(dev.base || ''))) return;
+  const list = (await ignoredList(gc)).filter((x) => !(x.g === dev.gateway_id && x.base === dev.base));
+  list.push({ g: dev.gateway_id, base: dev.base, mac: dev.mac || null, name: dev.name, family: dev.family, at: new Date().toISOString() });
+  await gc.settings.set(IGNORED_KEY, list.slice(-IGNORED_MAX));
+}
+
+/** Set up again (by hand, automatic set-up, "Wieder aufnehmen"): off the list. */
+async function unignore(gc, gatewayId, { base, mac } = {}) {
+  const list = await ignoredList(gc);
+  const m = normMac(mac);
+  const next = list.filter((x) => !(x.g === Number(gatewayId) && ((base && x.base === base) || (m && x.mac && normMac(x.mac) === m))));
+  if (next.length !== list.length) await gc.settings.set(IGNORED_KEY, next);
+  return list.length - next.length;
+}
+
+async function adoptedIds(gc) {
+  const v = await gc.settings.get(ADOPTED_KEY).catch(() => null);
+  return Array.isArray(v) ? v.filter((x) => Number.isSafeInteger(x) && x > 0).slice(-ADOPTED_MAX) : [];
+}
+
+/**
+ * Devices the edge part saw at the broker and that are not set up here → each a device in the area "Neu", configured
+ * (it already reports), without an account of the plugin (the device keeps the one it has). Not: one set up already
+ * (same topic, or the same MAC under another topic), one removed here before (edge.ignored).
+ */
+function adoptSeen(gc, gatewayId, list) {
+  const run = mem.adopting.then(() => adoptNow(gc, Number(gatewayId), list));
+  mem.adopting = run.catch(() => null);
+  return run;
+}
+
+async function adoptNow(gc, gatewayId, list) {
+  if (!available(gc) || !Number.isSafeInteger(gatewayId) || gatewayId <= 0 || !Array.isArray(list) || !list.length) return [];
+  const ignored = await ignoredList(gc);
+  const have = await es.listDevices(gc, gatewayId);
+  const bases = new Set(have.map((d) => d.base));
+  const macs = new Set(have.map((d) => normMac(d.mac)).filter(Boolean));
+  const added = [];
+  for (const raw of list.slice(0, 32)) {
+    const c = cleanSeen(raw);
+    if (!c || bases.has(c.base) || (c.mac && macs.has(normMac(c.mac))) || ignoredHit(ignored, gatewayId, c)) continue;
+    const name = c.name || c.id || c.prefix;
+    let dev;
+    try {
+      dev = await es.createDevice(gc, { gateway_id: gatewayId, base: c.base, prefix: c.prefix, family: c.family, name: cleanText(name, NAME_MAX), area: ADOPT_AREA, model: c.model, firmware: c.firmware, ip: c.ip, mac: c.mac, mqtt_user: null, config: { adopted: new Date().toISOString() } });
+    } catch (e) { gc.log.debug('edge take-over skipped', c.base, (e && (e.code || e.message)) || e); continue; }
+    dev = await es.updateDevice(gc, dev.id, { configured: true });
+    bases.add(c.base);
+    if (c.mac) macs.add(normMac(c.mac));
+    added.push(dev);
+    gc.log.info('device taken over', gatewayId, c.base);
+  }
+  if (added.length) {
+    const ids = (await adoptedIds(gc)).concat(added.map((d) => d.id));
+    await gc.settings.set(ADOPTED_KEY, ids.slice(-ADOPTED_MAX));
+    await configureGateway(gc, gatewayId);
+  }
+  return added;
+}
+
+/** After a (re)start of the edge part or "Wieder aufnehmen": what it sees at the broker. An older edge part has no 'seen'. */
+async function pullSeen(gc, gatewayId) {
+  if (!available(gc)) return [];
+  let r;
+  try { r = await gc.edge.call(Number(gatewayId), 'seen', {}, { timeoutMs: INFO_MS }); } catch { return []; }
+  return adoptSeen(gc, gatewayId, r && r.devices);
 }
 
 // ─── MQTT accounts ──────────────────────────────
@@ -605,6 +725,8 @@ async function edgeGatewayOk(gc, gatewayId) {
 
 /** A new device and its account → { device, password }. */
 async function addDevice(gc, { gatewayId, name, area, family, candidate }) {
+  // set up by hand: a device removed before may come back
+  if (candidate && candidate.mac) await unignore(gc, gatewayId, { mac: candidate.mac });
   const prefix = await freePrefix(gc, gatewayId, name, family);
   const base = baseOf(family, prefix);
   const account = await createAccount(gc, gatewayId, prefix, base, name);
@@ -969,7 +1091,42 @@ async function route(req, gc, seg, body, usersById) {
 
   if (a === 'found' && seg.length === 1 && m === 'GET') {
     const gw = await edgeGatewayOk(gc, req.query && req.query.gateway_id);
-    return { json: { ok: true, devices: await newFound(gc, gw, { ask: req.query && req.query.ask === '1' }) } };
+    const devices = await newFound(gc, gw, { ask: req.query && req.query.ask === '1' });
+    return { json: { ok: true, devices, scanning: mem.scanning.get(gw) === true } };
+  }
+
+  // since 1.28.0: what was taken over by itself and not looked at yet ("n Gerät(e) neu übernommen")
+  if (a === 'adopted' && seg.length === 1 && m === 'GET') {
+    const gw = posInt(req.query && req.query.gateway_id);
+    const out = [];
+    for (const id of await adoptedIds(gc)) {
+      const d = await es.getDevice(gc, id);
+      if (d && (!gw || d.gateway_id === gw)) out.push({ id: d.id, gateway_id: d.gateway_id, name: d.name, area: d.area || null, family: d.family, model: d.model || null });
+    }
+    return { json: { ok: true, devices: out } };
+  }
+  if (a === 'adopted' && b === 'ack' && seg.length === 2 && m === 'POST') {
+    const gw = posInt(body.gateway_id);
+    let keep = [];
+    if (gw) {
+      for (const id of await adoptedIds(gc)) { const d = await es.getDevice(gc, id); if (d && d.gateway_id !== gw) keep.push(id); }
+    }
+    await gc.settings.set(ADOPTED_KEY, keep);
+    return { json: { ok: true } };
+  }
+  // devices removed here: not taken over again unasked — "Wieder aufnehmen"
+  if (a === 'ignored' && seg.length === 1 && m === 'GET') {
+    const gw = await edgeGatewayOk(gc, req.query && req.query.gateway_id);
+    const list = (await ignoredList(gc)).filter((x) => x.g === gw).reverse()
+      .map((x) => ({ base: x.base, name: cleanText(x.name, NAME_MAX) || x.base, family: es.FAMILIES.has(x.family) ? x.family : null, mac: x.mac || null, at: x.at || null }));
+    return { json: { ok: true, devices: list } };
+  }
+  if (a === 'ignored' && b === 'restore' && seg.length === 2 && m === 'POST') {
+    const gw = await edgeGatewayOk(gc, body.gateway_id);
+    if (typeof body.base !== 'string' || !SEEN_BASE_RE.test(body.base)) throw codeError('INVALID');
+    const n = await unignore(gc, gw, { base: body.base });
+    const added = n ? await pullSeen(gc, gw) : [];
+    return { json: { ok: true, removed: n, added: added.map((d) => d.id) } };
   }
 
   if (a === 'devices' && seg.length === 1 && m === 'GET') {
@@ -1046,6 +1203,8 @@ async function route(req, gc, seg, body, usersById) {
     }
     if (seg.length === 2 && m === 'DELETE') {
       await removeDevice(gc, dev);
+      // since 1.28.0: not taken over again unasked
+      await ignoreDevice(gc, dev);
       return { json: { ok: true } };
     }
     // a Tuya device's key anew ("Key neu holen"): from the cloud (the access kept), or given (by hand, devices.json)
@@ -1091,6 +1250,8 @@ async function route(req, gc, seg, body, usersById) {
     // take the new account otherwise); never stored
     if (seg.length === 3 && c === 'password' && m === 'POST') {
       const devicePw = typeof body.device_password === 'string' && body.device_password && body.device_password.length <= 128 ? body.device_password : null;
+      // a device taken over with its own account (since 1.28.0) gets one of the plugin's: Tasmota keeps user names short
+      if (!dev.mqtt_user && dev.prefix.length > prefixMax(dev.family)) throw codeError('SMARTHOME_PREFIX_TOO_LONG');
       await removeAccount(gc, dev.gateway_id, dev.mqtt_user);
       const account = await createAccount(gc, dev.gateway_id, dev.prefix, dev.base, dev.name);
       const next = await es.updateDevice(gc, dev.id, { mqtt_user: account.username });
@@ -1345,5 +1506,6 @@ async function recheckZ2m(gc) {
 
 module.exports = {
   available, setup, gateways, configureGateway, catchUp, testRule, route, tick, recheckZ2m, setState, applySnapshot, syncResources, reachableOf, sleeperOf, httpUserOf, slugify, semverAtLeast,
+  adoptSeen, pullSeen, ignoreDevice, unignore,
   jobView, MIN_GATEWAY, STALE_MS, SENSOR_STALE_MS, _mem: mem,
 };

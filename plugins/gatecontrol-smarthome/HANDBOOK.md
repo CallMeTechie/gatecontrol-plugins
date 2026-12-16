@@ -1,4 +1,4 @@
-<!-- version: 1.27.0 -->
+<!-- version: 1.28.0 -->
 # Smart Home
 
 ## What the plugin does
@@ -54,6 +54,12 @@ The API key is stored encrypted.
 7. **Another user name on the device:** when GateControl asks for the device password, the field “User name on the device” is above it (first-generation Shelly and Tasmota). The default is `admin`; if you gave the device another name, enter it here. GateControl keeps the name with the device, not the password. Later you change it under **“Edit” › Connection**. Shelly devices from the second generation on only know `admin`.
 
 GateControl only changes the device's MQTT settings. Cloud, Wi-Fi and schedules stay as they are.
+
+**A device that reports by itself (from 1.28.0):** if you already connected a Shelly or Tasmota to the gateway's MQTT broker yourself – also with an account you created by hand in the tab **MQTT** –, Smart Home takes the device over as soon as it reports at the broker. It is named as in the device (Tasmota: FriendlyName, Shelly: name or ID) and is in the area **“Neu”**; at the top it says “1 device taken over” – adjust name, area and kind with **“Edit”**, **“Seen”** hides the note. The account stays as it is (the card says “own MQTT account”). For Smart Home to see the device, its topics must fit the account: Tasmota with topic = account name and full topic `tasmota/%topic%/%prefix%/` (template “Tasmota”), Shelly with the prefix `shellies/<account name>` (template “Shelly”). If they do not, GateControl shows “sends on blocked topics” at the account in the tab **MQTT**, with the button **“Fix”**.
+
+**Removed means removed:** a device you remove here is not taken over again by itself – not under another topic either (same MAC). **“Add device”** says “… removed devices are not taken over automatically”; **“Take back”** brings one back. Setting it up yourself brings it back too.
+
+**Found without mDNS (from 1.28.0):** many Tasmota devices (standard build) do not announce themselves over mDNS. “Add device” therefore also asks the gateway's neighbours in the home network (the devices the gateway knows; gateway 1.66.0 or later) and the addresses of the devices at the broker – at most 64 at a time, one a second, each at most every 30 minutes, never the whole network. While that runs it says “Searching the home network …”; devices found appear under **“Found in the home network”** and can be **“Set up automatically”**.
 
 **Radiator thermostats (since 1.17.0):** set up a **Shelly TRV** like any Shelly device. A **Shelly BLU TRV** comes through a **Shelly BLU Gateway Gen3**: set up the BLU Gateway here and pair the BLU TRVs with it in the Shelly app – every paired TRV then shows up as a thermostat of its own. The thermostats are then under **Heating** ([Heating](#heizung)); you set their target there, not on the device card.
 
@@ -375,6 +381,11 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.28.0
+
+- **Devices at the MQTT broker are taken over by themselves:** a Shelly or Tasmota that reports at the gateway's broker with a valid account – also one created by hand – appears in the area “Neu” with its own name; at the top it says “n devices taken over”. Removed devices do not come back unasked (“Take back” under “Add device”) ([Shelly and Tasmota](#shelly-tasmota)).
+- **“Add device” also finds devices without mDNS:** the gateway's neighbours (gateway 1.66.0+) and the addresses of the devices at the broker.
 
 ## New in 1.27.0
 

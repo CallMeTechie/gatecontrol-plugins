@@ -97,9 +97,10 @@ async function gen2Rpc(http, ip, method, params, password) {
 
 // ─── Probe ──────────────────────────────────────
 
-async function probe(http, ip) {
+/** `timeoutMs`: shorter for the search among the gateway's neighbours (most of them are no Shelly or Tasmota). */
+async function probe(http, ip, { timeoutMs = TIMEOUT_MS } = {}) {
   if (!validIp(ip)) throw fail('bad_request', 'invalid address');
-  const res = await request(http, { method: 'GET', url: `http://${ip}/shelly` });
+  const res = await request(http, { method: 'GET', url: `http://${ip}/shelly`, timeoutMs });
   const j = res.status === 200 ? jsonOf(res) : null;
   if (j && Number.isInteger(j.gen) && j.gen >= 2) {
     return {
@@ -111,7 +112,7 @@ async function probe(http, ip) {
     return { ip, family: 'shelly1', gen: 1, model: clip(j.type, 40), name: null, firmware: clip(j.fw, 60), id: null, mac: clip(j.mac, 20), auth: j.auth === true };
   }
   // Tasmota: Status 0 (a web password answers 401 / "Need user=…&password=…")
-  const t = await request(http, { method: 'GET', url: `http://${ip}/cm?cmnd=Status%200` });
+  const t = await request(http, { method: 'GET', url: `http://${ip}/cm?cmnd=Status%200`, timeoutMs });
   const s = jsonOf(t);
   if (t.status === 401 || (s && typeof s.WARNING === 'string' && /password/i.test(s.WARNING))) {
     return { ip, family: 'tasmota', gen: null, model: null, name: null, firmware: null, id: null, mac: null, auth: true };

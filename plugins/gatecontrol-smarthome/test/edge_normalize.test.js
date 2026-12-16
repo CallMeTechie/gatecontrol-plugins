@@ -73,7 +73,7 @@ test('Shelly Gen1: relay/0, relay/0/power, relay/0/energy, roller, dimmer, H&T, 
   ]);
   assert.equal(relay.family, 'shelly1');
   assert.deepEqual(relay.ch, { 'switch:0': { on: true, power: 512.3, energy: 100 } });
-  assert.deepEqual(relay.info, { model: 'SHSW-PM', firmware: '20230913-114008/v1.14.0-gcb84623', ip: '192.168.1.40', mac: '84CCA8A1B2C3' });
+  assert.deepEqual(relay.info, { model: 'SHSW-PM', firmware: '20230913-114008/v1.14.0-gcb84623', ip: '192.168.1.40', mac: '84CCA8A1B2C3', id: 'shelly1pm-84CCA8A1B2C3' });
 
   const roller = feed([['shellies/rollo/roller/0', 'close'], ['shellies/rollo/roller/0/pos', '35'], ['shellies/rollo/roller/0', 'stop']]);
   assert.deepEqual(roller.ch, { 'cover:0': { moving: null, pos: 35 } });
