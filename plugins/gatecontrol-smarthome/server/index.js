@@ -159,6 +159,7 @@ const ERRORS = {
   SMARTHOME_REPLACE_STATE: [409, 'error.replace_state'],
   SMARTHOME_REPLACE_JOIN: [409, 'error.replace_join'],
   SMARTHOME_REPLACE_TOUCHLINK: [409, 'error.replace_touchlink'],
+  SMARTHOME_REPLACE_CONNECT: [409, 'error.replace_connect'],
   FORBIDDEN: [403, 'error.forbidden'],
   NOT_FOUND: [404, 'error.not_found'],
   INVALID: [400, 'error.invalid'],
@@ -172,6 +173,11 @@ function errorResponse(e, lang) {
   const json = { ok: false, code: (e && e.code) || null, error: t(lang, key) };
   if (e && (e.code === 'SMARTHOME_RULE_INVALID' || e.code === 'SMARTHOME_HEAT_INVALID') && typeof e.detail === 'string') json.detail = e.detail;
   if (e && e.code === 'SMARTHOME_RULE_LOOP' && Array.isArray(e.chains)) json.chains = e.chains.slice(0, 20);
+  // GateControl's radio actions ("Gateway ersetzen"): why the gateway said no (busy, not_running, …) in words
+  if (e && /^SMARTHOME_REPLACE_/.test(e.code) && typeof e.reason === 'string' && texts.de['replace.reason.' + e.reason]) {
+    json.reason = e.reason;
+    json.error = t(lang, 'replace.reason.' + e.reason);
+  }
   // the Tuya cloud's own code (e.g. "tuya 1106") — helps with the set-up of the cloud project
   if (e && /^SMARTHOME_TUYA_CLOUD/.test(e.code) && typeof e.message === 'string' && /^tuya [0-9a-z]{1,12}$/.test(e.message)) json.detail = e.message;
   return { status, json };
@@ -1032,25 +1038,37 @@ async function adminRoute(req, gc, seg) {
   // "Gateway ersetzen" (since 1.26.0, server/replace.js)
   if (a === 'replace') {
     const q = req.query || {};
+    // the administrator of this request: GateControl's radio actions act for him (GateControl ≥ 1.354.0)
+    const actorId = req.user && Number.isInteger(req.user.id) ? req.user.id : null;
     if (seg.length === 1 && m === 'GET') return { json: { ok: true, ...(await replace.status(gc)) } };
-    if (seg.length === 2 && b === 'candidates' && m === 'GET') return { json: { ok: true, ...(await replace.candidates(gc, q.old)) } };
+    if (seg.length === 2 && b === 'candidates' && m === 'GET') return { json: { ok: true, ...(await replace.candidates(gc, q.old, Date.now(), actorId)) } };
+    // "Im Smart Home einbinden" from step 1: POST { gateway } starts (answers within 20 s), GET ?gateway= asks again
+    if (seg.length === 2 && b === 'connect' && m === 'POST') return { json: { ok: true, connect: await replace.connect(gc, posInt(body.gateway), actorId) } };
+    if (seg.length === 2 && b === 'connect' && m === 'GET') return { json: { ok: true, connect: replace.connectState(posInt(q.gateway)) } };
     if (seg.length === 2 && b === 'preview' && m === 'GET') return { json: { ok: true, preview: await replace.preview(gc, q.old, q.new) } };
     if (seg.length === 1 && m === 'POST') {
       if (typeof body.old !== 'string' || typeof body.new !== 'string') throw fail('INVALID');
-      return { json: { ok: true, replacement: await replace.start(gc, body.old, body.new, req.user && req.user.id) } };
+      const r = await replace.start(gc, body.old, body.new, actorId);
+      return { json: { ok: true, replacement: await replace.view(gc, r.id, { actorId }) } };
     }
     const id = posInt(b);
     if (!id) throw fail('NOT_FOUND');
     if (seg.length === 2 && m === 'GET') {
       // the dialog asks: the new place read now, then one step
       const rep = await replace.getRep(gc, id);
-      if (rep.state === 'open' || q.refresh === '1') { await replace.refreshNew(gc, rep); await replace.step(gc, { only: id }); }
-      return { json: { ok: true, replacement: await replace.view(gc, id) } };
+      if (rep.state === 'open' || q.refresh === '1') { await replace.pairState(gc, rep, actorId); await replace.refreshNew(gc, rep); await replace.step(gc, { only: id }); }
+      return { json: { ok: true, replacement: await replace.view(gc, id, { actorId }) } };
     }
-    if (seg.length === 3 && c === 'join' && m === 'POST') return { json: await replace.permitJoin(gc, id) };
-    if (seg.length === 3 && c === 'touchlink' && m === 'POST') return { json: await replace.touchlink(gc, id) };
-    if (seg.length === 3 && c === 'finish' && m === 'POST') return { json: { ok: true, replacement: await replace.finish(gc, id, body.rest === undefined ? 'keep' : body.rest) } };
-    if (seg.length === 3 && c === 'undo' && m === 'POST') return { json: { ok: true, replacement: await replace.undo(gc, id) } };
+    if (seg.length === 3 && c === 'join' && m === 'POST') return { json: await replace.permitJoin(gc, id, 180, actorId) };
+    // Touchlink: POST starts a search, GET its state and hits, POST …/identify | …/reset { ieee } one lamp of it
+    if (seg.length === 3 && c === 'touchlink' && m === 'POST') return { json: await replace.touchlink(gc, id, actorId) };
+    if (seg.length === 3 && c === 'touchlink' && m === 'GET') return { json: await replace.touchlinkResult(gc, id, actorId) };
+    if (seg.length === 4 && c === 'touchlink' && (seg[3] === 'identify' || seg[3] === 'reset') && m === 'POST') return { json: await replace.touchlinkAction(gc, id, seg[3], body.ieee, actorId) };
+    if (seg.length === 3 && c === 'finish' && m === 'POST') {
+      await replace.finish(gc, id, body.rest === undefined ? 'keep' : body.rest);
+      return { json: { ok: true, replacement: await replace.view(gc, id, { actorId }) } };
+    }
+    if (seg.length === 3 && c === 'undo' && m === 'POST') { await replace.undo(gc, id); return { json: { ok: true, replacement: await replace.view(gc, id, { actorId }) } }; }
     throw fail('NOT_FOUND');
   }
 

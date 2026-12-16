@@ -1,10 +1,13 @@
 /* Gateway ersetzen (since 1.26.0, server/replace.js): the banner of the main page and the dialog — 1 the new gateway,
-   2 what moves, 3 pairing anew (the move stays open, also for days), 4 finish. window.SH_REPLACE for ui/admin.js. */
+   2 what moves, 3 pairing anew (the move stays open, also for days), 4 finish. window.SH_REPLACE for ui/admin.js.
+   Since 1.27.0, where GateControl offers it (≥ 1.354.0): step 1 connects a GateControl gateway with one click, step 3
+   shows the time left of pairing and what turned up, and searches lamps nearby over Touchlink. */
 (function () {
   'use strict';
   var S = window.SH, T = S.T, $ = S.$, el = S.el;
   var hooks = { reload: function () { return Promise.resolve(); }, connect: function () {} };
-  var st = { page: 0, old: null, places: [], preview: null, rep: null, timer: null, last: null, busy: false };
+  var st = { page: 0, old: null, places: [], preview: null, rep: null, timer: null, last: null, busy: false,
+    joinUntil: 0, tick: null, tl: null, tlTimer: null, tlSince: 0, connTimer: null };
   var bannerAct = null;
 
   function warn(e) { S.toast((e && e.message) || T('common.error'), 'error'); }
@@ -71,6 +74,63 @@
     // a move of this gateway is open: go on with it
     var open = st.last && (st.last.active || []).filter(function (a) { return a.state === 'open' && a.old.key === oldKey; })[0];
     if (open) return resume(open.id);
+    st.tl = null; st.joinUntil = 0; stopTl();
+    $('#sh-r-tl').hidden = true;
+    return candidates(oldKey, want).then(function () {
+      show(1);
+      S.openModal('sh-replace-modal', 'input[name="sh-r-place"]:checked');
+    }, warn);
+  }
+
+  /** GateControl gateways to connect with one click (r.connect; null: GateControl does not offer it). */
+  function renderConnect(list) {
+    var box = $('#sh-r-connect');
+    var host = S.clear($('#sh-r-connect-list'));
+    var items = Array.isArray(list) ? list : [];
+    box.hidden = !items.length;
+    $('#sh-r-oneclick').textContent = T(items.length ? 'replace.oneclick_here' : 'replace.oneclick');
+    items.forEach(function (g) {
+      var running = g.connect && g.connect.state === 'running';
+      var btn = el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: T('replace.connect_go'), disabled: running,
+        'aria-label': T('replace.connect_go') + ': ' + g.name, on: { click: function () { connectGateway(g, btn, sub); } } });
+      var sub = el('span', { class: 'sh-sub', text: running ? T('replace.connect_running') : T('replace.connect_sub') });
+      host.appendChild(el('li', { class: 'sh-gw-row' }, [el('span', { class: 'sh-gw-text' }, [el('strong', { text: g.name }), sub]),
+        el('span', { class: 'sh-gw-acts' }, [pill(g.online ? T('replace.online') : T('replace.offline'), g.online ? 'good' : 'warn'), btn])]));
+      if (running) waitConnect(g, btn, sub);
+    });
+  }
+  function connectFailed(c, btn, sub) {
+    btn.disabled = false; sub.textContent = T('replace.connect_sub');
+    var key = 'replace.connect.err.' + ((c && c.code) || 'failed');
+    showError({ message: T(key) === key ? T('replace.connect.err.failed') : T(key) });
+  }
+  function connectDone(c, btn, sub) {
+    if (c && c.state === 'done') {
+      S.toast(T('replace.connected', { name: c.name }), 'good');
+      return hooks.reload().then(function () { return candidates(st.old.key, c.place); }).then(function () { show(1); }, warn);
+    }
+    if (c && c.state === 'running') return waitConnect({ id: Number(btn.getAttribute('data-gw')) }, btn, sub);
+    return connectFailed(c, btn, sub);
+  }
+  function waitConnect(g, btn, sub) {
+    btn.setAttribute('data-gw', String(g.id));
+    clearTimeout(st.connTimer);
+    st.connTimer = setTimeout(function () {
+      if ($('#sh-replace-modal').hidden || st.page !== 1) return;
+      S.api('GET', 'replace/connect?gateway=' + Number(g.id)).then(function (r) { connectDone(r.connect, btn, sub); }, function (e) { btn.disabled = false; showError(e); });
+    }, 3000);
+  }
+  function connectGateway(g, btn, sub) {
+    $('#sh-r-error').hidden = true;
+    btn.disabled = true; btn.setAttribute('data-gw', String(g.id));
+    sub.textContent = T('replace.connect_running');
+    S.api('POST', 'replace/connect', { gateway: g.id }).then(function (r) { connectDone(r.connect, btn, sub); }, function (e) {
+      btn.disabled = false; sub.textContent = T('replace.connect_sub'); showError(e);
+    });
+  }
+
+  /** The places of step 1 (anew after a gateway was connected: `want` is then chosen). */
+  function candidates(oldKey, want) {
     return S.api('GET', 'replace/candidates?old=' + encodeURIComponent(oldKey)).then(function (r) {
       st.old = r.old; st.places = r.places || []; st.rep = null; st.preview = null;
       var host = S.clear($('#sh-r-places'));
@@ -88,9 +148,8 @@
           el('strong', { text: T('replace.other') }), el('span', { class: 'sh-sub', text: T('replace.other_sub') })])]));
       }
       if (!$('input[name="sh-r-place"]:checked') && $('input[name="sh-r-place"]')) $('input[name="sh-r-place"]').checked = true;
-      show(1);
-      S.openModal('sh-replace-modal', 'input[name="sh-r-place"]:checked');
-    }, warn);
+      renderConnect(r.connect);
+    });
   }
 
   /** Step 2: what moves, what not. */
@@ -113,6 +172,11 @@
     $('#sh-r-touchlink').hidden = !v.can.touchlink;
     var z = $('#sh-r-join-z2m');
     z.hidden = v.can.join; z.textContent = T('replace.join_z2m', { name: v.new.name });
+    if (!v.can.touchlink) { $('#sh-r-tl').hidden = true; stopTl(); }
+    var until = v.join && v.join.until ? Date.parse(v.join.until) : 0;
+    if (until > st.joinUntil || !open) st.joinUntil = open ? until : 0;
+    countdown();
+    renderFound(open ? v.found : null);
     $('#sh-r-open-note').hidden = !open;
     var lead = $('#sh-r-done-lead');
     lead.hidden = open; lead.textContent = T('replace.done_lead', { new: v.new.name });
@@ -138,6 +202,83 @@
       failed.appendChild(el('p', { class: 'sh-sub is-warn', text: T('replace.failed', { name: x.name, reason: T('replace.failed.' + (x.reason || 'chains')) }) }));
     });
   }
+  // ─── Pairing: the time left, what turned up ─────
+
+  function mmss(ms) { var t = Math.max(0, Math.ceil(ms / 1000)); var m = Math.floor(t / 60), x = t % 60; return m + ':' + (x < 10 ? '0' : '') + x; }
+  function countdown() {
+    clearTimeout(st.tick); st.tick = null;
+    var left = st.joinUntil - Date.now();
+    var n = $('#sh-r-join-left');
+    n.hidden = left <= 0 || st.page !== 3;
+    if (left <= 0) return;
+    n.textContent = T('replace.join_left', { time: mmss(left) });
+    st.tick = setTimeout(countdown, 1000);
+  }
+  function renderFound(list) {
+    var items = Array.isArray(list) ? list : [];
+    $('#sh-r-found-box').hidden = !items.length;
+    var host = S.clear($('#sh-r-found'));
+    items.forEach(function (d) {
+      var sub, tone = null;
+      if (d.status === 'moved') { sub = T('replace.found.moved', { name: d.match || d.name }); tone = 'good'; }
+      else if (d.status === 'pairing') sub = d.match ? T('replace.found.pairing_match', { name: d.match }) : T('replace.found.pairing');
+      else { sub = T('replace.found.new'); tone = 'info'; }
+      host.appendChild(row(d.name, sub, pill(T(d.status === 'moved' ? 'replace.pill.moved' : (d.status === 'pairing' ? 'replace.pill.pairing' : 'replace.pill.new_device')), tone)));
+    });
+  }
+
+  // ─── Touchlink: search, show, blink, reset ─────
+
+  function stopTl() { if (st.tlTimer) { clearTimeout(st.tlTimer); st.tlTimer = null; } }
+  function renderTl(r) {
+    st.tl = r;
+    var box = $('#sh-r-tl'); box.hidden = false;
+    var stateN = $('#sh-r-tl-state');
+    var host = S.clear($('#sh-r-tl-list'));
+    var scanning = r.state === 'scanning' || r.pending;
+    var hits = r.results || [];
+    if (scanning) stateN.textContent = T('replace.tl.scanning');
+    else if (r.error) stateN.textContent = T('replace.tl.failed');
+    else if (!hits.length) stateN.textContent = T('replace.tl.none') + ' ' + T('replace.tl.hint');
+    else stateN.textContent = (hits.length === 1 ? T('replace.tl.found_one') : T('replace.tl.found', { n: hits.length })) + (r.own ? ' ' + T('replace.tl.own', { n: r.own }) : '');
+    if (scanning) return;
+    hits.forEach(function (h) {
+      var title = h.match || h.name || [h.manufacturer, h.model].filter(Boolean).join(' ') || h.ieee;
+      var sub = [h.match ? [h.manufacturer, h.model].filter(Boolean).join(' ') : null, h.signal ? T('replace.tl.signal.' + h.signal) : null, h.ieee].filter(Boolean).join(' · ');
+      var blink = el('button', { type: 'button', class: 'btn btn-sm', text: T('replace.tl.identify'), 'aria-label': T('replace.tl.identify') + ': ' + title,
+        on: { click: function () { tlAction('identify', h, blink); } } });
+      var reset = el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: T('replace.tl.reset'), 'aria-label': T('replace.tl.reset') + ': ' + title,
+        on: { click: function () { tlAction('reset', h, reset); } } });
+      host.appendChild(row(title, sub, el('span', { class: 'sh-gw-acts' }, [h.match ? pill(T('replace.tl.old'), 'info') : null, blink, reset])));
+    });
+  }
+  function tlPoll() {
+    stopTl();
+    if (!st.rep || st.page !== 3 || $('#sh-replace-modal').hidden) return;
+    st.tlTimer = setTimeout(function () {
+      S.api('GET', 'replace/' + st.rep.id + '/touchlink').then(function (r) {
+        // the search needs a moment to start; zigbee2mqtt up to 2 minutes
+        var young = Date.now() - st.tlSince < 4000;
+        renderTl({ state: r.state, results: r.results, own: r.own, error: r.error, pending: young && r.state !== 'scanning' });
+        if ((r.state === 'scanning' || young) && Date.now() - st.tlSince < 150000) tlPoll();
+      }, function (e) { renderTl({ state: 'idle', results: [], error: true }); showError(e); });
+    }, 2500);
+  }
+  function tlAction(action, h, btn) {
+    var v = st.rep; if (!v) return;
+    var go = function () {
+      btn.disabled = true;
+      return S.api('POST', 'replace/' + v.id + '/touchlink/' + action, { ieee: h.ieee }).then(function (r) {
+        if (action === 'identify') { S.toast(T('replace.tl.identified'), 'good'); return; }
+        S.toast(T('replace.tl.reset_done'), 'good');
+        if (r && r.until) { st.joinUntil = Math.max(st.joinUntil, Date.parse(r.until)); countdown(); }
+      }, showError).then(function () { btn.disabled = false; poll(); });
+    };
+    if (action === 'identify') return go();
+    stopPoll();
+    return S.confirm(T('replace.touchlink_confirm'), T('replace.touchlink_go'), false).then(function (ok) { return ok ? go() : poll(); });
+  }
+
   function poll() {
     stopPoll();
     if (st.page !== 3 || !st.rep || $('#sh-replace-modal').hidden) return;
@@ -146,7 +287,9 @@
     }, 5000);
   }
   function resume(id) {
-    stopPoll();
+    stopAll();
+    st.tl = null; st.joinUntil = 0;
+    $('#sh-r-tl').hidden = true;
     return S.api('GET', 'replace/' + Number(id)).then(function (r) {
       st.old = r.replacement.old;
       renderRep(r.replacement);
@@ -167,7 +310,8 @@
     $('#sh-r-f-note').textContent = T(v.old.kind === 'deconz' ? 'replace.finish_note_deconz' : 'replace.finish_note_z2m', { old: v.old.name });
   }
 
-  function leave() { stopPoll(); S.closeModal('sh-replace-modal'); }
+  function stopAll() { stopPoll(); stopTl(); clearTimeout(st.tick); st.tick = null; clearTimeout(st.connTimer); }
+  function leave() { stopAll(); S.closeModal('sh-replace-modal'); }
   function after(msg, select) { leave(); S.toast(msg, 'good'); return hooks.reload(select).then(refresh); }
 
   $('#sh-r-cancel').addEventListener('click', function () {
@@ -219,17 +363,22 @@
   $('#sh-r-join').addEventListener('click', function () {
     var v = st.rep; if (!v) return;
     var btn = $('#sh-r-join'); btn.disabled = true;
-    S.api('POST', 'replace/' + v.id + '/join').then(function () { S.toast(T('replace.joined'), 'good'); }, warn).then(function () { btn.disabled = false; });
+    S.api('POST', 'replace/' + v.id + '/join').then(function (r) {
+      S.toast(T('replace.joined'), 'good');
+      if (r && r.until) { st.joinUntil = Date.parse(r.until); countdown(); }
+    }, warn).then(function () { btn.disabled = false; });
   });
   $('#sh-r-touchlink').addEventListener('click', function () {
     var v = st.rep; if (!v) return;
-    stopPoll();
-    S.confirm(T('replace.touchlink_confirm'), T('replace.touchlink_go'), false).then(function (ok) {
-      if (!ok) return poll();
-      return S.api('POST', 'replace/' + v.id + '/touchlink').then(function () { S.toast(T('replace.touchlinked'), 'good'); }, warn).then(poll);
-    });
+    var btn = $('#sh-r-touchlink'); btn.disabled = true;
+    $('#sh-r-error').hidden = true;
+    S.api('POST', 'replace/' + v.id + '/touchlink').then(function () {
+      st.tlSince = Date.now();
+      renderTl({ state: 'scanning', results: [] });
+      tlPoll();
+    }, showError).then(function () { btn.disabled = false; });
   });
-  $('#sh-replace-modal').addEventListener('sh:close', stopPoll);
+  $('#sh-replace-modal').addEventListener('sh:close', stopAll);
 
   window.SH_REPLACE = {
     /** hooks: reload(sourceKey) → Promise (the page's gateways anew), connect() (the dialog "Phoscon verbinden") */

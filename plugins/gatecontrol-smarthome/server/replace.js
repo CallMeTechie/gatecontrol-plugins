@@ -17,6 +17,12 @@
 //              their owners and out of the chains); the old deCONZ gateway leaves the plugin.
 //   undo       until finished: every row back as it was (old_json).
 // Only administrators reach it (the admin API); every step is in the plugin's log.
+//
+// Since 1.27.0, with a GateControl that offers the administrator's radio actions to plugins (gc.radio.pair & co.,
+// GateControl 1.354.0 — feature test, without them the dialog stays as before): the dialog connects a new GateControl
+// gateway with one click ("Im Smart Home einbinden", gc.radio.connectSmarthome), starts pairing on a zigbee2mqtt
+// gateway too (with the time left and the devices that joined last), and searches lamps nearby over Touchlink (the
+// gateway's capability radio-touchlink), shows them and resets one. Every call names the administrator of the request.
 
 const store = require('./store');
 const service = require('./service');
@@ -594,12 +600,68 @@ async function restoreRow(gc, o, id) {
 
 // ─── Views ──────────────────────────────────────
 
-/** Touchlink at the new place: GateControl offers it (gc.radio.touchlink) and its gateway names radio-touchlink. */
-async function touchlinkOf(gc, rep) {
+// ─── GateControl's radio actions (GateControl ≥ 1.354.0) ─────
+
+const PAIR_SECONDS = 180;
+// what pairing was started per replacement: { until (ms) } — the dialog shows the time left
+const joins = new Map();
+// "Im Smart Home einbinden" per GateControl gateway: { state: 'running' | 'done' | 'failed', place?, name?, code?, at }
+const connects = new Map();
+// a connect is answered within connectWaitMs; longer (the key from deCONZ, up to a minute) the dialog asks again
+const tune = { connectWaitMs: 20000 };
+
+/** Does this GateControl offer the administrator's radio actions to plugins (feature test)? */
+function radioActions(gc) {
+  return !!(gc.radio && typeof gc.radio.pair === 'function' && typeof gc.radio.gateways === 'function');
+}
+
+/** gc.radio.gateways() of the administrator `actorId` — [] without the actions, without him or when it fails. */
+async function radioGateways(gc, actorId) {
+  if (!radioActions(gc) || !Number.isInteger(actorId)) return [];
+  try {
+    const out = await gc.radio.gateways({ actorId });
+    return out && Array.isArray(out.gateways) ? out.gateways.filter((g) => g && Number.isInteger(g.id)) : [];
+  } catch (e) {
+    gc.log.debug('replace: radio gateways not read', (e && (e.code || e.message)) || e);
+    return [];
+  }
+}
+
+/**
+ * The GateControl gateway behind a place: zigbee2mqtt — the gateway itself; deCONZ — the one whose deCONZ route has
+ * this plugin gateway's access target (smarthome.index). → its entry of gc.radio.gateways() or null.
+ */
+async function gatewayOfPlace(gc, place, actorId, list = null) {
+  const gws = list || await radioGateways(gc, actorId);
+  if (place.kind === 'z2m') return gws.find((g) => g.id === place.id) || null;
+  const own = await store.getGateway(gc, place.id);
+  if (!own || !Number.isInteger(own.target_index)) return null;
+  return gws.find((g) => g.smarthome && g.smarthome.index === own.target_index) || null;
+}
+
+/** What the dialog can start at the new place: { join: 'deconz' | 'gateway' | null, touchlink, gatewayId }. */
+async function actionsOf(gc, rep, actorId, list = null) {
   const nw = parsePlace(rep.new_place);
-  if (nw.kind !== 'z2m' || !(gc.radio && typeof gc.radio.touchlink === 'function')) return false;
-  const g = (await z2mGateways(gc)).find((x) => x.id === nw.id);
-  return !!(g && Array.isArray(g.capabilities) && g.capabilities.includes('radio-touchlink'));
+  const g = radioActions(gc) ? await gatewayOfPlace(gc, nw, actorId, list) : null;
+  let join = null;
+  if (nw.kind === 'deconz') join = 'deconz';
+  else if (g) join = 'gateway';
+  const touchlink = !!(g && g.touchlink === true && typeof gc.radio.touchlinkScan === 'function');
+  return { join, touchlink, gatewayId: g ? g.id : null };
+}
+
+/** The gateway for Touchlink at the new place, or SMARTHOME_REPLACE_TOUCHLINK. */
+async function touchlinkGateway(gc, rep, actorId) {
+  const a = await actionsOf(gc, rep, actorId);
+  if (!a.touchlink) throw codeError('SMARTHOME_REPLACE_TOUCHLINK', 'touchlink not available');
+  return a.gatewayId;
+}
+
+/** A host error of gc.radio → a code of the plugin (the dialog names the reason). */
+function radioError(e, code) {
+  const reason = e && typeof e.reason === 'string' ? e.reason : null;
+  if (e && e.code === 'ERR_FORBIDDEN') return codeError('FORBIDDEN', 'forbidden');
+  return Object.assign(codeError(code, (e && (e.code || e.message)) || 'failed'), { reason: reason || (e && e.code === 'ERR_GATEWAY_UNREACHABLE' ? 'gateway_unreachable' : null) });
 }
 
 function hintOf(kind) {
@@ -608,7 +670,7 @@ function hintOf(kind) {
   return 'other';
 }
 
-async function view(gc, id) {
+async function view(gc, id, { actorId = null } = {}) {
   const rep = await getRep(gc, id);
   const devs = await itemsOf(gc, rep.id, 'device');
   const byIeee = new Map();
@@ -633,14 +695,53 @@ async function view(gc, id) {
   };
   const nw = parsePlace(rep.new_place);
   const old = parsePlace(rep.old_place);
+  const acts = await actionsOf(gc, rep, actorId);
+  const j = joins.get(rep.id);
   return {
     id: rep.id, state: rep.state, rest: rep.rest || null, started_at: rep.started_at, finished_at: rep.finished_at || null,
     old: { key: rep.old_place, name: rep.old_name, kind: old.kind }, new: { key: rep.new_place, name: rep.new_name, kind: nw.kind },
     devices, moved: devices.filter((d) => d.status === 'moved').length, total: devices.filter((d) => d.status !== 'removed').length,
     groups: await named(await itemsOf(gc, rep.id, 'group'), 'resources'),
     rules: await named(await itemsOf(gc, rep.id, 'rule'), 'rules'),
-    can: { join: nw.kind === 'deconz', touchlink: await touchlinkOf(gc, rep), undo: rep.state === 'open', finish: rep.state === 'open' },
+    // pairing running: until when (ISO), and what turned up meanwhile
+    join: j && j.until > Date.now() ? { until: new Date(j.until).toISOString() } : null,
+    found: await foundOf(gc, rep, devs, j),
+    can: { join: !!acts.join, touchlink: acts.touchlink, undo: rep.state === 'open', finish: rep.state === 'open' },
   };
+}
+
+/**
+ * The devices that turned up at the new place since the last pairing (or the start), newest first, at most 20 —
+ * matched to the old entries by the IEEE id: moved (with the old name), new (no old entry with this IEEE) or
+ * pairing (GateControl saw it join, the plugin does not know it yet). `j.recent`: gc.radio.pairState().recent.
+ */
+async function foundOf(gc, rep, devs, j) {
+  const since = Math.max(msOf(rep.started_at) || 0, j ? j.since : 0) - 60 * 1000;
+  const byIeee = new Map();
+  for (const i of devs) if (i.ieee && !byIeee.has(i.ieee)) byIeee.set(i.ieee, i);
+  const out = new Map();
+  for (const i of devs) {
+    if (i.status !== 'moved' || !i.ieee || out.has(i.ieee) || (msOf(i.done_at) || 0) < since) continue;
+    const cur = (await gc.db.get('SELECT name FROM resources WHERE id = ?', [i.ref_id])).row;
+    out.set(i.ieee, { ieee: i.ieee, name: (cur && cur.name) || i.old.name || '', status: 'moved', match: i.old.name || null, at: msOf(i.done_at) });
+  }
+  const nw = parsePlace(rep.new_place);
+  const taken = new Set((await gc.db.query("SELECT ref_id FROM replacement_items WHERE type = 'device' AND status = 'moved'")).rows.map((r) => r.ref_id));
+  for (const r of await deviceRows(gc, nw, { onlyEnabled: true })) {
+    const ieee = ieeeOf(r.uniqueid);
+    if (!ieee || out.has(ieee) || taken.has(r.id) || (msOf(r.created_at) || 0) < since) continue;
+    const o = byIeee.get(ieee);
+    out.set(ieee, { ieee, name: r.name || ieee, status: o && o.status === 'waiting' ? 'pairing' : 'new', match: o ? o.old.name || null : null, at: msOf(r.created_at) });
+  }
+  for (const d of (j && Array.isArray(j.recent) ? j.recent : [])) {
+    const ieee = String(d.ieee || '').toLowerCase();
+    if (!IEEE_RE.test(ieee) || out.has(ieee)) continue;
+    const at = msOf(d.at) || 0;
+    if (at < since) continue;
+    const o = byIeee.get(ieee);
+    out.set(ieee, { ieee, name: String(d.name || d.model || ieee).slice(0, 60), status: 'pairing', match: o ? o.old.name || null : null, at });
+  }
+  return [...out.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 20).map(({ at, ...x }) => x);
 }
 
 /** The page's banner: the proposal, the open replacements and those still waiting for devices after the end. */
@@ -657,7 +758,7 @@ async function status(gc, now = Date.now()) {
 }
 
 /** The new places to choose from (step 1): every other Zigbee place, the newest first. */
-async function candidates(gc, oldKey, now = Date.now()) {
+async function candidates(gc, oldKey, now = Date.now(), actorId = null) {
   const old = parsePlace(oldKey);
   if (!old) throw codeError('SMARTHOME_REPLACE_PLACE', 'unknown place');
   const open = (await gc.db.query("SELECT old_place, new_place FROM replacements WHERE state = 'open'")).rows;
@@ -671,30 +772,155 @@ async function candidates(gc, oldKey, now = Date.now()) {
       key: p.key, name: p.name, kind: p.kind, devices: p.devices, online: p.lastSeen != null && now - p.lastSeen <= ONLINE_MS,
       fresh: me.lastSeen != null && p.since != null && p.since > me.lastSeen,
     })).sort((a, b) => (b.fresh - a.fresh) || (b.online - a.online) || a.name.localeCompare(b.name)),
+    // GateControl gateways with deCONZ to connect with one click (GateControl ≥ 1.354.0; null: not offered)
+    connect: radioActions(gc) && typeof gc.radio.connectSmarthome === 'function' ? await connectable(gc, actorId) : null,
   };
 }
 
-/** "Anlernen starten": the new deCONZ lets devices in for `seconds` (zigbee2mqtt: in GateControl, Gateway › Funk). */
-async function permitJoin(gc, id, seconds = 180) {
+/**
+ * "Anlernen starten": the new deCONZ lets devices in for `seconds` (its REST API); a zigbee2mqtt gateway through
+ * GateControl (gc.radio.pair, GateControl ≥ 1.354.0 — before: in GateControl, Gateway › Funk). → { ok, seconds, until }
+ */
+async function permitJoin(gc, id, seconds = PAIR_SECONDS, actorId = null) {
   const rep = await getRep(gc, id);
   const nw = parsePlace(rep.new_place);
-  if (nw.kind !== 'deconz') throw codeError('SMARTHOME_REPLACE_JOIN', 'pairing of zigbee2mqtt is started in GateControl');
-  const client = await service.clientForGateway(gc, await store.getGateway(gc, nw.id));
-  await client.permitJoin(seconds);
+  const a = await actionsOf(gc, rep, actorId);
+  if (!a.join) throw codeError('SMARTHOME_REPLACE_JOIN', 'pairing of zigbee2mqtt is started in GateControl');
+  let until = Date.now() + seconds * 1000;
+  if (a.join === 'deconz') {
+    const client = await service.clientForGateway(gc, await store.getGateway(gc, nw.id));
+    await client.permitJoin(seconds);
+  } else {
+    try {
+      const r = await gc.radio.pair(a.gatewayId, { actorId, seconds });
+      const t = r && msOf(r.permitUntil);
+      if (t) until = t;
+    } catch (e) { throw radioError(e, 'SMARTHOME_REPLACE_JOIN'); }
+  }
+  joins.set(rep.id, { until, since: Date.now(), gatewayId: a.gatewayId, recent: [] });
   logOf(gc)(`#${rep.id} Anlernen am neuen Gateway für ${seconds} s gestartet`);
-  return { ok: true, seconds };
+  return { ok: true, seconds, until: new Date(until).toISOString() };
 }
 
-/** "Lampe zurücksetzen (Touchlink)": only where GateControl and the gateway offer it. */
-async function touchlink(gc, id) {
+/** While pairing runs: the time left and the devices that joined last, from GateControl (when it offers them). */
+async function pairState(gc, rep, actorId) {
+  const j = joins.get(rep.id);
+  if (!j || !Number.isInteger(j.gatewayId) || !radioActions(gc) || typeof gc.radio.pairState !== 'function') return;
+  if (j.until + 2 * 60 * 1000 < Date.now()) return;
+  try {
+    const s = await gc.radio.pairState(j.gatewayId, { actorId });
+    if (s && Array.isArray(s.recent)) j.recent = s.recent.slice(0, 20);
+    const t = s && msOf(s.permitUntil);
+    if (t) j.until = t;
+  } catch (e) { gc.log.debug('replace: pairing state not read', (e && (e.code || e.message)) || e); }
+}
+
+/** "Lampen in der Nähe suchen" (Touchlink, ≈ 15 s, zigbee2mqtt up to 2 min): only where the gateway can. */
+async function touchlink(gc, id, actorId = null) {
   const rep = await getRep(gc, id);
-  if (!(await touchlinkOf(gc, rep))) throw codeError('SMARTHOME_REPLACE_TOUCHLINK', 'touchlink not available');
-  const out = await gc.radio.touchlink(parsePlace(rep.new_place).id);
-  logOf(gc)(`#${rep.id} Touchlink am neuen Gateway gestartet`);
-  return { ok: true, result: out && typeof out === 'object' ? { found: Number.isInteger(out.found) ? out.found : null } : null };
+  const gid = await touchlinkGateway(gc, rep, actorId);
+  try { await gc.radio.touchlinkScan(gid, { actorId }); } catch (e) { throw radioError(e, 'SMARTHOME_REPLACE_TOUCHLINK'); }
+  logOf(gc)(`#${rep.id} Touchlink-Suche am neuen Gateway gestartet`);
+  return { ok: true };
+}
+
+/** The state and hits of the last search; a lamp of the old gateway is named (`match`, by its IEEE id). */
+async function touchlinkResult(gc, id, actorId = null) {
+  const rep = await getRep(gc, id);
+  const gid = await touchlinkGateway(gc, rep, actorId);
+  let r;
+  try { r = await gc.radio.touchlinkResult(gid, { actorId }); } catch (e) { throw radioError(e, 'SMARTHOME_REPLACE_TOUCHLINK'); }
+  const names = new Map();
+  for (const i of await itemsOf(gc, rep.id, 'device')) if (i.ieee && !names.has(i.ieee)) names.set(i.ieee, i.old.name || null);
+  const x = r && typeof r === 'object' ? r : {};
+  const str = (v, n = 48) => (typeof v === 'string' && v ? v.slice(0, n) : null);
+  return {
+    ok: true,
+    state: ['idle', 'scanning', 'identifying', 'resetting'].includes(x.state) ? x.state : 'idle',
+    scannedAt: str(x.scannedAt, 40),
+    own: Number.isInteger(x.own) ? x.own : 0,
+    error: x.error && typeof x.error.code === 'string' ? str(x.error.code, 40) : null,
+    results: (Array.isArray(x.results) ? x.results : []).filter((h) => h && typeof h.ieee === 'string' && IEEE_RE.test(h.ieee)).slice(0, 16).map((h) => ({
+      ieee: h.ieee.toLowerCase(), signal: ['strong', 'medium', 'weak'].includes(h.signal) ? h.signal : null,
+      manufacturer: str(h.manufacturer), model: str(h.model), name: str(h.name), match: names.get(h.ieee.toLowerCase()) || null,
+    })),
+  };
+}
+
+/** "Blinken lassen" / "Zurücksetzen" of a lamp of the last search (reset: the gateway opens the network 60 s itself). */
+async function touchlinkAction(gc, id, action, ieee, actorId = null) {
+  if (action !== 'identify' && action !== 'reset') throw invalid('action');
+  const m = String(ieee || '').trim().toLowerCase();
+  if (!/^([0-9a-f]{2}:){7}[0-9a-f]{2}$/.test(m)) throw invalid('ieee');
+  const rep = await getRep(gc, id);
+  const gid = await touchlinkGateway(gc, rep, actorId);
+  const item = (await itemsOf(gc, rep.id, 'device')).find((i) => i.ieee === m);
+  try {
+    if (action === 'identify') await gc.radio.touchlinkIdentify(gid, m, { actorId });
+    else await gc.radio.touchlinkReset(gid, m, { actorId, ...(item && item.old.name ? { name: String(item.old.name).slice(0, 60) } : {}) });
+  } catch (e) { throw radioError(e, 'SMARTHOME_REPLACE_TOUCHLINK'); }
+  if (action === 'reset') {
+    // the gateway lets the lamp in for 60 s itself: the dialog shows it like pairing
+    const j = joins.get(rep.id);
+    const until = Math.max(j ? j.until : 0, Date.now() + 60 * 1000);
+    joins.set(rep.id, { until, since: j && j.until > Date.now() ? j.since : Date.now(), gatewayId: gid, recent: j ? j.recent : [] });
+    logOf(gc)(`#${rep.id} Lampe ${m}${item && item.old.name ? ` („${item.old.name}“)` : ''} per Touchlink zurückgesetzt`);
+  }
+  return { ok: true, ...(action === 'reset' ? { until: new Date(joins.get(rep.id).until).toISOString() } : {}) };
+}
+
+// ─── "Im Smart Home einbinden" from the dialog (step 1) ───
+
+/** GateControl gateways with deCONZ that are not in the plugin yet (gc.radio.gateways smarthome.offer). */
+async function connectable(gc, actorId) {
+  if (!radioActions(gc) || typeof gc.radio.connectSmarthome !== 'function') return [];
+  return (await radioGateways(gc, actorId)).filter((g) => g.smarthome && g.smarthome.offer === true && g.stack === 'deconz')
+    .map((g) => ({ id: g.id, name: String(g.name || g.id).slice(0, 100), online: g.online === true, connect: connects.get(g.id) ? connectView(connects.get(g.id)) : null }));
+}
+
+function connectView(c) {
+  return { state: c.state, ...(c.place ? { place: c.place, name: c.name } : {}), ...(c.code ? { code: c.code } : {}) };
+}
+
+/**
+ * "Im Smart Home einbinden" of GateControl gateway `gatewayId` (gc.radio.connectSmarthome: route, access target, deCONZ
+ * unlocked; then GateControl calls this plugin's hook connectFromGateway). Answers within tune.connectWaitMs; while it
+ * still runs { state: 'running' } — the dialog asks connectState() again. Done: the new place 'd:<id>'.
+ */
+async function connect(gc, gatewayId, actorId) {
+  if (!radioActions(gc) || typeof gc.radio.connectSmarthome !== 'function') throw codeError('SMARTHOME_REPLACE_CONNECT', 'not offered by GateControl');
+  if (!Number.isInteger(gatewayId) || gatewayId <= 0) throw invalid('gateway');
+  const cur = connects.get(gatewayId);
+  if (!cur || cur.state !== 'running') {
+    const c = { state: 'running', at: Date.now() };
+    connects.set(gatewayId, c);
+    c.promise = gc.radio.connectSmarthome(gatewayId, { actorId }).then((r) => {
+      const g = r && r.smarthome && r.smarthome.gateway;
+      if (r && r.smarthome && r.smarthome.state === 'connected' && g && Number.isInteger(g.id)) {
+        Object.assign(c, { state: 'done', place: `d:${g.id}`, name: String(g.name || '').slice(0, 100) });
+        logOf(gc)(`GateControl-Gateway #${gatewayId} als „${c.name}“ eingebunden`);
+      } else Object.assign(c, { state: 'failed', code: 'manual' });
+    }, (e) => {
+      const reason = e && typeof e.reason === 'string' && /^[a-z0-9_]{1,40}$/.test(e.reason) ? e.reason : null;
+      Object.assign(c, { state: 'failed', code: e && e.code === 'ERR_FORBIDDEN' ? 'forbidden' : (reason || 'failed') });
+      gc.log.warn('replace: connecting the gateway failed', gatewayId, (e && (e.code || e.message)) || e);
+    });
+  }
+  const c = connects.get(gatewayId);
+  let timer = null;
+  await Promise.race([c.promise, new Promise((r) => { timer = setTimeout(r, tune.connectWaitMs); })]);
+  clearTimeout(timer);
+  return connectView(c);
+}
+
+/** The state of a connect started before (null: none). */
+function connectState(gatewayId) {
+  const c = connects.get(gatewayId);
+  return c ? connectView(c) : null;
 }
 
 module.exports = {
   UNREACHABLE_MS, ONLINE_MS, parsePlace, ieeeOf, msOf, suggestion, pairUp, swapRef, places, preview, start, step, tick, finish, undo, view, status,
-  candidates, permitJoin, touchlink, refreshNew, getRep,
+  candidates, permitJoin, pairState, touchlink, touchlinkResult, touchlinkAction, refreshNew, getRep, connectable, connect, connectState, radioActions,
+  _joins: joins, _connects: connects, _tune: tune,
 };

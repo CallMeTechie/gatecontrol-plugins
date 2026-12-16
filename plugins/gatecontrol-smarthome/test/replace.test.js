@@ -5,7 +5,7 @@
 // anew at the new deCONZ (a group of the plugin with zigbee2mqtt), chains to the new deCONZ or to the server, the end
 // (keep / remove the late ones), undo, and when the page proposes it (over two days unreachable).
 
-const { describe, it } = require('node:test');
+const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { fakeDeconz, withHost, asAdmin, asPortal, ADA, BOB, ADMIN } = require('./helpers');
 const replace = require('../server/replace');
@@ -395,26 +395,189 @@ describe('deCONZ → zigbee2mqtt and back', () => {
   });
 });
 
-describe('touchlink', () => {
-  it('offered only where GateControl has it and the gateway names radio-touchlink', async () => {
-    let calls = 0;
+describe('GateControl\'s radio actions (GateControl ≥ 1.354.0)', () => {
+  const NOW = () => new Date().toISOString();
+  /** gc.radio with the administrator's actions; every call is noted with its arguments (o.actorId checked by the mock). */
+  function actionsOpts(gws, extra = {}) {
+    const calls = [];
+    const note = (name, ret) => async (...a) => { calls.push([name, ...a]); return typeof ret === 'function' ? ret(...a) : ret; };
+    const actions = {
+      gateways: note('gateways', () => ({ gateways: gws })),
+      pair: note('pair', (id, o) => ({ accepted: true, seconds: o.seconds, permitUntil: new Date(Date.now() + o.seconds * 1000).toISOString() })),
+      pairState: note('pairState', () => ({ stack: 'zigbee2mqtt', live: true, permitUntil: null, recent: [] })),
+      touchlinkScan: note('touchlinkScan', { accepted: true }),
+      touchlinkResult: note('touchlinkResult', () => ({ state: 'idle', scannedAt: NOW(), own: 1, last: null, error: null, results: [
+        { ieee: IEEE.steh, signal: 'strong', rssi: -40, channel: 11, factoryNew: false, manufacturer: 'Philips', model: 'LTW012', name: null },
+        { ieee: '00:17:88:01:00:00:00:99', signal: 'weak', rssi: -80, channel: 15, factoryNew: true, manufacturer: 'IKEA', model: 'TRADFRI', name: null }] })),
+      touchlinkIdentify: note('touchlinkIdentify', { accepted: true }),
+      touchlinkReset: note('touchlinkReset', { accepted: true }),
+      ...extra,
+    };
+    return { calls, actions };
+  }
+
+  // pairing and connects are kept in memory per replacement id: every test starts with a fresh database
+  beforeEach(() => { replace._joins.clear(); replace._connects.clear(); });
+
+  it('an older GateControl (no actions): zigbee2mqtt pairing and Touchlink as before — not offered', async () => {
     zigbee._mem.at = 0;
     radio._mem.at = 0;
     const oldGw = oldGateway();
-    const gws = [{ id: 7, name: 'DS918+', reportedAt: new Date().toISOString(), capabilities: ['radio-touchlink'] }];
+    const gws = [{ id: 7, name: 'DS918+', reportedAt: NOW(), capabilities: ['radio-touchlink'] }];
     await withHost({ gateways: [oldGw], radio: { sensors: () => [], zigbee: () => ({ gateways: gws, devices: [] }), command: async () => ({}) } }, async (host) => {
       const s = await setUp(host, oldGw);
       const rid = (await asAdmin(host, 'POST', '/replace', { old: `d:${s.oldId}`, new: 'z:7' })).json.replacement.id;
-      // the mock host has no gc.radio.touchlink: not offered
-      assert.equal((await asAdmin(host, 'GET', `/replace/${rid}`)).json.replacement.can.touchlink, false);
+      const v = (await asAdmin(host, 'GET', `/replace/${rid}`)).json.replacement;
+      assert.deepEqual([v.can.join, v.can.touchlink, v.join, v.found], [false, false, null, []]);
       assert.equal((await asAdmin(host, 'POST', `/replace/${rid}/touchlink`)).json.code, 'SMARTHOME_REPLACE_TOUCHLINK');
-      // a GateControl with it (as the server part will offer it)
-      const gc = { ...host.gc, radio: { ...host.gc.radio, touchlink: async (id) => { calls++; assert.equal(id, 7); return { found: 1 }; } } };
-      assert.equal((await replace.view(gc, rid)).can.touchlink, true);
-      assert.deepEqual(await replace.touchlink(gc, rid), { ok: true, result: { found: 1 } });
-      gws[0].capabilities = [];
-      assert.equal((await replace.view(gc, rid)).can.touchlink, false);
-      assert.equal(calls, 1);
+      assert.equal((await asAdmin(host, 'POST', `/replace/${rid}/join`)).json.code, 'SMARTHOME_REPLACE_JOIN');
+      const cand = (await host.request({ path: '/replace/candidates', query: { old: `d:${s.oldId}` }, user: ADMIN })).json;
+      assert.equal(cand.connect, null, 'no one-click connect offered');
+      assert.equal((await asAdmin(host, 'POST', '/replace/connect', { gateway: 9 })).json.code, 'SMARTHOME_REPLACE_CONNECT');
+    });
+  });
+
+  it('zigbee2mqtt: pairing through GateControl with the time left; what joined is shown and matched by IEEE', async () => {
+    zigbee._mem.at = 0;
+    radio._mem.at = 0;
+    const oldGw = oldGateway();
+    let devices = [];
+    const gws = [{ id: 7, name: 'DS918+', reportedAt: NOW(), capabilities: [] }];
+    const { calls, actions } = actionsOpts([{ id: 7, name: 'DS918+', online: true, stack: 'zigbee2mqtt', touchlink: false }], {});
+    let recent = [];
+    actions.pairState = async (id, o) => { calls.push(['pairState', id, o]); return { stack: 'zigbee2mqtt', live: true, permitUntil: new Date(Date.now() + 100000).toISOString(), recent }; };
+    await withHost({ gateways: [oldGw], radio: { sensors: () => [], zigbee: () => ({ gateways: gws, devices }), command: async () => ({}), actions } }, async (host) => {
+      const s = await setUp(host, oldGw);
+      const r = await asAdmin(host, 'POST', '/replace', { old: `d:${s.oldId}`, new: 'z:7' });
+      const rid = r.json.replacement.id;
+      assert.deepEqual([r.json.replacement.can.join, r.json.replacement.can.touchlink], [true, false], 'GateControl starts the pairing; the gateway has no Touchlink');
+      const j = await asAdmin(host, 'POST', `/replace/${rid}/join`);
+      assert.equal(j.status, 200, JSON.stringify(j.json));
+      assert.equal(j.json.seconds, 180);
+      assert.ok(Math.abs(Date.parse(j.json.until) - Date.now() - 180000) < 5000);
+      assert.deepEqual(calls.find((c) => c[0] === 'pair'), ['pair', 7, { actorId: ADMIN.id, seconds: 180 }], 'for the administrator of the request');
+      // GateControl saw the lamp join; zigbee2mqtt has not reported it yet
+      recent = [{ ieee: IEEE.decke, type: 'light', name: '0x0017880100000001', model: null, manufacturer: null, at: NOW() }, { ieee: 'nope', at: NOW() }];
+      let v = (await asAdmin(host, 'GET', `/replace/${rid}`)).json.replacement;
+      assert.ok(Date.parse(v.join.until) - Date.now() > 90000, 'the time left from GateControl');
+      assert.deepEqual(v.found, [{ ieee: IEEE.decke, name: '0x0017880100000001', status: 'pairing', match: 'Deckenlampe' }]);
+      assert.deepEqual(calls.find((c) => c[0] === 'pairState'), ['pairState', 7, { actorId: ADMIN.id }]);
+      // reported: it moves onto the old entry; an unknown device is "new"
+      devices = [{ id: 'z2m:' + IEEE.decke.replace(/:/g, ''), gatewayId: 7, gateway: 'DS918+', ieee: IEEE.decke, name: 'Bulb', model: 'M', vendor: 'V', kind: 'light', caps: { bri: true }, values: { on: false, bri: 40 }, online: true, seenAt: NOW() },
+        { id: 'z2m:00158d0000000077', gatewayId: 7, gateway: 'DS918+', ieee: '00:15:8d:00:00:00:00:77', name: 'Fremder Sensor', model: 'M', vendor: 'V', kind: 'sensor', caps: {}, values: { occupancy: false }, online: true, seenAt: NOW() }];
+      zigbee._mem.at = 0;
+      v = (await asAdmin(host, 'GET', `/replace/${rid}`)).json.replacement;
+      assert.equal(v.moved, 1);
+      const byIeee = Object.fromEntries(v.found.map((d) => [d.ieee, d]));
+      assert.deepEqual(byIeee[IEEE.decke], { ieee: IEEE.decke, name: 'Deckenlampe', status: 'moved', match: 'Deckenlampe' });
+      assert.deepEqual([byIeee['00:15:8d:00:00:00:00:77'].status, byIeee['00:15:8d:00:00:00:00:77'].match], ['new', null]);
+      // GateControl says no: the reason in words
+      actions.pair = async () => { throw Object.assign(new Error('busy'), { code: 'ERR_RADIO_FAILED', reason: 'busy' }); };
+      const busy = await asAdmin(host, 'POST', `/replace/${rid}/join`);
+      assert.deepEqual([busy.status, busy.json.code, busy.json.reason], [409, 'SMARTHOME_REPLACE_JOIN', 'busy']);
+      assert.match(busy.json.error, /beschäftigt/);
+      actions.pair = async () => { throw Object.assign(new Error('no'), { code: 'ERR_FORBIDDEN' }); };
+      assert.equal((await asAdmin(host, 'POST', `/replace/${rid}/join`)).status, 403);
+    });
+  });
+
+  it('Touchlink: only where the gateway names radio-touchlink; search, hits matched to the old lamps, blink, reset (60 s pairing)', async () => {
+    zigbee._mem.at = 0;
+    radio._mem.at = 0;
+    const oldGw = oldGateway();
+    const gws = [{ id: 7, name: 'DS918+', reportedAt: NOW(), capabilities: ['radio-touchlink'] }];
+    const list = [{ id: 7, name: 'DS918+', online: true, stack: 'zigbee2mqtt', touchlink: true }];
+    const { calls, actions } = actionsOpts(list);
+    await withHost({ gateways: [oldGw], radio: { sensors: () => [], zigbee: () => ({ gateways: gws, devices: [] }), command: async () => ({}), actions } }, async (host) => {
+      const s = await setUp(host, oldGw);
+      const rid = (await asAdmin(host, 'POST', '/replace', { old: `d:${s.oldId}`, new: 'z:7' })).json.replacement.id;
+      assert.equal((await asAdmin(host, 'GET', `/replace/${rid}`)).json.replacement.can.touchlink, true);
+      assert.deepEqual((await asAdmin(host, 'POST', `/replace/${rid}/touchlink`)).json, { ok: true });
+      assert.deepEqual(calls.find((c) => c[0] === 'touchlinkScan'), ['touchlinkScan', 7, { actorId: ADMIN.id }]);
+      const tl = (await asAdmin(host, 'GET', `/replace/${rid}/touchlink`)).json;
+      assert.deepEqual([tl.state, tl.own, tl.results.length], ['idle', 1, 2]);
+      assert.deepEqual(tl.results[0], { ieee: IEEE.steh, signal: 'strong', manufacturer: 'Philips', model: 'LTW012', name: null, match: 'Stehlampe' });
+      assert.equal(tl.results[1].match, null);
+      assert.deepEqual((await asAdmin(host, 'POST', `/replace/${rid}/touchlink/identify`, { ieee: IEEE.steh })).json, { ok: true });
+      assert.deepEqual(calls.find((c) => c[0] === 'touchlinkIdentify'), ['touchlinkIdentify', 7, IEEE.steh, { actorId: ADMIN.id }]);
+      const rs = await asAdmin(host, 'POST', `/replace/${rid}/touchlink/reset`, { ieee: IEEE.steh.toUpperCase() });
+      assert.equal(rs.status, 200, JSON.stringify(rs.json));
+      assert.deepEqual(calls.find((c) => c[0] === 'touchlinkReset'), ['touchlinkReset', 7, IEEE.steh, { actorId: ADMIN.id, name: 'Stehlampe' }]);
+      assert.ok(Date.parse(rs.json.until) - Date.now() > 50000, 'the gateway lets the lamp in for 60 s');
+      assert.ok((await asAdmin(host, 'GET', `/replace/${rid}`)).json.replacement.join, 'shown like pairing');
+      assert.equal((await asAdmin(host, 'POST', `/replace/${rid}/touchlink/reset`, { ieee: 'lampe' })).status, 400);
+      actions.touchlinkScan = async () => { throw Object.assign(new Error('old'), { code: 'ERR_RADIO_NOT_RUNNING', reason: 'gateway_unsupported' }); };
+      const old = await asAdmin(host, 'POST', `/replace/${rid}/touchlink`);
+      assert.deepEqual([old.json.code, old.json.reason], ['SMARTHOME_REPLACE_TOUCHLINK', 'gateway_unsupported']);
+      list[0].touchlink = false;
+      assert.equal((await asAdmin(host, 'GET', `/replace/${rid}`)).json.replacement.can.touchlink, false);
+      assert.equal((await asAdmin(host, 'GET', `/replace/${rid}/touchlink`)).json.code, 'SMARTHOME_REPLACE_TOUCHLINK');
+    });
+  });
+
+  it('a new deCONZ on a GateControl gateway: Touchlink through that gateway (its access target), pairing still over deCONZ', async () => {
+    const oldGw = oldGateway();
+    const newGw = newGateway();
+    const { calls, actions } = actionsOpts([{ id: 12, name: 'Raspberry Pi', online: true, stack: 'deconz', touchlink: true, smarthome: { offer: false, index: 1 } },
+      { id: 13, name: 'Anderer Pi', online: true, stack: 'deconz', touchlink: true, smarthome: { offer: false, index: 5 } }]);
+    await withHost({ gateways: [oldGw, newGw], radio: { sensors: () => [], actions } }, async (host) => {
+      const s = await setUp(host, oldGw);
+      const newId = await connect(host, 1, 'Raspberry Pi', 'KEY7654321');
+      const r = await asAdmin(host, 'POST', '/replace', { old: `d:${s.oldId}`, new: `d:${newId}` });
+      const rid = r.json.replacement.id;
+      assert.deepEqual([r.json.replacement.can.join, r.json.replacement.can.touchlink], [true, true]);
+      await asAdmin(host, 'POST', `/replace/${rid}/touchlink`);
+      assert.deepEqual(calls.find((c) => c[0] === 'touchlinkScan').slice(0, 2), ['touchlinkScan', 12]);
+      assert.equal((await asAdmin(host, 'POST', `/replace/${rid}/join`)).status, 200);
+      assert.equal(newGw.permitjoin, 180, 'deCONZ itself');
+      assert.equal(calls.filter((c) => c[0] === 'pair').length, 0);
+    });
+  });
+
+  it('step 1: a GateControl gateway with deCONZ is connected with one click and chosen', async () => {
+    const oldGw = oldGateway();
+    const newGw = newGateway();
+    let host = null;
+    let fail = null;
+    let slow = null;
+    const { calls, actions } = actionsOpts([{ id: 12, name: 'Raspberry Pi', online: true, stack: 'deconz', touchlink: false, smarthome: { offer: true, index: null } },
+      { id: 13, name: 'DS918+', online: true, stack: 'zigbee2mqtt', touchlink: false, smarthome: { offer: false, index: null } }], {
+      connectSmarthome: async (id, o) => {
+        calls.push(['connectSmarthome', id, o]);
+        if (fail) throw fail;
+        if (slow) await slow;
+        // GateControl assigns the route and calls the plugin's hook connectFromGateway
+        const c = await host.connectFromGateway({ target: 'gateway', index: 1, name: 'Raspberry Pi', unlocked: true });
+        return { index: 1, routeCreated: true, unlocked: true, smarthome: { state: 'connected', gateway: c.gateway, counts: c.counts } };
+      },
+    });
+    await withHost({ gateways: [oldGw, newGw], radio: { sensors: () => [], actions } }, async (h) => {
+      host = h;
+      const s = await setUp(host, oldGw);
+      let cand = (await host.request({ path: '/replace/candidates', query: { old: `d:${s.oldId}` }, user: ADMIN })).json;
+      assert.deepEqual(cand.connect, [{ id: 12, name: 'Raspberry Pi', online: true, connect: null }], 'only deCONZ gateways GateControl offers');
+      fail = Object.assign(new Error('key'), { code: 'ERR_SMARTHOME_LINK', reason: 'smarthome_key' });
+      assert.deepEqual((await asAdmin(host, 'POST', '/replace/connect', { gateway: 12 })).json.connect, { state: 'failed', code: 'smarthome_key' });
+      fail = null;
+      const c = (await asAdmin(host, 'POST', '/replace/connect', { gateway: 12 })).json.connect;
+      assert.equal(c.state, 'done', JSON.stringify(c));
+      assert.match(c.place, /^d:\d+$/);
+      assert.equal(c.name, 'Raspberry Pi');
+      assert.deepEqual(calls.filter((x) => x[0] === 'connectSmarthome').at(-1), ['connectSmarthome', 12, { actorId: ADMIN.id }]);
+      cand = (await host.request({ path: '/replace/candidates', query: { old: `d:${s.oldId}` }, user: ADMIN })).json;
+      assert.ok(cand.places.some((p) => p.key === c.place && p.name === 'Raspberry Pi'), 'the new place is there to choose');
+      // longer than the request may take: "running", asked again
+      replace._tune.connectWaitMs = 20;
+      let go;
+      slow = new Promise((res) => { go = res; });
+      replace._connects.clear();
+      assert.deepEqual((await asAdmin(host, 'POST', '/replace/connect', { gateway: 12 })).json.connect, { state: 'running' });
+      assert.deepEqual((await host.request({ path: '/replace/connect', query: { gateway: '12' }, user: ADMIN })).json.connect, { state: 'running' });
+      go();
+      await new Promise((res) => setTimeout(res, 50));
+      assert.equal((await host.request({ path: '/replace/connect', query: { gateway: '12' }, user: ADMIN })).json.connect.state, 'done');
+      replace._tune.connectWaitMs = 20000;
+      assert.equal((await asAdmin(host, 'POST', '/replace/connect', { gateway: 'x' })).status, 400);
     });
   });
 });
