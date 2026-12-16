@@ -19,6 +19,8 @@
 //   GateControl's SSH key set up with a        — server/keys.js, server/enroll.js, connect.js (tmux), hosts.js (adopt)
 //   password, closing tmux sessions, codes for   (gc.remote version 9; older GateControl: „SSH-Schlüssel erzeugen“, the way
 //   the Linux agent (1.8)                         through „Benutzer › Gerät hinzufügen“)
+//   the GateControl SSH key of the core, the     — server/keys.js (core), server/gateways.js, hosts.js (agent: wanted,
+//   gateways with „Fernwartung per SSH“ (1.10)     applied → coreKey.report) (gc.remote version 11)
 //
 // Background (every 60 s): the device checks (every `checkMinutes`), sessions of
 // apps that stopped reporting, requests and firewall rules that ran out, the
@@ -39,6 +41,7 @@ const log = require('./log');
 const recordings = require('./recordings');
 const keys = require('./keys');
 const enroll = require('./enroll');
+const gateways = require('./gateways');
 const texts = require('./texts.json');
 const { STATUS, isKnown } = require('./util');
 
@@ -57,7 +60,7 @@ function errorResponse(e, lang) {
   return { status: STATUS[code], json };
 }
 
-const state = { ticking: false, lastCheck: 0, lastPurge: 0, lastReconcile: 0, off: null };
+const state = { ticking: false, lastCheck: 0, lastPurge: 0, lastReconcile: 0, lastGateways: 0, off: null, offGw: null, offCore: null, gwStart: null };
 const PURGE_EVERY_MS = 3600000;
 const RECONCILE_EVERY_MS = 300000;
 
@@ -91,6 +94,11 @@ async function background(gc, now) {
   }
   // 1.8: codes for the agent that ran out, placeholders older than a day
   try { await enroll.sweep(gc, now); } catch (e) { gc.log.debug('enrollment sweep failed', (e && e.code) || 'error'); }
+  // 1.10: the gateways with „Fernwartung per SSH“ every 5 minutes (and on the hooks, see start)
+  if (gateways.v11(gc) && now - state.lastGateways >= RECONCILE_EVERY_MS) {
+    state.lastGateways = now;
+    try { await gateways.reconcile(gc, now); } catch (e) { gc.log.debug('gateway reconcile failed', (e && e.code) || 'error'); }
+  }
 }
 
 module.exports = {
@@ -98,7 +106,9 @@ module.exports = {
     rights.reset();
     codes.reset();
     keys.reset();
+    gateways.reset();
     state.lastCheck = 0;
+    state.lastGateways = 0;
     state.lastPurge = 0;
     state.lastReconcile = 0;
     if (!gc.remote || !(gc.remote.version >= 1)) {
@@ -115,11 +125,21 @@ module.exports = {
     if (!(gc.remote.version >= 3)) gc.log.info('gc.remote version ' + gc.remote.version + ': the SSH terminal and recordings need a newer GateControl');
     if (!(gc.remote.version >= 4)) gc.log.info('gc.remote version ' + gc.remote.version + ': the screen of phones needs a newer GateControl');
     if (!(gc.remote.version >= 9)) gc.log.info('gc.remote version ' + gc.remote.version + ': setting up the SSH key, closing tmux sessions and agent codes need a newer GateControl');
+    // 1.10: the gateways with „Fernwartung per SSH“ and the GateControl SSH key of the core (gc.remote version 11)
+    for (const k of ['offGw', 'offCore']) if (state[k]) { try { state[k](); } catch { /* gone */ } state[k] = null; }
+    if (gateways.v11(gc)) {
+      const sync = () => gateways.reconcile(gc).catch((e) => gc.log.debug('gateway reconcile failed', (e && e.code) || 'error'));
+      state.offGw = gc.remote.on('gatewaySsh', () => sync());
+      state.offCore = gc.remote.on('coreKey', () => sync());
+      state.lastGateways = Date.now();
+      // the first run takes the gateways over that have the switch on already (never awaited: the start stays quick)
+      state.gwStart = sync();
+    } else gc.log.info('gc.remote version ' + gc.remote.version + ': the GateControl SSH key and the gateways in Fernzugriff need a newer GateControl');
     gc.log.info('remote started', gc.plugin.version);
   },
 
   async stop() {
-    if (state.off) { try { state.off(); } catch { /* gone */ } state.off = null; }
+    for (const k of ['off', 'offGw', 'offCore']) if (state[k]) { try { state[k](); } catch { /* gone */ } state[k] = null; }
   },
 
   async request(req, gc) {

@@ -18,6 +18,7 @@ const homes = require('./homes');
 const way = require('./way');
 const keys = require('./keys');
 const enroll = require('./enroll');
+const gateways2 = require('./gateways');
 const { fail, fromHost, posInt, clip } = require('./util');
 
 const v3 = (gc) => !!(gc.remote && gc.remote.version >= 3);
@@ -127,8 +128,48 @@ async function vpnNet(gc, user) {
   } catch { return null; }
 }
 
+/**
+ * 1.10: the GateControl SSH key of the core (gc.remote version 11) → { available, allowed, fingerprint, next, rotating, lines:
+ * Map targetId → { state, account, keys, error } } — never a key.
+ */
+async function coreInfo(gc) {
+  const out = { available: keys.v11(gc), allowed: false, fingerprint: null, next: null, rotating: false, lines: new Map() };
+  if (!out.available) return out;
+  try {
+    const r = (await gc.remote.coreKey.info()) || {};
+    out.allowed = r.allowed === true;
+    out.fingerprint = typeof r.fingerprint === 'string' ? r.fingerprint : null;
+    out.next = typeof r.next === 'string' ? r.next : null;
+    out.rotating = r.rotating === true;
+    for (const l of Array.isArray(r.lines) ? r.lines : []) {
+      if (l && typeof l.targetId === 'string') out.lines.set(l.targetId, { state: typeof l.state === 'string' ? l.state : null, account: l.account || null, keys: Array.isArray(l.keys) ? l.keys : [], error: l.error || null, kind: l.kind || null });
+    }
+  } catch (e) { gc.log.debug('core key info failed', (e && e.code) || 'error'); }
+  return out;
+}
+
+/** 1.10: where a device stands with the core's key — null when it does not use it (and no line of it is pending). */
+function coreStateOf(d, core) {
+  const pending = d.config.key && d.config.key.core && d.config.key.pending;
+  const agent = devices.isLinux(d) && d.config.agent_ssh;
+  if (d.credential !== devices.CORE_REF && !pending && !agent) return null;
+  const l = core.lines.get('dev-' + d.id) || null;
+  return { state: l ? l.state : 'not_installed', account: l ? l.account : null, keys: l ? l.keys : [], error: l ? l.error : null, rotating: core.rotating, allowed: core.allowed };
+}
+
+/** 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux device for the admin page (the switch and what the agent reports). */
+function agentSshView(d) {
+  if (!devices.isLinux(d)) return null;
+  const w = d.config.agent_ssh || null;
+  const r = d.config.agent_report || null;
+  return { on: !!(w && w.on), account: w ? w.account || null : null, set: !!w, helper: !!(r && r.helper), accounts: r && Array.isArray(r.accounts) ? r.accounts : [],
+    applied: r && Array.isArray(r.applied) ? r.applied : [], error: r ? r.error || null : null, keyMode: r ? r.keyMode || null : null, reportedAt: r && r.at ? new Date(r.at).toISOString() : null,
+    offered: d.host.sshOffered, user: d.host.sshUser, appVersion: d.host.appVersion || null };
+}
+
 async function deviceList(gc, user) {
-  const [list, lists, vault, active] = [await devices.all(gc), await devices.accessLists(gc), await devices.vaultInfo(gc), await history.activeCounts(gc)];
+  const [list, lists, vault, active] = [await devices.all(gc, { gateways: true }), await devices.accessLists(gc), await devices.vaultInfo(gc), await history.activeCounts(gc)];
+  const core = await coreInfo(gc);
   const now = Date.now();
   const names = new Map();
   try { for (const u of (await gc.users.list()) || []) names.set(u.id, u.name); } catch { /* names stay empty */ }
@@ -138,13 +179,18 @@ async function deviceList(gc, user) {
     if (v.host) v.host.ownerName = names.get(v.host.owner) || null;
     if (v.lastAuthFailed && v.lastAuthFailed.userId) v.lastAuthFailed.userName = names.get(v.lastAuthFailed.userId) || null;
     if (v.key && v.key.installedBy) v.key.installedByName = names.get(v.key.installedBy) || null;
+    v.core = coreStateOf(d, core);
+    v.agentSsh = agentSshView(d);
     return v;
   });
 }
 
 /** 1.8: what GateControl offers the page (gc.remote version 9: key set-up, closing tmux sessions, codes for the agent). */
-function features(gc) {
-  return { keySetup: keys.v9(gc), tmuxKill: connect.tmuxV9(gc), enroll: enroll.v9(gc), remote: gc.remote ? gc.remote.version : null };
+function features(gc, core) {
+  return { keySetup: keys.v9(gc), tmuxKill: connect.tmuxV9(gc), enroll: enroll.v9(gc), remote: gc.remote ? gc.remote.version : null,
+    // 1.10: the GateControl SSH key of the core and the gateways (gc.remote version 11)
+    coreKey: core ? { available: core.available, allowed: core.allowed, fingerprint: core.fingerprint, next: core.next, rotating: core.rotating } : { available: false, allowed: false },
+    gateways: gateways2.v11(gc) };
 }
 
 /** 1.8: „Duplizieren“ — the settings of a device under a new name, without credentials, rights or listener port. */
@@ -160,13 +206,16 @@ async function duplicate(gc, user, id) {
 async function one(gc, id, user) {
   const d = await devices.need(gc, id);
   const lists = await devices.accessLists(gc);
-  const v = devices.adminView(d, lists.get(d.id), await devices.vaultInfo(gc), Date.now(), await vpnNet(gc, user));
+  const v = devices.adminView(d, lists.get(d.id), await devices.vaultInfo(gc), Date.now(), d.kind === 'gateway' ? null : await vpnNet(gc, user));
+  v.core = coreStateOf(d, await coreInfo(gc));
+  v.agentSsh = agentSshView(d);
+  if (d.kind === 'gateway') { v.share = await gateways2.shareAllowed(gc); return v; }
   // 1.7: the way for the editor of one page (1.8: `way` is the word of the list, the details are `wayDetail`)
   if (user) v.wayDetail = await wayOfDevice(gc, user, d);
   if (v.key && v.key.installedBy) { try { const u = await gc.users.get(v.key.installedBy); v.key.installedByName = u ? u.name : null; } catch { /* no name */ } }
   // 1.2: the SSH terminal — the engine in use, tmux, the pinned host key, the public half of a key made in GateControl
   if (d.protocol === 'ssh') {
-    const vault = d.credential ? (await devices.vaultInfo(gc)).get(d.credential) : null;
+    const vault = d.credential && d.credential !== devices.CORE_REF ? (await devices.vaultInfo(gc)).get(d.credential) : null;
     v.ssh = { engine: devices.engineOf(d, gc), tmux: devices.tmuxOf(d), hostKey: await hostKeyOf(gc, d), publicKey: vault && vault.publicKey ? vault.publicKey : null,
       termTestedAt: d.config.term_tested_at || null, available: v3(gc),
       // 1.8: the line for authorized_keys (the copy way) and whether an own key is stored
@@ -207,7 +256,9 @@ async function route(req, gc, seg, cfg) {
     if (seg.length === 4 && m === 'POST' && (seg[3] === 'merge' || seg[3] === 'keep')) return { enrollment: await enroll.decide(gc, user, seg[2], seg[3]) };
   }
   if (what === 'devices') {
-    if (m === 'GET' && seg.length === 2) return { devices: await deviceList(gc, user), ...(await gateways(gc)), wizard: v7(gc), features: features(gc) };
+    if (m === 'GET' && seg.length === 2) {
+      return { devices: await deviceList(gc, user), ...(await gateways(gc)), wizard: v7(gc), features: features(gc, await coreInfo(gc)), gatewayNotice: await gateways2.notice(gc) };
+    }
     if (m === 'POST' && seg.length === 2) {
       // 1.7: the wizard makes a device that only administrators see at first (access: 'admins' → this administrator;
       // administrators reach every device anyway)
@@ -223,6 +274,14 @@ async function route(req, gc, seg, cfg) {
     }
     const id = posInt(seg[2]);
     if (!id) throw fail('not_found');
+    // 1.10: a gateway of GateControl — read, who may use it, „Terminal öffnen …“; everything else is the core's
+    const gwd = await devices.get(gc, id);
+    if (gwd && gwd.kind === 'gateway') {
+      if (seg.length === 3 && m === 'GET') return { device: await one(gc, id, user) };
+      if (seg.length === 4 && seg[3] === 'access' && m === 'PUT') { await gateways2.setAccess(gc, id, b); return { device: await one(gc, id, user) }; }
+      if (seg.length === 4 && seg[3] === 'connect' && m === 'POST') return { session: await gateways2.open(gc, user, id, { admin: true, record: b.record }) };
+      throw fail('gateway_managed');
+    }
     if (seg.length === 3) {
       if (m === 'GET') return { device: await one(gc, id, user) };
       if (m === 'PUT') return { device: await one(gc, await devices.save(gc, id, b), user) };
@@ -243,6 +302,10 @@ async function route(req, gc, seg, cfg) {
       if (seg[3] === 'install-key') return { result: await keys.install(gc, user, id, b), device: await one(gc, id, user) };
       if (seg[3] === 'test-key') return { result: await keys.test(gc, user, id), device: await one(gc, id, user) };
       if (seg[3] === 'duplicate') return { device: await one(gc, await duplicate(gc, user, id), user) };
+      // 1.10: the GateControl SSH key of the core (server/keys.js)
+      if (seg[3] === 'core-key-line') return { ...(await keys.coreLine(gc, user, id, b)), device: await one(gc, id, user) };
+      if (seg[3] === 'core-key-adopt') return { result: await keys.adopt(gc, user, id), device: await one(gc, id, user) };
+      if (seg[3] === 'core-key-retry') return { result: await keys.retry(gc, user, id), device: await one(gc, id, user) };
       if (seg[3] === 'check') {
         const d = await devices.need(gc, id);
         if (d.kind === 'host') return { status: { online: d.status.online, responseTime: null, lastCheck: d.host.lastSeen ? new Date(d.host.lastSeen).toISOString() : null } };
@@ -255,7 +318,7 @@ async function route(req, gc, seg, cfg) {
         // a PC: the administrator, too, needs the code — or the owner's "ohne Code"
         if (d.kind === 'host') return require('./api').connectHost(gc, user, d, req, { admin: true });
         // engine 'term': try GateControl's terminal on an SSH device that still uses Guacamole (before switching it)
-        return { session: await connect.open(gc, user, id, cfg, { admin: true, mode: b.mode === 'view' ? 'view' : 'control', tmux: b.tmux, record: b.record, engine: b.engine === 'term' ? 'term' : undefined }) };
+        return { session: await connect.open(gc, user, id, cfg, { admin: true, mode: b.mode === 'view' ? 'view' : 'control', tmux: b.tmux, record: b.record, engine: b.engine === 'term' ? 'term' : undefined, confirm: b.confirm === true }) };
       }
       // 1.2: a new SSH key made in GateControl (the private one stays in the vault) → the public key for authorized_keys
       if (seg[3] === 'key') {
@@ -285,12 +348,17 @@ async function route(req, gc, seg, cfg) {
       if (r && r.removed) await log.write(gc, 'remote_host_key_reset', { device: d, userId: user.id });
       return { removed: !!(r && r.removed), device: await one(gc, id) };
     }
+    // 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux device { on, account }
+    if (seg.length === 4 && seg[3] === 'agent-ssh' && m === 'PUT') { await hosts.setAgentSsh(gc, user, id, b); return { device: await one(gc, id, user) }; }
     if (seg.length === 4 && seg[3] === 'access' && m === 'PUT') {
       await devices.need(gc, id);
       await devices.setAccess(gc, id, { users: Array.isArray(b.users) ? b.users : [], groups: Array.isArray(b.groups) ? b.groups : [], ...(Array.isArray(b.tokens) ? { tokens: b.tokens } : {}) });
       return { device: await one(gc, id, user) };
     }
   }
+  // 1.10: the notice „n Gateways übernommen“ of the first reconcile, and a reconcile now
+  if (what === 'gateways' && seg.length === 3 && seg[2] === 'notice' && m === 'DELETE') return gateways2.dismiss(gc);
+  if (what === 'gateways' && seg.length === 3 && seg[2] === 'sync' && m === 'POST') { await gateways2.reconcile(gc); return { devices: await deviceList(gc, user) }; }
   if (what === 'rights') {
     if (m === 'GET' && seg.length === 2) {
       const [mx, list, lists] = [await rights.matrix(gc), await devices.all(gc), await devices.accessLists(gc)];
@@ -343,4 +411,4 @@ async function recordingStatus(gc) {
   try { return gc.remote ? await gc.remote.recordings.available() : { available: false, reason: 'not_yet' }; } catch { return { available: false, reason: 'not_yet' }; }
 }
 
-module.exports = { route, gateways, deviceList, candidateList, v7, features };
+module.exports = { route, gateways, deviceList, candidateList, v7, features, coreInfo, coreStateOf };

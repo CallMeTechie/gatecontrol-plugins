@@ -3,7 +3,10 @@
    1.2: SSH in GateControl's terminal (tmux, host key, a key made in GateControl, switching old Guacamole devices), recording.
    1.8: cards or table (rm.devices.view), search, filters and sorting, icon buttons with tooltips, the menu ⋮, on phones a
    list with a sheet; the large dialog for adding and editing (sections on the left, „Anmeldung“ and „Agent“), the key set-up
-   (ui/keys.js), codes for the agent (ui/agent.js) with placeholders in the list, the tmux list before connecting. */
+   (ui/keys.js), codes for the agent (ui/agent.js) with placeholders in the list, the tmux list before connecting.
+   1.10: „GateControl-Schlüssel“ (the key of the core) as a way to sign in, „Gerätschlüssel“ renamed, „Auf GateControl-Schlüssel
+   umstellen“, „Vor jeder Sitzung bestätigen“; gateways with „Fernwartung per SSH“ (kind gateway: „Terminal öffnen …“ through the
+   core); „Wartung mit GateControl-Schlüssel“ of a Linux agent; the states while the key changes. */
 (function () {
   'use strict';
   var P = window.RM;
@@ -44,6 +47,8 @@
       { key: 'passphrase', type: 'password', cred: true, max: 1024, show: SSH },
       { key: 'domain', type: 'text', max: 256, show: RDP },
       { key: 'cred_clear', type: 'check', cred: true, wide: true },
+      // 1.10: ask once more before every session of this device
+      { key: 'confirm_session', type: 'check', wide: true, hint: 'f.confirm_session_hint' },
     ] },
     { id: 'display', show: GRAPHIC, fields: [
       { key: 'resolution_mode', type: 'select', options: opts('res.', ['fullscreen', 'fixed', 'dynamic']), show: RDP },
@@ -341,6 +346,53 @@
     return null;
   }
 
+  /**
+   * 1.10: „Wartung mit GateControl-Schlüssel“ — the switch and the account (only accounts released at the computer, never root);
+   * the agent writes the line itself and reports it in its heartbeat.
+   */
+  function maintPanel(dev) {
+    var box = el('div', { class: 'rm-sec rm-maint' });
+    var CK = S.features.coreKey || {};
+    function draw() {
+      P.clear(box);
+      var a = dev.agentSsh || {};
+      box.appendChild(el('p', { class: 'rmx-small', text: T('ag.maint_intro') }));
+      if (!CK.allowed) box.appendChild(el('div', { class: 'rmx-note warn', role: 'status' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('ed.core_off') }), el('span', { class: 'rmx-small', text: T('ed.core_off_text') })])]));
+      if (!a.helper) {
+        box.appendChild(el('div', { class: 'rmx-note warn', role: 'status' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('ag.maint_update') }), el('span', { class: 'rmx-small', text: T('ag.maint_update_text') })])]));
+      }
+      var accounts = (a.accounts || []).slice();
+      if (a.account && accounts.indexOf(a.account) < 0) accounts.push(a.account);
+      var cb = el('input', { type: 'checkbox', id: 'rm-maint-on', checked: !!a.on, disabled: !a.helper || (!CK.allowed && !a.on) });
+      var sel = el('select', { class: 'form-select', id: 'rm-maint-acc', disabled: !accounts.length }, accounts.map(function (x) { return el('option', { value: x, text: x }); }));
+      if (a.account) sel.value = a.account;
+      box.appendChild(el('label', { class: 'rmx-chk rm-chk2', for: 'rm-maint-on' }, [cb, el('span', null, [el('b', { text: T('ag.maint_on') }), el('small', { text: T('ag.maint_on_sub') })])]));
+      box.appendChild(el('div', { class: 'rmx-field' }, [el('label', { for: 'rm-maint-acc', text: T('ag.maint_account') }), sel,
+        el('span', { class: 'rmx-small', text: accounts.length ? T('ag.maint_accounts', { list: (a.accounts || []).join(', ') || '–' }) : T('ag.maint_no_accounts') })]));
+      var kv = el('div', { class: 'rmx-kv rm-kv-left' });
+      var add = function (k, v, mono) { kv.appendChild(el('span', { text: k })); kv.appendChild(el('b', { class: mono ? 'mono' : null, text: v })); };
+      var c = dev.core || null;
+      add(T('ag.maint_line'), a.error ? T('ag.ssh_err', { code: T('ag.ssh_e.' + a.error) !== 'ag.ssh_e.' + a.error ? T('ag.ssh_e.' + a.error) : a.error })
+        : (a.applied && a.applied.length ? T('ag.maint_applied', { fp: a.applied.join(', ') }) + (c ? ' · ' + coreStateText(c.state) : '') : T(a.on ? 'ag.maint_waiting' : 'ag.maint_none')), !!(a.applied && a.applied.length && !a.error));
+      add(T('ag.maint_now'), a.offered ? T('dev.linux_ssh', { name: a.user || '?' }) : T('ag.maint_off_now'));
+      if (a.reportedAt) add(T('ag.maint_reported'), P.when(a.reportedAt));
+      box.appendChild(kv);
+      var save = el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: T('common.save'), disabled: !a.helper, on: { click: function () {
+        save.disabled = true;
+        P.api('PUT', 'admin/devices/' + dev.id + '/agent-ssh', { on: cb.checked, account: cb.checked ? sel.value : undefined }).then(function (r) {
+          dev.agentSsh = r.device.agentSsh;
+          dev.core = r.device.core;
+          P.toast(T(cb.checked ? 'ag.maint_saved_on' : 'ag.maint_saved_off'));
+          draw();
+        }).catch(P.warn).then(function () { save.disabled = false; });
+      } } });
+      box.appendChild(el('div', { class: 'acts' }, [save]));
+      box.appendChild(el('p', { class: 'rmx-small', text: T('ag.maint_hint') }));
+    }
+    draw();
+    return box;
+  }
+
   /** The editor with tabs (a PC, phone or Linux device of an app; GateControl before version 7) in the large dialog. */
   function editor(dev) {
     var F = fieldSet(dev);
@@ -352,6 +404,8 @@
       tab.fields.forEach(function (f) { (f.top ? top : grid).appendChild(F.rows[f.key]); });
       sections.push({ id: tab.id, label: T('tab.' + tab.id), node: tab.id === 'connection' ? el('div', null, [top, grid, dev && dev.source === 'import' ? el('p', { class: 'rm-hint', text: T('dev.imported_hint') }) : null]) : grid });
     });
+    // 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux device of the agent
+    if (dev && dev.agentSsh && (S.features.coreKey || {}).available) sections.splice(1, 0, { id: 'maint', label: T('ed.sec_maint'), node: maintPanel(dev) });
     var result;
     var done = new Promise(function (r) { result = r; });
     var SD = sectionDialog({ title: dev ? dev.name : T('dev.add'), sub: dev ? subOf(dev) : null, label: dev ? T('dev.edit_name', { name: dev.name }) : T('dev.add'), sections: sections,
@@ -393,7 +447,7 @@
   var WAY_KEYS = ['name', 'protocol', 'enabled', 'host', 'port', 'access_mode', 'external_hostname', 'external_port', 'gateway', 'gateway_listen_port', 'health_check_enabled'];
   var SECTIONS = [
     { id: 'way' },
-    { id: 'auth', keys: ['username', 'password', 'privateKey', 'passphrase', 'credential_mode', 'domain', 'cred_state', 'cred_clear'] },
+    { id: 'auth', keys: ['username', 'password', 'privateKey', 'passphrase', 'credential_mode', 'domain', 'cred_state', 'cred_clear', 'confirm_session'] },
     { id: 'agent', show: function (v) { return v.protocol === 'ssh'; } },
     { id: 'terminal', show: function (v) { return v.protocol === 'ssh'; }, keys: ['ssh_engine', 'tmux_enabled', 'tmux_name'] },
     { id: 'access' },
@@ -436,7 +490,10 @@
   function authPanel(dev, F, SD) {
     var box = el('div', { class: 'rm-auth' });
     var ssh = function () { return F.values().protocol === 'ssh'; };
-    var mode = dev.auth === 'gc_key' ? 'gc' : (dev.auth === 'own_key' ? 'own' : 'password');
+    var CK = S.features.coreKey || {};
+    var mode = dev.auth === 'core_key' || (dev.key && dev.key.core) ? 'core' : (dev.auth === 'gc_key' ? 'gc' : (dev.auth === 'own_key' ? 'own' : 'password'));
+    var coreBox = el('div', { class: 'rm-keyst' });
+    var coreWay = 'auto';
     if (dev.auth === 'failed' && dev.lastAuthFailed) {
       var f = dev.lastAuthFailed;
       box.appendChild(el('div', { class: 'rmx-note err', role: 'status' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('ed.auth_failed_head') }),
@@ -451,7 +508,10 @@
     var rdpBox = el('div', { class: 'rm-grid' }, [F.rows.credential_mode, F.rows.domain]);
     function drawRadio() {
       P.clear(radio);
-      [['password', T('f.password'), T('ed.pw_sub')], ['gc', T('wz.key_gc'), T('ed.gc_sub')], ['own', T('wz.key_own'), T('wz.key_own_text')]].forEach(function (x) {
+      // 1.10: „GateControl-Schlüssel“ first (only administrators reach this page), the key of the device is „Gerätschlüssel“ now
+      var list = [['password', T('f.password'), T('ed.pw_sub')], ['gc', T('auth.device_key'), T('ed.gc_sub2')], ['own', T('wz.key_own'), T('wz.key_own_text')]];
+      if (CK.available && dev.kind === 'target') list.unshift(['core', T('auth.core_key'), T('ed.core_sub')]);
+      list.forEach(function (x) {
         radio.appendChild(el('button', { type: 'button', class: 'rmx-ropt', role: 'radio', 'aria-checked': mode === x[0] ? 'true' : 'false', 'aria-pressed': mode === x[0] ? 'true' : 'false',
           on: { click: function () { mode = x[0]; drawMode(); } } }, [el('span', { class: 'dot' }), el('div', null, [el('b', { text: x[1] }), el('span', { text: x[2] })])]));
       });
@@ -494,6 +554,73 @@
       gcBox.appendChild(acts);
       if (S.features.keySetup) gcBox.appendChild(el('p', { class: 'rmx-small', text: T('ed.k_remove_hint', { id: dev.id }) }));
     }
+    /** 1.10: the GateControl SSH key of the core — automatically with the password once, or the line by hand and „Testen“. */
+    function coreStatus() {
+      P.clear(coreBox);
+      if (!CK.allowed) {
+        coreBox.appendChild(el('div', { class: 'rmx-note warn', role: 'status' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('ed.core_off') }), el('span', { class: 'rmx-small', text: T('ed.core_off_text') })])]));
+        if (dev.auth !== 'core_key') return;
+      }
+      if (dev.auth === 'core_key') {
+        var c = dev.core || {};
+        var kv = el('div', { class: 'rmx-kv rm-kv-left' });
+        var add = function (a, b, mono) { kv.appendChild(el('span', { text: a })); kv.appendChild(el('b', { class: mono ? 'mono' : null, text: b })); };
+        add(T('ed.k_status'), coreStateText(c.state));
+        if (c.account || (dev.key && dev.key.account)) add(T('key.kv_account'), c.account || dev.key.account);
+        if (CK.fingerprint) add(T('ed.k_fp'), CK.fingerprint + (CK.next ? ' · ' + T('ed.core_next', { fp: CK.next }) : ''), true);
+        if (dev.key && dev.key.from) add(T('ed.k_from'), dev.key.from.length ? dev.key.from.join(', ') : T('key.from_any'));
+        coreBox.appendChild(kv);
+        var acts = el('div', { class: 'acts' });
+        if (coreTrouble(c.state)) {
+          if (c.state === 'old' || c.state === 'offline') acts.appendChild(el('button', { type: 'button', class: 'btn btn-sm', on: { click: function (ev) { coreRetry(dev, ev.currentTarget).then(function (d2) { if (d2) { dev.core = d2.core; coreStatus(); } }); } } }, [P.icon('renew'), T('ed.core_retry')]));
+          acts.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-primary', on: { click: function () { keySetup(dev, SD, { core: true }); } } }, [P.icon('key'), T('ed.core_with_pw')]));
+        } else acts.appendChild(el('button', { type: 'button', class: 'btn btn-sm', on: { click: function () { keySetup(dev, SD, { core: true }); } } }, [P.icon('renew'), T('ed.k_again')]));
+        acts.appendChild(el('button', { type: 'button', class: 'btn btn-sm btn-danger', on: { click: function (ev) { removeKey(dev, ev.currentTarget).then(function (d2) { if (d2) { dev.key = d2.key; dev.auth = d2.auth; dev.core = d2.core; mode = 'password'; drawMode(); } }); } } }, [P.icon('trash'), T('ed.k_remove')]));
+        coreBox.appendChild(acts);
+        coreBox.appendChild(el('p', { class: 'rmx-small', text: T('ed.core_hint') }));
+        return;
+      }
+      // not yet: „Automatisch eintragen“ / „Zeile selbst eintragen“, or „Auf GateControl-Schlüssel umstellen“ from the device key
+      if (dev.auth === 'gc_key') {
+        coreBox.appendChild(el('div', { class: 'rmx-note info rm-keybox' }, [P.icon('key', 18), el('div', null, [el('b', { text: T('ed.adopt') }), el('span', { class: 'rmx-small', text: T('ed.adopt_text') }),
+          el('div', { class: 'acts' }, [el('button', { type: 'button', class: 'btn btn-sm btn-primary', on: { click: function (ev) { adoptCore(dev, ev.currentTarget).then(function (d2) { if (d2) { Object.assign(dev, { auth: d2.auth, key: d2.key, core: d2.core, ssh: d2.ssh }); drawMode(); } }); } } }, [P.icon('key'), T('ed.adopt')])])])]));
+      }
+      var sub = el('div', { class: 'rmx-radio', role: 'radiogroup', 'aria-label': T('ed.core_how') });
+      [['auto', T('ed.core_auto'), T('ed.core_auto_sub')], ['copy', T('ed.core_copy'), T('ed.core_copy_sub')]].forEach(function (x) {
+        sub.appendChild(el('button', { type: 'button', class: 'rmx-ropt', role: 'radio', 'aria-checked': coreWay === x[0] ? 'true' : 'false', 'aria-pressed': coreWay === x[0] ? 'true' : 'false',
+          on: { click: function () { coreWay = x[0]; coreStatus(); } } }, [el('span', { class: 'dot' }), el('div', null, [el('b', { text: x[1] }), el('span', { text: x[2] })])]));
+      });
+      coreBox.appendChild(sub);
+      if (coreWay === 'auto') {
+        coreBox.appendChild(el('div', { class: 'acts' }, [el('button', { type: 'button', class: 'btn btn-sm btn-primary', on: { click: function () { keySetup(dev, SD, { core: true }); } } }, [P.icon('key'), T('ed.core_auto_go')])]));
+        return;
+      }
+      var acc = el('input', { class: 'form-input', type: 'text', id: 'rm-core-acc', maxlength: '64', autocomplete: 'off', spellcheck: 'false', value: (dev.key && dev.key.account) || F.inputs.username.value || '' });
+      var lineBox = el('div', { class: 'rm-line' });
+      var test = el('button', { type: 'button', class: 'btn btn-sm', hidden: true, text: T('key.way1_test'), on: { click: function () {
+        test.disabled = true;
+        P.api('POST', 'admin/devices/' + dev.id + '/test-key').then(function (r) {
+          if (r.result && r.result.ok) { P.toast(T('key.way1_ok')); Object.assign(dev, { auth: r.device.auth, key: r.device.key, core: r.device.core }); drawMode(); return; }
+          var c2 = r.result && r.result.error ? r.result.error.code : 'key_test_failed';
+          P.toast(T('key.e.' + c2) !== 'key.e.' + c2 ? T('key.e.' + c2) : T('error.' + c2), 'error');
+        }).catch(P.warn).then(function () { test.disabled = false; });
+      } } });
+      var show = el('button', { type: 'button', class: 'btn btn-sm btn-primary', text: T('ed.core_show'), on: { click: function () {
+        show.disabled = true;
+        P.api('POST', 'admin/devices/' + dev.id + '/core-key-line', { account: acc.value.trim() }).then(function (r) {
+          P.clear(lineBox);
+          var cb = P.iconBtn({ icon: 'copy', label: T('key.copy_line'), cls: 'rm-copy', onClick: function () { P.copy(r.line, cb); } });
+          lineBox.appendChild(el('code', { class: 'rm-fp', text: r.line }));
+          lineBox.appendChild(cb);
+          if (r.lines && r.lines.length > 1) lineBox.appendChild(el('p', { class: 'rmx-small', text: T('ed.core_two') }));
+          test.hidden = false;
+        }).catch(P.warn).then(function () { show.disabled = false; });
+      } } });
+      coreBox.appendChild(el('div', { class: 'rmx-field' }, [el('label', { for: 'rm-core-acc', text: T('ed.core_account') }), acc]));
+      coreBox.appendChild(lineBox);
+      coreBox.appendChild(el('p', { class: 'rmx-small', text: T('key.way1_text', { name: acc.value || '…' }) }));
+      coreBox.appendChild(el('div', { class: 'acts' }, [show, test]));
+    }
     function drawMode() {
       var isSsh = ssh();
       radio.hidden = !isSsh;
@@ -501,8 +628,10 @@
       pwBox.hidden = isSsh && mode !== 'password';
       ownBox.hidden = !isSsh || mode !== 'own';
       gcBox.hidden = !isSsh || mode !== 'gc';
+      coreBox.hidden = !isSsh || mode !== 'core';
       rdpBox.hidden = isSsh;
       if (isSsh && mode === 'gc') keyStatus();
+      if (isSsh && mode === 'core') coreStatus();
       P.clear(keyHint);
       if (isSsh && mode === 'password' && dev.kind === 'target') {
         if (S.features.keySetup) {
@@ -516,10 +645,11 @@
     box.appendChild(radio);
     box.appendChild(pwBox);
     box.appendChild(gcBox);
+    box.appendChild(coreBox);
     box.appendChild(ownBox);
     box.appendChild(keyHint);
     box.appendChild(rdpBox);
-    box.appendChild(el('div', { class: 'rm-grid' }, [F.rows.cred_state, F.rows.cred_clear]));
+    box.appendChild(el('div', { class: 'rm-grid' }, [F.rows.cred_state, F.rows.cred_clear, F.rows.confirm_session]));
     F.onChange.push(function () { drawMode(); });
     drawMode();
     return box;
@@ -585,7 +715,7 @@
     }
     function summary(id, cur) {
       if (id === 'access') { var ac = accessCount(); return ac.length > 12 ? null : ac; }
-      if (id === 'auth') return dev.auth === 'failed' ? T('ed.error') : (cur.protocol === 'ssh' ? T('auth.' + (dev.auth || 'password')) : null);
+      if (id === 'auth') return dev.auth === 'failed' ? T('ed.error') : (cur.protocol === 'ssh' ? (dev.auth === 'gc_key' ? T('auth.device_key') : T('auth.' + (dev.auth || 'password'))) : null);
       if (id === 'agent') return S.enroll.some(function (e) { return e.adoptDeviceId === dev.id; }) ? T('ag.waiting') : T('ed.new');
       if (id === 'wol') return cur.wol_enabled ? T('ed.wol_on') : (cur.maintenance_enabled ? T('ed.maint_on') : null);
       if (id === 'display') return T('res.' + cur.resolution_mode);
@@ -734,6 +864,8 @@
   /** Edit a device: the editor in sections with version 7 (a target), else the editor with tabs. start: a section. */
   function openEditor(id, start) {
     return P.api('GET', 'admin/devices/' + id).then(function (r) {
+      // 1.10: a gateway of GateControl has no editor of its own here
+      if (r.device.kind === 'gateway') return gatewayDialog(r.device).then(function () { return null; });
       return S.wizard && r.device.kind !== 'host' && window.RMW ? editOne(r.device, start) : editor(r.device);
     }).then(function (x) { if (x) load(); }).catch(P.warn);
   }
@@ -751,12 +883,15 @@
   }
 
   // ─── 1.8: what a device needs: key set-up, removing the key, connecting with tmux ───
-  function keySetup(d, SD) {
+  function keySetup(d, SD, o) {
     if (!window.RMK) return Promise.resolve(null);
+    var CK = S.features.coreKey || {};
     return P.api('GET', 'admin/devices/' + d.id).then(function (r) {
       return window.RMK.open(r.device, {
         onAgent: function (x) { if (SD) SD.select('agent'); else openEditor(x.id, 'agent'); },
         connect: function (x) { connectFlow(x); },
+        // 1.10: which key — the core's (default for a device that has none of its own) or the device's
+        core: CK.available ? { allowed: !!CK.allowed, pick: o && o.core != null ? !!o.core : (r.device.auth !== 'gc_key' && r.device.auth !== 'own_key' && !!CK.allowed) } : null,
       });
     }).then(function (x) {
       if (x && SD) { SD.dlg.close(null); openEditor(d.id, 'auth'); }
@@ -775,6 +910,81 @@
       });
     }).catch(P.warn).then(function (x) { if (b) b.disabled = false; return x; });
   }
+  /** 1.10: „Auf GateControl-Schlüssel umstellen“ — logged in with the device key, no password. */
+  function adoptCore(d, b) {
+    return P.confirmDialog(T('ed.adopt_q', { name: d.name }), T('ed.adopt')).then(function (ok) {
+      if (!ok) return null;
+      if (b) b.disabled = true;
+      return P.api('POST', 'admin/devices/' + d.id + '/core-key-adopt').then(function (r) { P.toast(T('ed.adopt_done', { name: d.name })); load(); return r.device; });
+    }).catch(P.warn).then(function (x) { if (b) b.disabled = false; return x; });
+  }
+  /** 1.10: the renewal's step for this line now („Erneut versuchen“). */
+  function coreRetry(d, b) {
+    if (b) b.disabled = true;
+    return P.api('POST', 'admin/devices/' + d.id + '/core-key-retry').then(function (r) {
+      P.toast(coreTrouble(r.device.core && r.device.core.state) ? T('ed.core_retry_bad') : T('ed.core_retry_ok'), coreTrouble(r.device.core && r.device.core.state) ? 'error' : null);
+      load();
+      return r.device;
+    }).catch(P.warn).then(function (x) { if (b) b.disabled = false; return x; });
+  }
+  /** 1.10: the state of a line of the core's key in words (confirmed | pending | waiting | old | offline | missing | error | line_present | not_installed). */
+  function coreStateText(st) { return T('core.st.' + (st || 'not_installed')) !== 'core.st.' + (st || 'not_installed') ? T('core.st.' + (st || 'not_installed')) : String(st); }
+  function coreTrouble(st) { return st === 'old' || st === 'missing' || st === 'error' || st === 'offline' || st === 'not_installed' || st === 'pending' || st === 'line_present'; }
+
+  /** 1.10: a gateway of GateControl — what the core reported, „Terminal öffnen …“ and, while sharing is allowed, who may use it. */
+  function gatewayDialog(d) {
+    return P.api('GET', 'admin/devices/' + d.id).then(function (r) {
+      var dev = r.device;
+      var g = dev.gateway || {};
+      var dlg = P.bigDialog({ title: dev.name, sub: T('gw.sub'), size: 'md', onClose: function () { load(); } });
+      var kv = el('div', { class: 'rmx-kv rm-kv-left' });
+      var add = function (a, b) { kv.appendChild(el('span', { text: a })); kv.appendChild(el('b', { text: b })); };
+      add(T('gw.kv_way'), T('gw.mode.' + (g.mode || 'auto')) + (g.platform ? ' · ' + g.platform : ''));
+      add(T('key.kv_account'), g.user || '–');
+      add(T('gw.kv_setup'), T('gw.setup.' + (g.setup || 'ok')));
+      add(T('gw.kv_last'), g.lastSession && g.lastSession.startedAt ? (g.lastSession.active ? T('gw.last_active') : P.when(g.lastSession.startedAt)) : '–');
+      dlg.body.appendChild(kv);
+      if (g.setup === 'open') dlg.body.appendChild(el('div', { class: 'rmx-note warn', role: 'status' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('gw.setup_open') }), el('span', { class: 'rmx-small', text: T('gw.setup_open_text') })])]));
+      if (g.setup === 'update') dlg.body.appendChild(el('div', { class: 'rmx-note warn', role: 'status' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('gw.setup.update') }), el('span', { class: 'rmx-small', text: T('gw.update_text') })])]));
+      dlg.body.appendChild(el('p', { class: 'rmx-small', text: T('gw.rules') }));
+      var who = el('div');
+      var drawWho = function () {
+        P.clear(who);
+        var a = dev.access || { users: [], groups: [] };
+        var n = a.users.length + a.groups.length;
+        who.appendChild(el('span', { class: 'rmx-flabel', text: T('gw.who') }));
+        who.appendChild(el('p', { class: 'rmx-small', text: n ? T('gw.who_named', { n: n }) : T('gw.who_admins') }));
+        if (!dev.share) { who.appendChild(el('p', { class: 'rmx-small', text: T('gw.share_off') })); if (!n) return; }
+        var acts = el('div', { class: 'acts' });
+        if (dev.share) acts.appendChild(el('button', { type: 'button', class: 'btn btn-sm', text: T('ed.change'), on: { click: function () {
+          if (!window.GC || typeof window.GC.pickPrincipals !== 'function') { P.toast(T('wz.no_picker'), 'error'); return; }
+          window.GC.pickPrincipals({ groups: true, users: true, multiple: true, title: T('wz.share_title', { name: dev.name }) }).then(function (picked) {
+            if (!picked) return null;
+            return P.api('PUT', 'admin/devices/' + dev.id + '/access', { users: picked.filter(function (x) { return x.type === 'user'; }).map(function (x) { return x.id; }),
+              groups: picked.filter(function (x) { return x.type === 'group'; }).map(function (x) { return x.id; }) }).then(function (r2) { dev = r2.device; drawWho(); });
+          }).catch(P.warn);
+        } } }));
+        if (n) acts.appendChild(el('button', { type: 'button', class: 'btn btn-sm', text: T('gw.who_reset'), on: { click: function () {
+          P.api('PUT', 'admin/devices/' + dev.id + '/access', { users: [], groups: [] }).then(function (r2) { dev = r2.device; drawWho(); }).catch(P.warn);
+        } } }));
+        who.appendChild(acts);
+      };
+      drawWho();
+      dlg.body.appendChild(who);
+      var open = el('button', { type: 'button', class: 'btn btn-primary', disabled: !g.canOpen || dev.enabled === false, text: T('gw.open') });
+      open.addEventListener('click', function () { gatewayOpen(dev, open); });
+      dlg.foot.appendChild(el('span', { class: 'rmx-sp' }));
+      dlg.foot.appendChild(el('button', { type: 'button', class: 'btn rmx-ghost', text: T('common.close'), on: { click: function () { dlg.close(null); } } }));
+      dlg.foot.appendChild(open);
+    }).catch(P.warn);
+  }
+  /** 1.10: „Terminal öffnen …“ — a ticket of the core; its page asks for the confirmation (passkey, 2FA or password). */
+  function gatewayOpen(d, b) {
+    var holder = b && b.parentNode ? b.parentNode : null;
+    if (b) b.disabled = true;
+    return P.api('POST', 'admin/devices/' + d.id + '/connect', {}).then(function (r) { return P.openSession(r.session.ref, holder); }).catch(P.warn).then(function () { if (b) b.disabled = false; });
+  }
+
   function removeDevice(d) {
     return P.confirmDialog(T('dev.delete_q', { name: d.name }), T('dev.delete')).then(function (ok) {
       if (!ok) return false;
@@ -783,9 +993,15 @@
   }
   /** „Verbinden“: a terminal with tmux shows the sessions first (resume, new, end); everything else opens directly. */
   function connectFlow(d, btn) {
+    if (d.kind === 'gateway') return gatewayOpen(d, btn);
     var tmux = d.protocol === 'ssh' && d.config && d.config.ssh_engine === 'term' && d.config.tmux_enabled && S.v3;
     var post = function (body, hostEl) {
-      return P.api('POST', 'admin/devices/' + d.id + '/connect', body || {}).then(function (r) { return P.openSession(r.session.ref, hostEl); });
+      // 1.10: „Vor jeder Sitzung bestätigen“ — once more before the session
+      var go = d.kind === 'target' && d.config.confirm_session ? P.confirmDialog(T('dev.confirm_q', { name: d.name }), T('dev.connect')) : Promise.resolve(true);
+      return go.then(function (ok) {
+        if (!ok) return null;
+        return P.api('POST', 'admin/devices/' + d.id + '/connect', Object.assign({}, body || {}, d.config.confirm_session ? { confirm: true } : {})).then(function (r) { return P.openSession(r.session.ref, hostEl); });
+      });
     };
     if (tmux && (d.kind !== 'host' || (d.host && d.host.platform === 'linux'))) {
       var own = d.config.tmux_name || null;
@@ -803,6 +1019,7 @@
   function address(d) {
     var c = d.config;
     var h = d.host;
+    if (d.kind === 'gateway') return T('gw.addr', { user: (d.gateway && d.gateway.user) || '–' });
     if (h && h.platform === 'android') return T('dev.phone');
     if (h && d.protocol === 'screen') return T('dev.pc_screen_addr');
     if (c.access_mode === 'gateway') return c.host + ':' + c.port;
@@ -816,6 +1033,7 @@
     if (k === 'home') return { kind: 'home', icon: 'home', text: T('way.home', { name: gwName(c) }), short: gwName(c) };
     if (k === 'vpn') return { kind: 'vpn', icon: 'shield', text: d.host ? T('way.app') : T('way.vpn'), short: d.host ? T('way.app') : T('way.vpn_short') };
     if (k === 'agent') return { kind: 'agent', icon: 'agent', text: T('way.agent'), short: T('way.agent') };
+    if (k === 'gateway') return { kind: 'home', icon: 'home', text: T('way.gateway'), short: T('way.gateway') };
     if (k === 'net') return { kind: 'net', icon: 'globe', text: T('way.net'), short: T('way.net') };
     return { kind: 'server', icon: 'server', text: T('way.server'), short: T('way.server_short') };
   }
@@ -823,7 +1041,8 @@
     var a = d.auth;
     if (a === 'failed') return { text: T('auth.failed'), tone: 'bad' };
     if (a === 'code') return { text: T(d.host && d.host.connect === 'open' ? 'auth.open' : 'auth.code'), tone: '' };
-    if (a === 'gc_key') return { text: T('auth.gc_key'), tone: 'key' };
+    if (a === 'gc_key') return { text: T('auth.device_key'), tone: 'key' };
+    if (a === 'core_key' || a === 'gateway') return { text: T('auth.' + a), tone: 'key' };
     if (!a) return { text: '–', tone: 'muted' };
     return { text: T('auth.' + a), tone: a === 'agent' ? 'key' : '' };
   }
@@ -832,6 +1051,7 @@
     if (h && h.platform === 'android') return 'phone';
     if (h && h.platform === 'windows') return 'pc';
     if (h && h.platform === 'linux') return 'shell';
+    if (d.kind === 'gateway') return 'server';
     return d.protocol === 'ssh' ? 'server' : (d.protocol === 'telnet' ? 'shell' : 'pc');
   }
   function statusOf(d) {
@@ -845,10 +1065,13 @@
   }
   function problem(d) {
     if (d.enabled === false) return false;
-    return d.status.online === false || d.auth === 'failed' || !!d.listenerError || (d.credential && d.credential.readable === false) || !!d.rotationDue;
+    return d.status.online === false || d.auth === 'failed' || !!d.listenerError || (d.credential && d.credential.readable === false) || !!d.rotationDue
+      || !!(d.core && coreTrouble(d.core.state) && d.core.state !== 'pending') || !!(d.gateway && d.gateway.setup !== 'ok') || !!(d.agentSsh && d.agentSsh.on && d.agentSsh.error);
   }
   function connectable(d) {
     var h = d.host;
+    // 1.10: a gateway — the core's terminal (its page asks for the confirmation)
+    if (d.kind === 'gateway') return !!(d.enabled && d.gateway && d.gateway.canOpen);
     // 1.8: a Linux device of the agent with SSH „ohne Code“ connects like a device made here (the terminal, tmux)
     if (h && h.platform === 'linux') return !!(d.enabled && h.connect === 'open' && h.registered && h.online && h.ssh && h.ssh.offered);
     return !!(d.config.browser_enabled && d.enabled && (!h || (h.platform !== 'android' && d.protocol === 'rdp' && h.rdpOffered !== false && h.connect === 'open' && h.registered && h.online && h.rdpEnabled !== false)));
@@ -863,8 +1086,17 @@
     var h = d.host;
     var n = { name: d.name };
     var A = {};
+    // 1.10: a gateway of GateControl — open, look at it, nothing else (the core keeps it)
+    if (d.kind === 'gateway') {
+      if (connectable(d)) A.connect = { icon: 'connect', text: T('gw.open'), label: T('gw.open_n', n), run: function (b) { return gatewayOpen(d, b); } };
+      A.edit = { icon: 'edit', text: T('gw.show'), label: T('gw.show_n', n), run: function () { gatewayDialog(d); } };
+      return A;
+    }
+    if (d.core && coreTrouble(d.core.state) && d.core.state !== 'pending' && d.kind === 'target' && S.features.keySetup) A.corefix = { icon: 'key', text: T('ed.core_with_pw'), label: T('ed.core_with_pw') + ' – ' + d.name, tone: 'key', run: function () { keySetup(d, null, { core: true }); } };
+    if (d.core && (d.core.state === 'old' || d.core.state === 'offline') && d.kind === 'target') A.coreretry = { icon: 'renew', text: T('ed.core_retry'), label: T('ed.core_retry') + ' – ' + d.name, run: function (b) { return coreRetry(d, b); } };
+    if (d.auth === 'gc_key' && d.kind === 'target' && (S.features.coreKey || {}).allowed) A.adopt = { icon: 'key', text: T('ed.adopt'), label: T('ed.adopt') + ' – ' + d.name, run: function (b) { return adoptCore(d, b); } };
     if (connectable(d)) A.connect = { icon: 'connect', text: T('dev.connect'), label: T('act.connect', n), run: function (b) { return connectFlow(d, b); } };
-    if (d.kind === 'target' && d.protocol === 'ssh' && S.features.keySetup) A.key = { icon: 'key', text: d.auth === 'gc_key' ? T('ed.k_again') : T('act.key_setup'), label: T('act.key_setup_n', n), tone: 'key', run: function () { keySetup(d); } };
+    if (d.kind === 'target' && d.protocol === 'ssh' && S.features.keySetup) A.key = { icon: 'key', text: d.auth === 'gc_key' || d.auth === 'core_key' ? T('ed.k_again') : T('act.key_setup'), label: T('act.key_setup_n', n), tone: 'key', run: function () { keySetup(d); } };
     if (!h) A.check = { icon: 'check', text: T('dev.check'), label: T('act.check', n), tip: T('act.check_tip'), run: function (b) { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/check').then(load)); } };
     else A.open = { icon: h.allowOpen ? 'unlock' : 'lock', text: h.allowOpen ? T('dev.lock_open') : T('dev.allow_open'), label: (h.allowOpen ? T('dev.lock_open') : T('dev.allow_open')) + ' – ' + d.name, tone: h.allowOpen ? '' : 'ok',
       run: function (b) { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/allow-open', { allowOpen: !h.allowOpen }).then(load)); } };
@@ -932,6 +1164,11 @@
     box.appendChild(el('span', { class: 'rm-way ' + w.kind }, [P.icon(w.icon, 12), w.text]));
     box.appendChild(P.protoBadge(d.protocol === 'screen' ? 'screen' : d.protocol));
     if (d.auth && d.auth !== 'code') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': a.tone === 'bad' ? 'crit' : (a.tone === 'key' ? 'good' : null), text: a.text }));
+    // 1.10: the gateways of GateControl, the agent with the core's key, the states while the key changes
+    if (d.gateway && d.gateway.setup === 'open') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': 'warn', text: T('gw.setup.open') }));
+    if (d.gateway && d.gateway.setup === 'update') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': 'warn', text: T('gw.setup.update') }));
+    if (d.agentSsh && d.agentSsh.on) box.appendChild(el('span', { class: 'rm-badge', 'data-tone': 'good', text: T('dev.agent_core') }));
+    if (d.core && d.core.state && d.core.state !== 'confirmed') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': coreTrouble(d.core.state) && d.core.state !== 'pending' ? 'crit' : 'warn', text: coreStateText(d.core.state) }));
     if (h) {
       if (h.platform === 'linux') box.appendChild(el('span', { class: 'rm-badge', text: T('dev.linux') }));
       if (h.platform === 'android') box.appendChild(el('span', { class: 'rm-badge', text: T('dev.phone') }));
@@ -953,6 +1190,13 @@
   function subLine(d) {
     var h = d.host;
     var sub = [];
+    if (d.kind === 'gateway') {
+      var g = d.gateway || {};
+      sub.push(T('gw.mode.' + (g.mode || 'auto')) + (g.platform ? ' · ' + g.platform : ''));
+      if (g.lastSession && g.lastSession.startedAt) sub.push(g.lastSession.active ? T('gw.last_active') : T('gw.last', { when: P.when(g.lastSession.startedAt) }));
+      sub.push(d.access.open ? T('gw.who_admins') : T('gw.who_named', { n: d.access.users.length + d.access.groups.length }));
+      return sub.join(' · ');
+    }
     if (d.status && d.status.lastCheck && !h) sub.push(T('dev.checked', { ago: P.ago(d.status.lastCheck) }));
     else if (!h) sub.push(T('dev.not_checked'));
     if (d.protocol === 'ssh' && d.config.ssh_engine === 'term' && !h) sub.push(T('dev.engine_term') + (d.config.tmux_enabled ? ' · tmux' : ''));
@@ -962,6 +1206,7 @@
         if (h.ssh && h.ssh.offered) sub.push(T('dev.linux_ssh', { name: h.ssh.user || '?' }) + (h.ssh.tmux ? ' · tmux ' + (h.ssh.tmuxVersion || '') : ' · ' + T('dev.linux_no_tmux')));
         if (h.desktop) sub.push(T('dev.linux_desktop', { kind: h.desktop.kind || '?', protocol: String(h.desktop.protocol || '').toUpperCase(), port: h.desktop.port }) + (h.desktop.ready ? '' : ' · ' + T('dev.linux_desktop_off')));
         if (h.hostKey) sub.push(T('dev.linux_hostkey', { alg: h.hostKey.alg || '' }));
+        if (d.agentSsh && d.agentSsh.on) sub.push(T('dev.agent_core_as', { name: d.agentSsh.account || '?' }));
       }
     }
     if (!d.access.open) sub.push(T('dev.restricted', { n: d.access.users.length + d.access.groups.length + d.access.tokens.length }));
@@ -975,6 +1220,14 @@
   /** The short line of a problem with the fitting button (cards). */
   function problemNote(d, A) {
     if (d.enabled === false) return null;
+    // 1.10: while the key changes, and Docker/Synology gateways without their line
+    if (d.gateway && d.gateway.setup === 'open') return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', { text: T('gw.setup_open_text') })]);
+    if (d.core && coreTrouble(d.core.state) && d.core.state !== 'pending') {
+      return el('div', { class: 'rm-minote warn' }, [P.icon('key', 14), el('span', null, [T('core.note.' + (d.core.state === 'offline' || d.core.state === 'old' ? d.core.state : 'missing')) + ' ',
+        A.corefix ? el('button', { type: 'button', class: 'rmx-lnk', text: T('ed.core_with_pw'), on: { click: function () { A.corefix.run(); } } }) : null,
+        A.coreretry ? el('button', { type: 'button', class: 'rmx-lnk', text: T('ed.core_retry'), on: { click: function (ev) { A.coreretry.run(ev.currentTarget); } } }) : null])]);
+    }
+    if (d.agentSsh && d.agentSsh.on && d.agentSsh.error) return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', { text: T('ag.ssh_err', { code: T('ag.ssh_e.' + d.agentSsh.error) !== 'ag.ssh_e.' + d.agentSsh.error ? T('ag.ssh_e.' + d.agentSsh.error) : d.agentSsh.error }) })]);
     if (d.auth === 'failed' && d.lastAuthFailed) {
       var f = d.lastAuthFailed;
       var t = f.username ? T('dev.auth_failed_as', { when: P.when(f.at), user: f.username }) : T('dev.auth_failed_at', { when: P.when(f.at) });
@@ -1066,8 +1319,8 @@
     m.addEventListener('click', function () {
       var items = [];
       if (A.connect) items.push({ icon: 'connect', label: A.connect.text, primary: true, run: function () { A.connect.run(); } });
-      ['key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
-      items.push({ icon: 'trash', label: A.del.text, danger: true, run: function () { A.del.run(); } });
+      ['corefix', 'coreretry', 'adopt', 'key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
+      if (A.del) items.push({ icon: 'trash', label: A.del.text, danger: true, run: function () { A.del.run(); } });
       P.sheet(d.name, address(d) + ' · ' + wayOf(d).text, items);
     });
     row.appendChild(m);
@@ -1145,8 +1398,8 @@
   S.view = null;
   var FILTERS = {
     status: ['online', 'offline', 'problems', 'off'],
-    way: ['home', 'vpn', 'agent', 'net', 'server'],
-    auth: ['password', 'gc_key', 'own_key', 'agent', 'code', 'failed'],
+    way: ['home', 'vpn', 'agent', 'net', 'server', 'gateway'],
+    auth: ['password', 'core_key', 'gc_key', 'own_key', 'agent', 'gateway', 'code', 'failed'],
   };
   function fitStatus(d, v) {
     if (v === 'online') return d.enabled !== false && d.status.online === true;
@@ -1308,6 +1561,18 @@
     stats();
   }
 
+  /** 1.10: „n Gateways übernommen“ once after the first reconcile, until an administrator closes it. */
+  function gatewayNotice(n) {
+    var box = $('#rm-gwnote');
+    if (!box) return;
+    P.clear(box);
+    box.hidden = !n;
+    if (!n) return;
+    box.appendChild(P.icon('info', 16));
+    box.appendChild(el('span', { text: T('gw.notice', { n: n.count }) + ' ' }));
+    box.appendChild(el('button', { type: 'button', class: 'rmx-lnk', text: T('common.ok'), on: { click: function () { P.api('DELETE', 'admin/gateways/notice').then(function () { box.hidden = true; }).catch(P.warn); } } }));
+  }
+
   var enrollTimer = null;
   function loadEnroll() {
     if (!S.features.enroll) { S.enroll = []; return Promise.resolve(); }
@@ -1329,6 +1594,7 @@
       S.wizard = r.wizard === true;
       S.features = r.features || {};
       S.loaded = true;
+      gatewayNotice(r.gatewayNotice);
       draw();
       return loadEnroll();
     }).catch(P.warn);

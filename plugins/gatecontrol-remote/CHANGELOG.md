@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.10.0
+
+Mindestversion unverändert **GateControl 1.300.1**. Der GateControl-Schlüssel, die Gateways mit Fernwartung und die
+Wartung über den Linux-Agent brauchen `gc.remote` **Version 11** (GateControl 1.355.0, gatecontrol#648); ohne sie bleibt
+alles wie in 1.9.2. `gatecontrol.ref` auf v1.355.0.
+
+- **„GateControl-Schlüssel“ als Anmeldeart** (`server/keys.js`, `devices.js`): der zentrale SSH-Schlüssel aus Einstellungen ›
+  Fernwartung. Das Plugin speichert nur den Verweis `gc:server`, nie einen Schlüssel; GateControl setzt ihn erst im Terminal
+  ein (nur `engine: 'term'`, nur mit angeheftetem Host-Schlüssel). Nur Administratoren (`actorId`). Eintragen automatisch
+  (`install-key` mit `core: true` → `installKey { coreKey }`) oder als Zeile (`POST admin/devices/<id>/core-key-line` →
+  `coreKey.lineFor`, danach `test-key` → `testKey { credential: 'gc:server' }`); Entfernen über `removeKey`. Standard für neue
+  SSH-Geräte im Assistenten, wenn GateControl ihn freigibt.
+- **„Gerätschlüssel“:** der bisherige „Schlüssel von GateControl“ (je Gerät) heißt so und bleibt wählbar.
+  **„Auf GateControl-Schlüssel umstellen“** (`POST admin/devices/<id>/core-key-adopt` → `coreKey.adopt`) ohne Passwort; der
+  Gerätschlüssel verschwindet danach aus dem Tresor. Ein Passwort oder eigener Schlüssel später nimmt zuerst die Zeile des
+  GateControl-Schlüssels heraus.
+- **„Vor jeder Sitzung bestätigen“** (`confirm_session`, Standard aus): Sitzungen nur mit `confirm: true` (Admin-Seite und
+  Portal fragen nach, `confirm_required` sonst; Apps können es nicht und verbinden zu so einem Gerät nicht).
+- **Gateways mit „Fernwartung per SSH“** (`server/gateways.js`, Migration `009_gateway_ssh.sql`: Geräteart `gateway`,
+  `core_peer_id`): Abgleich mit `gatewaySsh.list()` beim Start, alle 5 Minuten und auf die Hooks
+  `gc.remote.on('gatewaySsh' | 'coreKey')`; beim ersten Lauf „n Gateways übernommen“. Ausgeschaltet, gelöscht, deaktiviert,
+  nicht erlaubt oder Schlüssel widerrufen: Gerät weg. „Terminal öffnen …“ über `gatewaySsh.open` (Kern-Ticket, Bestätigung
+  auf der Terminal-Seite, nur Browser). Docker/Synology „Einrichtung offen“. Standard nur Administratoren; Freigabe an
+  Personen/Gruppen nur bei „Gateways im Fernzugriff freigeben“ (`share_off` sonst) und dann nur im Portal der Genannten. Nicht
+  in den Apps, der alten App-API und der Berechtigungsmatrix; nicht bearbeit- oder löschbar (`gateway_managed`).
+- **Linux-Agent: „Wartung mit GateControl-Schlüssel“** (`server/hosts.js`, `PUT admin/devices/<id>/agent-ssh { on, account }`):
+  nur mit Root-Helfer (`agent_update` sonst), nur ein am Rechner freigegebenes Konto (`account_not_allowed`), nie root. Die
+  Antworten von `host/register` und `host/state` tragen `ssh: { keys, keyMode, from, wanted }` – `wanted` dauerhaft
+  (`{ on: false }` ohne Konto, auch wenn der Schlüssel nicht freigegeben ist). Der Heartbeat meldet `ssh.applied`, `helper`,
+  `accounts`, `error`; `offered`/`user` folgen dem Zustand am Rechner. `applied` geht an `coreKey.report` (bei Änderung, sonst
+  alle 10 Minuten), das Gerät nutzt danach `gc:server`. Ein Agent mit Helfer darf sich ohne Freigabe anmelden.
+- **Zustände während eines Schlüsselwechsels** (`coreKey.info()`): „neuer Schlüssel fehlt“, „wartet (offline)“, „wartet auf
+  den Agent“, „Einrichtung offen“, „Zeile noch vorhanden“ mit „Erneut versuchen“ (`core-key-retry` → `coreKey.update`) und
+  „Mit Passwort eintragen …“.
+- Mock-Host: `gc.remote` Version 11 (`opts.remote.v11`, `opts.remote.coreKey`, `host.remoteGatewaySsh`/`remoteCoreKey`).
+  Tests `test/corekey.test.js`. Texte DE/EN, Handbuch „GateControl-Schlüssel“, „Gateways mit Fernwartung“, „Wartung mit
+  GateControl-Schlüssel“, „Neu in 1.10.0“.
+
 ## 1.9.2
 
 Mindestversion unverändert **GateControl 1.300.1**. Nur Handbuch, kein Code.

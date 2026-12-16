@@ -1,4 +1,4 @@
-<!-- version: 1.9.2 -->
+<!-- version: 1.10.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -9,6 +9,8 @@ Fernzugriff ist das frühere „Remote Desktops“ von GateControl als eigenes P
 - **in den GateControl-Apps** (Android, Windows) mit RDP wie bisher. Die Apps merken vom Umzug nichts.
 
 Dazu kommen Wake-on-LAN, Wartungsfenster, eine Erinnerung an das Erneuern der Zugangsdaten, Rechte je Person und Gruppe und der Verlauf aller Sitzungen.
+
+Seit 1.10.0 gibt es den **GateControl-Schlüssel** als Anmeldeart: den SSH-Schlüssel aus Einstellungen › Fernwartung, den der Kern nie herausgibt und bei „Schlüssel wechseln“ überall selbst erneuert. **Gateways mit Fernwartung per SSH** stehen automatisch unter Geräte, und ein **Linux-Agent** trägt die Zeile des GateControl-Schlüssels auf Wunsch selbst ein (siehe [GateControl-Schlüssel](#gatecontrol-schluessel), [Gateways mit Fernwartung](#gateways) und [Wartung mit GateControl-Schlüssel](#agent-wartung)).
 
 Seit 1.8.0 zeigt die Seite **Geräte als Karten oder Tabelle** mit Suche, Filtern und Icon-Knöpfen. **„Schlüssel automatisch einrichten“** trägt den SSH-Schlüssel von GateControl einmal mit Benutzer und Passwort auf dem Gerät ein – das Passwort wird nicht gespeichert. Für einen **Linux-Rechner mit Agent** erzeugt die Seite selbst den Code samt fertigem Befehl und zeigt live, wie sich das Gerät anmeldet; ein von Hand angelegtes Gerät lässt sich so auf den Agent umstellen. Vor dem Verbinden lassen sich **tmux-Sitzungen und Fenster beenden** (siehe [Schlüssel automatisch einrichten](#schluessel), [Linux-Gerät mit Agent](#agent-code) und [SSH im Terminal](#terminal)).
 
@@ -30,6 +32,7 @@ Passwörter und SSH-Schlüssel speichert nicht das Plugin, sondern der verschlü
 
 - GateControl **1.300.1** oder neuer. Ab dieser Version dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
 - Für die Tastaturbelegung je Gerät und Browser-Sitzungen zu einem Windows-PC ohne hinterlegte Zugangsdaten: GateControl mit der Fernzugriff-Schnittstelle **Version 10** (gatecontrol#580). Mit einem älteren GateControl wählt die Sitzung immer die US-Belegung, und ohne Zugangsdaten kann die Anmeldung im Browser scheitern (siehe [Fehlersuche](#fehlersuche)).
+- Für den GateControl-Schlüssel, die Gateways mit Fernwartung und die Wartung über den Linux-Agent: GateControl mit der Fernzugriff-Schnittstelle **Version 11** (GateControl **1.355.0** oder neuer) und in Einstellungen › Fernwartung „Fernwartung der Gateways erlauben“ und „Auch im Fernzugriff verwenden“. Für die Wartung über den Agent zusätzlich ein Linux-Agent mit Root-Helfer. Mit einem älteren GateControl fehlen diese Teile, alles andere bleibt wie bisher.
 - Für „Schlüssel automatisch einrichten“, das Beenden von tmux-Sitzungen und Codes für den Linux-Agent auf der Admin-Seite: GateControl mit der Fernzugriff-Schnittstelle **Version 9** (GateControl **1.297.0** oder neuer). Mit einem älteren GateControl fehlen diese Knöpfe; „SSH-Schlüssel erzeugen“ bleibt, und den Code für den Agent erzeugst du wie bisher unter Benutzer › Gerät hinzufügen.
 - Für den neuen Dialog „Gerät hinzufügen“: GateControl mit der Fernzugriff-Schnittstelle **Version 7** (GateControl **1.292.0** oder neuer). Mit einem älteren GateControl bleibt das bisherige Formular mit Reitern.
 - Für Linux-Geräte: GateControl **1.289.0** oder neuer und auf dem Rechner der Agent **gatecontrol-agent** (siehe [Linux-Geräte](#linux)).
@@ -180,6 +183,26 @@ Statt den öffentlichen Schlüssel selbst nach `~/.ssh/authorized_keys` zu kopie
 | Schlüssel wird nicht angenommen | Anderes `AuthorizedKeysFile`, `PubkeyAuthentication no` oder Rechte. GateControl nimmt seine Zeile wieder heraus. |
 | Host-Schlüssel hat sich geändert | Gesperrt, kein Passwort gesendet. Erst „Host-Schlüssel zurücksetzen“, wenn die Änderung geplant war. |
 
+### GateControl-Schlüssel {#gatecontrol-schluessel}
+
+Der **GateControl-Schlüssel** ist der SSH-Schlüssel aus **Einstellungen › Fernwartung** („GateControl-SSH-Schlüssel“). Mit Version 11 von GateControl ist er eine Anmeldeart für jedes SSH-Gerät im Fernzugriff. Der private Teil bleibt im Kern: Das Plugin speichert nur den Verweis „GateControl-Schlüssel“, GateControl setzt den Schlüssel erst beim Verbindungsaufbau im Terminal ein.
+
+- **Wählen** (Bearbeiten › Anmeldung, nur Administratoren): „GateControl-Schlüssel“ steht an erster Stelle. **Automatisch eintragen** meldet sich einmal mit Benutzer und Passwort an (Host-Schlüssel zuerst, Passwort wird nicht gespeichert) und schreibt die Zeile `from="…",no-agent-forwarding,no-X11-forwarding,no-port-forwarding,no-user-rc ssh-ed25519 … gatecontrol:dev-<Nummer>`. **Zeile selbst eintragen** zeigt die Zeile zum Kopieren; danach prüft „Eingetragen, Anmeldung testen“ sie. Neue SSH-Geräte aus „Gerät hinzufügen“ bekommen ihn als Vorgabe.
+- **Gerätschlüssel:** Der bisherige „Schlüssel von GateControl“ heißt jetzt **Gerätschlüssel** – ein eigener Schlüssel nur für dieses Gerät. Er bleibt wählbar. Ein Gerät damit stellst du mit **„Auf GateControl-Schlüssel umstellen“** um: GateControl meldet sich mit dem Gerätschlüssel an und ersetzt dessen Zeile, ohne Passwort.
+- **Verbinden:** nur im Terminal von GateControl, nur mit angeheftetem Host-Schlüssel (kein „beim ersten Mal vertrauen“) und nur, solange das Gerät dieselbe Adresse hat wie beim Eintragen. Wer das Gerät nutzen darf, regeln wie bisher seine Rechte.
+- **Vor jeder Sitzung bestätigen** (Häkchen unter Anmeldung, Vorgabe aus): Die Seite fragt vor jeder Sitzung noch einmal nach, etwa bei einem Server mit sudo-Konto. Apps können das nicht und verbinden zu so einem Gerät nicht.
+- **Schlüssel wechseln** in den Einstellungen: GateControl meldet sich mit dem alten Schlüssel an und trägt den neuen ein. Bis dahin steht das Gerät mit „neuer Schlüssel fehlt“ oder „wartet (offline)“ in der Liste – mit **„Erneut versuchen“** oder **„Mit Passwort eintragen …“**, wenn das Gerät den alten nicht mehr annimmt.
+- **Schlüssel entfernen** oder Gerät löschen: GateControl nimmt seine Zeile mit dem Schlüssel heraus. Ist das Gerät nicht erreichbar, steht sie in den Einstellungen als „Zeile noch vorhanden“.
+
+### Gateways mit Fernwartung {#gateways}
+
+Jedes Gateway, bei dem **„Fernwartung per SSH“** an ist, steht automatisch unter Geräte – mit dem Abzeichen „Fernwartung“, ohne Adresse und ohne Zugangsdaten. Beim ersten Start von 1.10.0 übernimmt das Plugin die vorhandenen und meldet „n Gateways übernommen“; danach gleicht es beim Start, alle 5 Minuten und bei jeder Änderung in GateControl ab.
+
+- **„Terminal öffnen …“** öffnet das Terminal des Kerns mit allen seinen Regeln: zuerst die Bestätigung (Passkey, sonst 2FA-Code, sonst Passwort), angehefteter Host-Schlüssel, eine Sitzung je Gateway und Person, Aufzeichnung und Aktivitätslog mit Meldung an die Administratoren. Nur im Browser.
+- **Docker/Synology** stehen mit „Einrichtung offen“ da, bis die Zeile eingetragen ist – das geht in GateControl unter Gateways › Fernwartung per SSH › „Einrichten …“.
+- **Ausschalten, Gateway löschen oder deaktivieren, Fernwartung verbieten oder Schlüssel widerrufen:** Das Gerät verschwindet hier von selbst (Notizen gehen dabei verloren, der Verlauf bleibt in GateControl).
+- **Wer darf es nutzen:** standardmäßig nur Administratoren. Personen oder Gruppen lassen sich nur freigeben, wenn in den Einstellungen „Gateways im Fernzugriff freigeben“ an ist. Freigegebene sehen das Gateway dann im Portal (nur Browser, nie in den Apps). In der Berechtigungsmatrix erscheinen Gateways nicht.
+
 ### Linux-Gerät mit Agent {#agent-code}
 
 Mit GateControl ab Fernzugriff-Schnittstelle Version 9 erzeugst du den Code für den Agent direkt hier:
@@ -215,6 +238,20 @@ Ein Linux-Rechner – mit oder ohne Desktop (Debian, Ubuntu, Raspberry Pi OS, Ca
 - **Geräte ohne Bildschirm, an denen niemand sitzt:** Mit `sudo gatecontrol-agent confirm code` genügt der Code – wer ihn hat, verbindet sich ohne Rückfrage. Das ist eine bewusste Einstellung (die CLI warnt); zurück mit `confirm ask`.
 - **Helfen:** Im Portal **„Code eingeben“**, bei einem Gerät mit SSH und Desktop die **Verbindung** wählen (SSH oder Desktop).
 - Unter Geräte (Admin) steht ein Linux-Gerät mit „Linux“, dem Konto, tmux, dem Desktop und dem angehefteten Host-Schlüssel.
+
+### Wartung mit GateControl-Schlüssel {#agent-wartung}
+
+Ein Linux-Agent mit **Root-Helfer** (neuere Pakete von gatecontrol-agent) trägt die Zeile des GateControl-Schlüssels selbst ein. Der Dienst selbst läuft weiter ohne root.
+
+1. **Am Rechner, einmal:** ein Konto freigeben – `sudo gatecontrol-agent ssh allow wartung`, auf Wunsch vorher ein eigenes Wartungskonto anlegen (`sudo gatecontrol-agent ssh account create wartung`, ohne Passwort, sudo nur mit `--sudo`). root ist nie möglich.
+2. **Im Fernzugriff:** Bearbeiten › **Wartung** › „Wartung mit GateControl-Schlüssel“ einschalten und das Konto wählen. Zur Wahl stehen nur die am Rechner freigegebenen Konten.
+3. Beim nächsten Heartbeat (spätestens nach einer Minute) schreibt der Agent die Zeile `from="<Server>",…,no-user-rc ssh-ed25519 … gatecontrol-agent:<Nummer>` und meldet den Fingerabdruck. Das Gerät meldet sich dann mit dem GateControl-Schlüssel an; die Zeile seines bisherigen Gerätschlüssels wird ersetzt.
+
+- **Der Schalter ist ein dauerhafter Zustand:** Er geht mit jeder Antwort an den Agent. Am Rechner gilt die letzte Änderung – schaltet dort jemand mit `gatecontrol-agent share ssh …` um, zählt das.
+- **Schlüssel wechseln:** Der Agent bekommt während des Wechsels beide Schlüssel und trägt beide ein, danach nur den neuen.
+- **Ausschalten**, Konto wechseln, `unenroll` oder „Auch im Fernzugriff verwenden“ aus: Der Agent nimmt die Zeile heraus.
+- **Zustände:** eingetragen (mit Fingerabdruck), Fehler des Agents (z. B. Konto nicht freigegeben), „Agent-Update nötig“ (ohne Root-Helfer – dann bleibt der Gerätschlüssel wie bisher).
+- Code oder Bestätigung am Rechner gelten wie eingestellt: Der Schlüssel ersetzt nur die Anmeldung, nicht die Freigabe durch den Menschen am Gerät.
 
 ### Handy-Bildschirm freigeben {#handy}
 
@@ -321,6 +358,14 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.10.0 {#neu-1-10-0}
+
+- **GateControl-Schlüssel als Anmeldeart:** der Schlüssel aus Einstellungen › Fernwartung, automatisch mit einmal Passwort oder per Zeile und „Testen“ eingetragen; bei „Schlüssel wechseln“ erneuert GateControl ihn auf den Geräten selbst. Der bisherige „Schlüssel von GateControl“ heißt **Gerätschlüssel** und lässt sich per Knopf umstellen (siehe [GateControl-Schlüssel](#gatecontrol-schluessel)).
+- **Vor jeder Sitzung bestätigen:** neues Häkchen je Gerät.
+- **Gateways mit Fernwartung per SSH** stehen automatisch unter Geräte, „Terminal öffnen …“ mit allen Regeln des Kerns (siehe [Gateways mit Fernwartung](#gateways)).
+- **Linux-Agent:** Schalter „Wartung mit GateControl-Schlüssel“ mit Kontowahl; der Agent trägt die Zeile selbst ein und meldet sie (siehe [Wartung mit GateControl-Schlüssel](#agent-wartung)).
+- **Schlüsselwechsel:** Geräte zeigen „neuer Schlüssel fehlt“, „wartet (offline)“ oder „Einrichtung offen“ mit „Erneut versuchen“ und „Mit Passwort eintragen …“.
 
 ## Neu in 1.9.2 {#neu-1-9-2}
 

@@ -123,6 +123,17 @@ const HANDLE_RE = /^rv_[0-9a-f]{32}$/;
 const HUB = '10.8.0.1';
 // GateControl with gc.remote version 10 (opt-in opts.remote.v10 — implies v9): gc.remote.version 10, session options.keyboard_layout
 //   (one of KEYBOARD_LAYOUTS; an older version refuses the unknown option with ERR_INVALID like GateControl)
+// GateControl with gc.remote version 11 (opt-in opts.remote.v11 — implies v10): „GateControl-Schlüssel im Fernzugriff“
+//   (src/services/gatewaySsh/coreKey.js, forPlugin.js, remote/keySetup.js). opts.remote.coreKey = { allowed (default true),
+//   rotating (default false: one key; true: two), share (default false), gatewaysAllowed (default true), gateways: [{ peerId,
+//   name, mode, platform, user, online, setup, canOpen }], adopt(target) / update(target) → an error code or nothing }.
+//   The reference 'gc:server' as a credential: session (engine term only; a registered line of this target in state ok and
+//   a pinned host key — else ERR_REMOTE_CORE_KEY_NOT_INSTALLED / _HOST_UNPINNED / _OFF), tmux.*, testKey, removeKey.
+//   installKey(target, { coreKey: true, actorId, … }) — an administrator in a request (ERR_REMOTE_CORE_KEY_FORBIDDEN), the
+//   line registered, answer credential 'gc:server'; coreKey.info / lineFor / adopt / update / agentKeys / report / forget,
+//   gatewaySsh.list / open (the person of a request; an administrator, or while share is on anybody the plugin names),
+//   on('gatewaySsh' | 'coreKey'); host.remote.core (the state: lines, fingerprints, gateways …),
+//   host.remoteGatewaySsh(ev) / host.remoteCoreKey(ev) fire the hooks.
 const TMUX_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const REC_RE = /^rr_[0-9a-f]{32}$/;
 const OPTION_RULES = {
@@ -152,7 +163,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const next = !!(o && (o.gateways || o.pools || o.connectHost)) || atLeast(283);
   const v2 = !!(o && o.v2) || atLeast(284);
   const v3 = !!(o && o.v3) || atLeast(285);
-  const v10 = !!(o && o.v10);
+  const v11 = !!(o && o.v11);
+  const v10 = v11 || !!(o && o.v10);
   const v9 = v10 || !!(o && o.v9);
   const v7 = v9 || !!(o && o.v7);
   const v6 = v7 || !!(o && o.v6) || atLeast(288);
@@ -160,6 +172,14 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const v4 = v5 || !!(o && o.v4) || atLeast(286);
   const state = { tickets: new Map(), live: new Map(), rows: [], vault: new Map(), listeners: new Map(), wakes: new Map(), calls: [], handlers: [], seq: 0, routeSeq: 500,
     hostKeys: new Map(), recordings: [], plays: new Map(), senderRefs: new Map(), installs: new Map(), tmux: new Map(), enrollments: new Map() };
+  const ck = (o && o.coreKey) || {};
+  // v11: the GateControl SSH key of the core — public data only; the lines this plugin registered (targetId → line)
+  state.core = {
+    allowed: ck.allowed !== false, share: ck.share === true, gatewaysAllowed: ck.gatewaysAllowed !== false,
+    fingerprints: ck.rotating ? ['SHA256:' + 'C'.repeat(43), 'SHA256:' + 'N'.repeat(43)] : ['SHA256:' + 'C'.repeat(43)],
+    lines: new Map(), gateways: (ck.gateways || []).map((g) => ({ mode: 'auto', platform: 'pi', user: 'gcadmin', online: true, setup: 'ok', canOpen: true, keyState: 'confirmed', lastSession: null, ...g })),
+    gwHandlers: [], coreHandlers: [],
+  };
   const recAvail = () => (v3 ? { available: true, reason: null, engines: { term: true, guac: true }, usedBytes: 0, maxBytes: 10 * 1024 ** 3, days: 30, ...((o && o.recordings) || {}) }
     : { available: false, reason: 'not_yet' });
   const cfg = { gateways: (o && o.gateways) || [], pools: (o && o.pools) || [], l4: (o && o.l4) || [], limits: { global: 10, perUser: 2, perTarget: 2, ...((o && o.limits) || {}) } };
@@ -300,7 +320,11 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         if (!av.available || (engine === 'guac' && !av.engines.guac)) throw hostError('ERR_REMOTE_RECORDING_UNAVAILABLE', av.reason || 'guacd_no_drive');
       }
       const credential = a.credential == null ? null : String(a.credential);
-      if (credential != null) {
+      if (v11 && credential === CORE) {
+        // the GateControl SSH key of the core: the terminal only, a registered line, a pinned host key
+        if (engine !== 'term') throw hostError('ERR_INVALID', 'credential gc:server: engine term only');
+        coreAdmit(t);
+      } else if (credential != null) {
         const e = HANDLE_RE.test(credential) ? state.vault.get(credential) : null;
         if (!e) throw hostError('ERR_REMOTE_CREDENTIAL_NOT_FOUND', 'no such vault entry of this plugin');
         if (e.readable === false) throw hostError('ERR_REMOTE_CREDENTIAL_UNREADABLE', 'the vault entry cannot be read');
@@ -464,7 +488,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
       const t = normalise(a.target);
       endpoint(t);
       const e = a.credential == null ? null : state.vault.get(String(a.credential));
-      if (!e || !e.secret.username) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'a vault entry with the username');
+      if (v11 && a.credential === CORE) coreAdmit(t);
+      else if (!e || !e.secret.username) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'a vault entry with the username');
       state.calls.push({ op: 'tmux.list', target: t });
       const v = o && o.tmux ? o.tmux[t.id] : undefined;
       if (v === 'unavailable') throw hostError('ERR_REMOTE_TMUX_UNAVAILABLE', 'tmux is not installed');
@@ -588,6 +613,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
           if (!e) throw hostError('ERR_REMOTE_CREDENTIAL_NOT_FOUND', 'no such vault entry of this plugin');
         }
         const account = x.account === 'root' ? 'root' : 'self';
+        if (v11 && x.coreKey === true) return coreInstall(t, x, login, account);
         state.calls.push({ op: 'installKey', target: t, account, restrictFrom: x.restrictFrom !== false, keepPassword: x.keepPassword === true, sudo: x.sudoPassword != null, confirm: !!(x.hostKey && x.hostKey.confirm) });
         const steps = [];
         const fail2 = (code, step) => {
@@ -645,6 +671,20 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         need();
         const t = normalise(a.target);
         endpoint(t);
+        if (v11 && a.credential === CORE) {
+          coreAllowed();
+          const l = core.lines.get(t.id);
+          if (!l || l.kind !== 'target' || l.key !== tkey(t)) throw hostError('ERR_REMOTE_CORE_KEY_NOT_INSTALLED', 'lineFor or installKey first');
+          const left0 = rateTake(t.id);
+          if (left0 < 0) return { ok: false, steps: [], attemptsLeft: 0, credential: CORE, error: { code: 'rate_limited', step: null } };
+          state.calls.push({ op: 'testKey', target: t, core: true, account: a.account || l.account });
+          const code0 = o && typeof o.testKey === 'function' ? await o.testKey(t) : null;
+          const steps0 = [{ id: 'connect', state: code0 ? 'fail' : 'done', ms: 300, detail: null }, { id: 'hostkey', state: code0 ? 'skip' : 'done', ms: 5, detail: null }];
+          if (code0) return { ok: false, steps: steps0, attemptsLeft: left0, credential: CORE, error: { code: code0, step: 'connect' } };
+          Object.assign(l, { state: 'ok', applied: core.fingerprints.slice(), account: a.account || l.account, error: null });
+          if (!state.hostKeys.has(t.id)) { const k0 = hostKeyOf(t); state.hostKeys.set(t.id, { targetId: t.id, alg: k0.alg, sha256: k0.sha256, source: 'trust', pinnedBy: null, pinnedAt: iso(Date.now()) }); }
+          return { ok: true, steps: steps0, attemptsLeft: left0, credential: CORE, keys: 'all' };
+        }
         const e = a.credential == null ? null : state.vault.get(String(a.credential));
         if (!e || !e.secret.privateKey) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'a vault entry with a key');
         const left = rateTake(t.id);
@@ -658,6 +698,14 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         need();
         const t = normalise(a.target);
         endpoint(t);
+        if (v11 && a.credential === CORE) {
+          const l = core.lines.get(t.id);
+          state.calls.push({ op: 'removeKey', target: t, core: true });
+          if (!l) return { removedRemote: false, reason: 'not_installed' };
+          if (o && o.removeKeyOffline) { l.state = 'line_present'; l.error = 'unreachable'; return { removedRemote: false, reason: 'unreachable' }; }
+          core.lines.delete(t.id);
+          return { removedRemote: true, found: true, path: '/home/' + (l.account || 'user') + '/.ssh/authorized_keys' };
+        }
         const e = a.credential == null ? null : state.vault.get(String(a.credential));
         if (!e || !e.secret.privateKey) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'a vault entry with a key');
         state.calls.push({ op: 'removeKey', target: t });
@@ -669,7 +717,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         const t = normalise(a.target);
         endpoint(t);
         const e = a.credential == null ? null : state.vault.get(String(a.credential));
-        if (!e || !e.secret.username) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'a vault entry with the username');
+        if (v11 && a.credential === CORE) coreAdmit(t);
+        else if (!e || !e.secret.username) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'a vault entry with the username');
         const v = o && o.tmux ? o.tmux[t.id] : undefined;
         if (v === 'unpinned') throw hostError('ERR_REMOTE_HOST_KEY_UNPINNED', 'no host key pinned');
         if (v === 'mismatch') throw hostError('ERR_REMOTE_HOST_KEY_MISMATCH', 'the host key changed');
@@ -729,6 +778,159 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     'remote.gateways': async () => { need(); return { gateways: cfg.gateways.map((g) => ({ peerId: g.peerId, name: g.name, online: g.online !== false })), pools: cfg.pools.map((p) => ({ poolId: p.poolId, name: p.name })) }; },
   };
 
+  // ─── v11: the GateControl SSH key of the core and the gateways with „Fernwartung per SSH“ ───
+  const CORE = 'gc:server';
+  const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
+  const USER_RE = /^[A-Za-z0-9._][A-Za-z0-9._@-]{0,63}\$?$/;
+  const core = state.core;
+  const coreKeyOf = (fp) => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI' + crypto.createHash('sha256').update('core:' + fp).digest('base64').replace(/=+$/, '').slice(0, 43);
+  const tkey = (t) => [t.listener || null, t.host || null, t.port || null, t.gatewayPeerId || null].join('|');
+  function coreAllowed() { if (!core.allowed) throw hostError('ERR_REMOTE_CORE_KEY_OFF', 'the GateControl SSH key is not released'); }
+  function coreAdmin(actorId) {
+    const uid = Number(actorId);
+    const u = (Array.isArray(opts.users) ? opts.users : []).find((x) => x.id === uid);
+    if (!u || u.role !== 'admin' || u.enabled === false || !personCtx || !personCtx.has(uid)) throw hostError('ERR_REMOTE_CORE_KEY_FORBIDDEN', 'only an administrator in a request');
+  }
+  function coreGuard(t, ep) {
+    if (ep && ep.host && cfg.gateways.some((g) => g.vpnIp === ep.host)) throw hostError('ERR_REMOTE_CORE_KEY_GATEWAY', 'a gateway opens through gatewaySsh.open');
+    if (!t.listener && ep && ep.host === HUB) throw hostError('ERR_REMOTE_CORE_KEY_GATEWAY', 'not the server itself');
+  }
+  function lineView(l) {
+    let st = l.state;
+    if (st === 'ok') st = core.fingerprints.every((f) => l.applied.includes(f)) ? 'confirmed' : (l.kind === 'agent' && l.helper ? 'waiting' : (l.applied.some((f) => core.fingerprints.includes(f)) ? 'old' : 'missing'));
+    return { targetId: l.targetId, kind: l.kind, state: st, account: l.account, keys: l.applied.map((f) => (f === core.fingerprints[core.fingerprints.length - 1] && core.fingerprints.length > 1 ? 'next' : (core.fingerprints.includes(f) ? 'current' : 'old'))), error: l.error || null };
+  }
+  /** v11: may the core's key go to this target now (session, tmux)? */
+  function coreAdmit(t) {
+    coreAllowed();
+    const l = core.lines.get(t.id);
+    if (!l || l.state !== 'ok' || l.key !== tkey(t) || !l.applied.some((f) => core.fingerprints.includes(f))) throw hostError('ERR_REMOTE_CORE_KEY_NOT_INSTALLED', 'the GateControl SSH key is not put in on this target');
+    if (!state.hostKeys.has(t.id)) throw hostError('ERR_REMOTE_CORE_KEY_HOST_UNPINNED', 'the host key of this target is not pinned yet');
+    return l;
+  }
+  const coreLines = (t, from) => core.fingerprints.map((f) => (from.length ? 'from="' + from.join(',') + '",' : '') + 'no-agent-forwarding,no-X11-forwarding,no-port-forwarding,no-user-rc ' + coreKeyOf(f) + ' gatecontrol:' + t.id);
+  if (v11) {
+    Object.assign(api, {
+      'remote.coreKey.info': async () => { need(); return { allowed: core.allowed, fingerprint: core.fingerprints[0], next: core.fingerprints[1] || null, rotating: core.fingerprints.length > 1, reference: CORE, lines: [...core.lines.values()].map(lineView) }; },
+      'remote.coreKey.lineFor': async (a) => {
+        need(); coreAllowed(); coreAdmin(a.actorId);
+        const t = normalise(a.target);
+        const ep = endpoint(t);
+        coreGuard(t, ep);
+        if (typeof a.account !== 'string' || !USER_RE.test(a.account)) throw hostError('ERR_INVALID', 'account');
+        const from = a.restrictFrom === false ? [] : (t.listener ? ['192.168.2.10'] : [HUB]);
+        core.lines.set(t.id, { targetId: t.id, kind: 'target', account: a.account, key: tkey(t), applied: [], state: 'pending', helper: false, error: null });
+        state.calls.push({ op: 'coreKey.lineFor', target: t, account: a.account });
+        const lines = coreLines(t, from);
+        return { lines, line: lines.join('\n'), from, comment: 'gatecontrol:' + t.id, fingerprints: core.fingerprints.slice(), account: a.account, credential: CORE };
+      },
+      'remote.coreKey.adopt': async (a) => {
+        need(); coreAllowed(); coreAdmin(a.actorId);
+        const t = normalise(a.target);
+        coreGuard(t, endpoint(t));
+        const e = a.credential == null ? null : state.vault.get(String(a.credential));
+        if (!e || !e.secret.privateKey) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'a vault entry with a key');
+        const account = a.account || e.secret.username;
+        state.calls.push({ op: 'coreKey.adopt', target: t, account });
+        const code = typeof ck.adopt === 'function' ? await ck.adopt(t) : null;
+        if (code) return { ok: false, credential: null, error: { code } };
+        core.lines.set(t.id, { targetId: t.id, kind: a.kind === 'agent' ? 'agent' : 'target', account, key: tkey(t), applied: core.fingerprints.slice(), state: 'ok', helper: false, error: null });
+        return { ok: true, credential: CORE, account, from: t.listener ? ['192.168.2.10'] : [HUB], fingerprints: core.fingerprints.slice(), replaced: 1 };
+      },
+      'remote.coreKey.update': async (a) => {
+        need(); coreAllowed();
+        const t = normalise(a.target);
+        const l = core.lines.get(t.id);
+        if (!l || l.state === 'pending' || l.key !== tkey(t)) throw hostError('ERR_REMOTE_CORE_KEY_NOT_INSTALLED', 'no line for this target');
+        state.calls.push({ op: 'coreKey.update', target: t });
+        const code = typeof ck.update === 'function' ? await ck.update(t) : null;
+        if (code) { l.state = code === 'unreachable' ? 'offline' : 'missing'; l.error = code; } else { l.state = 'ok'; l.applied = core.fingerprints.slice(); l.error = null; }
+        return lineView(l);
+      },
+      'remote.coreKey.agentKeys': async () => {
+        need();
+        return core.allowed ? { allowed: true, keys: core.fingerprints.map(coreKeyOf), fingerprints: core.fingerprints.slice(), from: [HUB], rotating: core.fingerprints.length > 1 }
+          : { allowed: false, keys: [], fingerprints: [], from: [], rotating: false };
+      },
+      'remote.coreKey.report': async (a) => {
+        need();
+        const t = normalise(a.target);
+        if (t.listener || t.gatewayPeerId) throw hostError('ERR_INVALID', 'an agent is reached directly');
+        coreGuard(t, endpoint(t));
+        if (typeof a.deviceId !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(a.deviceId)) throw hostError('ERR_INVALID', 'deviceId');
+        const applied = Array.isArray(a.applied) ? a.applied.filter((x) => typeof x === 'string' && FP_RE.test(x)).slice(0, 2) : null;
+        if (!applied) throw hostError('ERR_INVALID', 'applied');
+        state.calls.push({ op: 'coreKey.report', target: t, account: a.account, applied: applied.slice(), helper: a.helper === true, error: a.error || null });
+        if (!applied.length) { core.lines.delete(t.id); return { state: 'removed', credential: null }; }
+        if (typeof a.account !== 'string' || !USER_RE.test(a.account) || a.account === 'root') throw hostError('ERR_INVALID', 'account, never root');
+        const ok = applied.some((f) => core.fingerprints.includes(f));
+        const l = { targetId: t.id, kind: 'agent', account: a.account, key: tkey(t), applied, state: ok ? 'ok' : (a.error ? 'error' : 'missing'), helper: a.helper === true, error: a.error || (ok ? null : 'old_key') };
+        core.lines.set(t.id, l);
+        return { state: lineView(l).state, credential: ok && core.allowed ? CORE : null };
+      },
+      'remote.coreKey.forget': async (a) => { need(); return { removed: core.lines.delete(String(a.targetId)) }; },
+      'remote.gatewaySsh.list': async () => {
+        need();
+        const allowed = core.gatewaysAllowed;
+        return { allowed, share: core.share, gateways: allowed ? core.gateways.map((g) => ({ ...g })) : [] };
+      },
+      'remote.gatewaySsh.open': async (a) => {
+        need();
+        const uid = Number(a.user);
+        if (!Number.isSafeInteger(uid) || uid <= 0) throw hostError('ERR_INVALID', 'user');
+        const u = (Array.isArray(opts.users) ? opts.users : []).find((x) => x.id === uid);
+        if (!u || u.enabled === false || !personCtx || !personCtx.has(uid)) throw hostError('ERR_REMOTE_FORBIDDEN', 'only for the person of a request in flight');
+        if (u.role !== 'admin' && !core.share) throw hostError('ERR_REMOTE_FORBIDDEN', 'administrators only');
+        const g = core.gateways.find((x) => x.peerId === Number(a.peerId));
+        if (!g || !core.gatewaysAllowed) throw hostError('ERR_NOT_FOUND', 'no such gateway');
+        if (!g.canOpen) throw hostError('ERR_REMOTE_NOT_CAPABLE', 'not set up');
+        const ref = crypto.randomBytes(32).toString('base64url').slice(0, 43);
+        state.calls.push({ op: 'gatewaySsh.open', peerId: g.peerId, user: uid, record: a.record });
+        state.tickets.set(ref, { ref, userId: uid, target: { id: 'gw-' + g.peerId, name: g.name }, protocol: 'ssh', mode: 'control', engine: 'term', record: a.record !== false, core: true, openBy: Date.now() + 120000, opened: false });
+        return { ref, url: '/remote/session/' + ref, expiresAt: iso(Date.now() + 120000), record: a.record !== false, recordAvailable: true, confirm: 'page' };
+      },
+    });
+  }
+  /** v11: installKey { coreKey: true } — the core's line(s), registered; no vault entry. */
+  async function coreInstall(t, x, login, account) {
+    coreAllowed();
+    coreAdmin(x.actorId);
+    coreGuard(t, endpoint(t));
+    state.calls.push({ op: 'installKey', target: t, account, core: true, restrictFrom: x.restrictFrom !== false, sudo: x.sudoPassword != null, confirm: !!(x.hostKey && x.hostKey.confirm) });
+    const steps = [];
+    const left = rateTake(t.id);
+    const fail2 = (code, step) => {
+      for (const id of ['connect', 'hostkey', 'install', 'test']) if (!steps.some((s) => s.id === id)) steps.push({ id, state: id === step ? 'fail' : 'skip', ms: 0, detail: null });
+      return { ok: false, steps, account: account === 'root' ? 'root' : login.username, path: null, from: [], fingerprint: null, attemptsLeft: Math.max(0, left), error: { code, step } };
+    };
+    if (left < 0) return fail2('rate_limited', null);
+    const k = hostKeyOf(t);
+    const pin = state.hostKeys.get(t.id);
+    steps.push({ id: 'connect', state: 'done', ms: 400, detail: 'OpenSSH 9.6' });
+    if (pin && (pin.sha256 !== k.sha256 || pin.alg !== k.alg)) return fail2('host_key_mismatch', 'hostkey');
+    if (!pin) {
+      const c = x.hostKey && typeof x.hostKey === 'object' ? String(x.hostKey.confirm || '').replace(/^SHA256:/, '') : '';
+      if (!c) return fail2('host_key_unpinned', 'hostkey');
+      if (c !== k.sha256) return fail2('host_key_rejected', 'hostkey');
+    }
+    const scripted = o && typeof o.installKey === 'function' ? await o.installKey(t, { account, username: login.username, sudo: x.sudoPassword != null, restrictFrom: x.restrictFrom, core: true }) : null;
+    if (scripted && ['auth_failed', 'unreachable', 'timeout', 'password_auth_off'].includes(scripted)) { steps.length = 0; return fail2(scripted, 'connect'); }
+    steps.push({ id: 'hostkey', state: 'done', ms: 10, detail: pin ? 'pinned' : 'confirmed' });
+    if (scripted && ['sudo_password', 'sudo_denied', 'write_failed', 'not_posix'].includes(scripted)) return fail2(scripted, 'install');
+    steps.push({ id: 'install', state: 'done', ms: 200, detail: null });
+    steps.push({ id: 'test', state: 'done', ms: 500, detail: null });
+    if (!pin) state.hostKeys.set(t.id, { targetId: t.id, alg: k.alg, sha256: k.sha256, source: 'trust', pinnedBy: null, pinnedAt: iso(Date.now()) });
+    const user = account === 'root' ? 'root' : login.username;
+    core.lines.set(t.id, { targetId: t.id, kind: 'target', account: user, key: tkey(t), applied: core.fingerprints.slice(), state: 'ok', helper: false, error: null });
+    const from = x.restrictFrom !== false ? (t.listener ? ['192.168.2.10'] : [HUB]) : [];
+    const lines = coreLines(t, from);
+    return { ok: true, steps, account, user, path: user === 'root' ? '/root/.ssh/authorized_keys' : '/home/' + user + '/.ssh/authorized_keys', from,
+      fingerprint: { alg: 'ssh-ed25519', sha256: core.fingerprints[core.fingerprints.length - 1].slice(7) }, hostKey: { alg: k.alg, sha256: k.sha256 }, publicKey: coreKeyOf(core.fingerprints[0]),
+      line: lines.join('\n'), lines, credential: CORE, attemptsLeft: left };
+  }
+  /** v11: fire the hooks gatewaySshChanged / coreKeyChanged */
+  async function fireCore(list, ev) { for (const fn of list.slice()) { try { await fn(Object.freeze({ ...ev })); } catch { /* the host only logs */ } } }
+
   /** v9: the host key of a target as a scan would see it */
   function hostKeyOf(t) {
     const x = o && typeof o.hostKeyOf === 'function' ? o.hostKeyOf(t) : null;
@@ -778,7 +980,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     listener.remove = (key) => call('remote.listener.remove', { key });
     const ob = (x) => (x && typeof x === 'object' ? x : {});
     return Object.freeze({
-      version: v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
+      version: v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
       ...(v4 ? { screen: (x) => call('remote.screen', ob(x)) } : {}),
       session: (x) => call('remote.session', ob(x)),
       end: (x) => call('remote.end', ob(x)),
@@ -800,6 +1002,21 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         installKey: (target, x) => call('remote.installKey', { ...ob(x), target: ob(target) }),
         testKey: (target, x) => call('remote.testKey', { ...ob(x), target: ob(target) }),
         removeKey: (target, x) => call('remote.removeKey', { ...ob(x), target: ob(target) }),
+        ...(v11 ? {
+          coreKey: Object.freeze({
+            info: () => call('remote.coreKey.info', {}),
+            lineFor: (target, x) => call('remote.coreKey.lineFor', { ...ob(x), target: ob(target) }),
+            adopt: (target, x) => call('remote.coreKey.adopt', { ...ob(x), target: ob(target) }),
+            update: (target) => call('remote.coreKey.update', { target: ob(target) }),
+            agentKeys: () => call('remote.coreKey.agentKeys', {}),
+            report: (target, x) => call('remote.coreKey.report', { ...ob(x), target: ob(target) }),
+            forget: (targetId) => call('remote.coreKey.forget', { targetId }),
+          }),
+          gatewaySsh: Object.freeze({
+            list: () => call('remote.gatewaySsh.list', {}),
+            open: (x) => call('remote.gatewaySsh.open', ob(x)),
+          }),
+        } : {}),
         enrollment: Object.freeze({
           create: (x) => call('remote.enrollment.create', ob(x)),
           status: (ticket) => call('remote.enrollment.status', { ticket }),
@@ -820,9 +1037,10 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
       ...(next ? { gateways: () => call('remote.gateways', {}) } : {}),
       ...(v2 ? { hubAddress: () => call('remote.hubAddress', {}), peerAddress: (userId, deviceId) => call('remote.peerAddress', { userId, deviceId }) } : {}),
       on: (name, handler) => {
-        if (name !== 'session' || typeof handler !== 'function') throw new TypeError("gc.remote.on('session', handler)");
-        state.handlers.push(handler);
-        return () => { const i = state.handlers.indexOf(handler); if (i >= 0) state.handlers.splice(i, 1); };
+        const list = name === 'session' ? state.handlers : (v11 && name === 'gatewaySsh' ? core.gwHandlers : (v11 && name === 'coreKey' ? core.coreHandlers : null));
+        if (!list || typeof handler !== 'function') throw new TypeError("gc.remote.on('session', handler)");
+        list.push(handler);
+        return () => { const i = list.indexOf(handler); if (i >= 0) list.splice(i, 1); };
       },
     });
   }
@@ -942,7 +1160,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     e.handshakeAt = iso(Date.now());
   }
 
-  return { on, v2, v3, v4, v5, v9, v10, api, gcPart, enrollRedeem, enrollHandshake, state, open, close, view, abortTerm, screenStart, screenEnd, screenMode, facade, vaultSeed: (entry, source) => vaultPut(entry, source), setUnreadable: (h) => { const e = state.vault.get(h); if (e) e.readable = false; } };
+  return { on, v2, v3, v4, v5, v9, v10, v11, fireGatewaySsh: (ev) => fireCore(core.gwHandlers, ev), fireCoreKey: (ev) => fireCore(core.coreHandlers, ev), api, gcPart, enrollRedeem, enrollHandshake, state, open, close, view, abortTerm, screenStart, screenEnd, screenMode, facade, vaultSeed: (entry, source) => vaultPut(entry, source), setUnreadable: (h) => { const e = state.vault.get(h); if (e) e.readable = false; } };
 }
 
 module.exports = { install };

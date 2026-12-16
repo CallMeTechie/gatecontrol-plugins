@@ -150,6 +150,7 @@
       var body = {};
       if (tmux) body.tmux = tmux;
       if (rec) body.record = rec.checked;
+      if (d.confirmSession) body.confirm = true;
       Array.prototype.forEach.call(ov.querySelectorAll('button'), function (b) { b.disabled = true; });
       status.textContent = '';
       P.api('POST', 'devices/' + d.id + '/connect', body).then(function (r) {
@@ -211,6 +212,7 @@
         var body = {};
         if (mode) body.mode = mode;
         if (kind) body.kind = kind;
+        if (d.confirmSession) body.confirm = true;
         busy(btn, P.api('POST', 'devices/' + d.id + '/connect', body).then(function (r) {
           // a phone or a PC's screen ohne Code: it still asks its person — wait for the answer like after a code
           if (r.request) { codeDialog(d, r.request.id, mode, kind); return null; }
@@ -220,16 +222,21 @@
       var screenKind = screenDev && d.platform === 'windows' ? 'screen' : null;
       var c = el('button', { class: 'btn btn-primary', type: 'button', text: screenDev ? T(screenControl ? 'portal.mode_control' : 'portal.view_screen') : T('dev.connect'), 'aria-label': T('portal.connect_to', { name: d.name }) });
       c.addEventListener('click', function () {
-        // a terminal with tmux: the sessions on the device first (1.8: with their windows, end and close)
-        if (!screenDev && d.tmux) {
-          P.tmuxDialog({ device: d, base: 'devices/' + d.id, sub: T('proto.ssh') + ' · ' + T('dev.engine_term'), connect: function (body, hostEl) {
-            return P.api('POST', 'devices/' + d.id + '/connect', body).then(function (r) { return P.openSession(r.session.ref, hostEl); });
-          } });
-          return;
-        }
-        // a recording to ask for / to announce: the dialog first
-        if (!screenDev && (d.recording === 'optional' || d.recording === 'always')) { connectDialog(d); return; }
-        connectWith(c, screenDev ? (screenControl ? 'control' : 'view') : null, screenKind);
+        // 1.10: „Vor jeder Sitzung bestätigen“ of the device — once more before anything else
+        var ask = d.confirmSession ? P.confirmDialog(T('dev.confirm_q', { name: d.name }), T('dev.connect')) : Promise.resolve(true);
+        ask.then(function (ok) {
+          if (!ok) return;
+          // a terminal with tmux: the sessions on the device first (1.8: with their windows, end and close)
+          if (!screenDev && d.tmux) {
+            P.tmuxDialog({ device: d, base: 'devices/' + d.id, sub: T('proto.ssh') + ' · ' + T('dev.engine_term'), connect: function (body, hostEl) {
+              return P.api('POST', 'devices/' + d.id + '/connect', Object.assign({}, body || {}, d.confirmSession ? { confirm: true } : {})).then(function (r) { return P.openSession(r.session.ref, hostEl); });
+            } });
+            return;
+          }
+          // a recording to ask for / to announce: the dialog first
+          if (!screenDev && (d.recording === 'optional' || d.recording === 'always')) { connectDialog(d); return; }
+          connectWith(c, screenDev ? (screenControl ? 'control' : 'view') : null, screenKind);
+        });
       });
       acts.appendChild(c);
       if (screenControl) {

@@ -4563,6 +4563,9 @@ async function createHost(pluginDir, opts = {}) {
     remoteEnrollRedeem: (ticket, x) => rm.enrollRedeem(ticket, x),
     remoteEnrollHandshake: (ticket) => rm.enrollHandshake(ticket),
     remoteUnreadable: (handle) => rm.setUnreadable(handle),
+    /** gc.remote version 11: fire the hooks gatewaySshChanged / coreKeyChanged (state in host.remote.core) */
+    remoteGatewaySsh: (ev) => rm.fireGatewaySsh(ev),
+    remoteCoreKey: (ev) => rm.fireCoreKey(ev),
     /** the old app API /api/v1/client/rdp* through the core's facade: { status, body } | { handled: false } */
     clientFacade: (op, x) => rm.facade(hook, op, x),
     /** GateControl ≥ 1.264.0 (permissions.vpnDns): the DNS protection as GateControl knows it — see tools/testing/mock-vpn-dns.js */

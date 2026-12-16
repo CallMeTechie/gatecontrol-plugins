@@ -46,6 +46,15 @@
 // and tmux name; way and login change to the agent (adopt). Another host key than the one pinned for the old device: two
 // devices for now, the administrator decides (enroll.decide).
 
+// 1.10 (gc.remote version 11): „Wartung mit GateControl-Schlüssel“ — an agent with the root helper (gatecontrol-linux-agent
+// with gatecontrol-agent-ssh.path) writes the line of the core's key itself. The answers of host/register and host/state
+// carry ssh: { keys, keyMode, from, wanted: { on, account } } — `wanted` always, as the lasting state of the switch on the
+// admin page ({ on: false } without an account while it is off or not set); the heartbeat reports ssh.applied (the
+// fingerprints in authorized_keys), ssh.helper, ssh.accounts (released at the computer: sudo gatecontrol-agent ssh allow),
+// ssh.error, ssh.from, ssh.keyMode, and offered / user follow what is in force there. The plugin passes `applied` on to the
+// core (gc.remote.coreKey.report) and takes the reference 'gc:server' as the device's credential once the core confirms it.
+// An agent without the helper keeps the key of the device (1.6).
+
 const store = require('./store');
 const devices = require('./devices');
 const rights = require('./rights');
@@ -61,6 +70,10 @@ const HOST_KEY_ALGS = ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp38
 const SHA256_RE = /^[A-Za-z0-9+/]{43}$/;
 const DESKTOP_KINDS = ['krdp', 'gnome-remote-desktop', 'wayvnc', 'xrdp', 'x11vnc'];
 const OS_RE = /^[a-z0-9._-]{1,40}$/;
+// 1.10: what the agent reports about GateControl's line
+const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
+const ERR_RE = /^[a-z_]{1,40}$/;
+const REPORT_EVERY_MS = 600000;
 
 /** The app installation of the request → { id, platform, vpnIp } (the app API only). */
 function appDevice(req) {
@@ -107,16 +120,114 @@ function hostAnswer(d) {
     ...(d.host.platform === 'windows' ? { screen: { view: d.host.screenView, control: d.host.screenControl }, rdp: { offered: devices.rdpOffered(d) } } : {}) };
 }
 
+/** 1.10: the GateControl SSH key of the core for agents (gc.remote version 11). */
+const coreV11 = (gc) => !!(gc.remote && gc.remote.version >= 11 && gc.remote.coreKey && typeof gc.remote.coreKey.agentKeys === 'function');
+
+/**
+ * The ssh part of the answers to host/register and host/state: the public half of the device's key and where it is valid
+ * from (1.6) — or, 1.10, with „Wartung mit GateControl-Schlüssel“ set on the admin page, the core's key(s) (two while the
+ * key changes), keyMode 'core' and the switch as `wanted` (off while the core's key is not released: the agent takes its
+ * line out). `wanted` goes always, so the agent knows the switch as a lasting state.
+ */
+async function sshAnswer(gc, d) {
+  const a = { offered: devices.sshOffered(d), user: d.host.sshUser, publicKey: null, from: null };
+  const wish = d.config.agent_ssh && typeof d.config.agent_ssh === 'object' ? d.config.agent_ssh : null;
+  if (wish && coreV11(gc)) {
+    let k = null;
+    try { k = await gc.remote.coreKey.agentKeys(); } catch (e) { gc.log.debug('agent keys failed', (e && e.code) || 'error'); }
+    const keys = k && k.allowed === true && Array.isArray(k.keys) ? k.keys.filter((x) => typeof x === 'string' && /^ssh-ed25519 [A-Za-z0-9+/=]{20,200}$/.test(x)).slice(0, 2) : [];
+    a.keys = keys;
+    a.keyMode = 'core';
+    a.from = keys.length && Array.isArray(k.from) && typeof k.from[0] === 'string' ? k.from[0] : null;
+    a.wanted = wish.on === true && keys.length && wish.account ? { on: true, account: wish.account } : { on: false };
+    return a;
+  }
+  if (a.offered && d.credential && d.credential !== devices.CORE_REF) {
+    try { const v = await gc.remote.vault.info(d.credential); a.publicKey = (v && v.publicKey) || null; } catch { a.publicKey = null; }
+    try { a.from = typeof gc.remote.hubAddress === 'function' ? await gc.remote.hubAddress() : null; } catch { a.from = null; }
+  }
+  if (coreV11(gc)) { a.keyMode = 'device'; a.wanted = { on: false }; }
+  return a;
+}
+
 /** 1.6: the answer of host/register to the agent — the public half of GateControl's SSH key and where it is valid from. */
 async function linuxAnswer(gc, d) {
   const a = hostAnswer(d);
-  a.ssh = { offered: devices.sshOffered(d), user: d.host.sshUser, publicKey: null, from: null };
-  if (a.ssh.offered && d.credential) {
-    try { const v = await gc.remote.vault.info(d.credential); a.ssh.publicKey = (v && v.publicKey) || null; } catch { a.ssh.publicKey = null; }
-    try { a.ssh.from = typeof gc.remote.hubAddress === 'function' ? await gc.remote.hubAddress() : null; } catch { a.ssh.from = null; }
-  }
+  a.ssh = await sshAnswer(gc, d);
   a.desktop = d.host.desktop ? { offered: true, protocol: d.host.desktop.protocol, port: d.host.desktop.port } : { offered: false };
   return a;
+}
+
+/**
+ * 1.10: what an agent with the root helper reports about GateControl's line → { helper, applied, accounts, error, keyMode,
+ * from } — null for an older agent (none of the fields).
+ */
+function agentSshOf(b) {
+  const ssh = b && b.ssh && typeof b.ssh === 'object' ? b.ssh : null;
+  if (!ssh || (ssh.helper === undefined && ssh.applied === undefined && ssh.accounts === undefined)) return null;
+  const list = (v, re, max) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === 'string' && re.test(x)))].slice(0, max) : []);
+  return {
+    helper: ssh.helper === true, applied: list(ssh.applied, FP_RE, 2), accounts: list(ssh.accounts, LINUX_USER_RE, 32).filter((x) => x !== 'root'),
+    error: typeof ssh.error === 'string' && ERR_RE.test(ssh.error) ? ssh.error : null, keyMode: ssh.keyMode === 'core' || ssh.keyMode === 'device' ? ssh.keyMode : null,
+    from: typeof ssh.from === 'string' && /^[0-9.]{7,15}$/.test(ssh.from) ? ssh.from : null,
+  };
+}
+
+/**
+ * 1.10: pass what the agent put in on to the core (gc.remote.coreKey.report) — when it changed, else every 10 minutes —
+ * and take the reference 'gc:server' as the credential once the core confirms it (the device's own key goes then).
+ */
+async function reportCore(gc, d, rep, now) {
+  if (!rep || !d.config.agent_ssh || !coreV11(gc) || typeof gc.remote.coreKey.report !== 'function') return d;
+  const account = d.host.sshUser || (d.config.agent_ssh && d.config.agent_ssh.account) || null;
+  const sent = d.config.agent_report_sent || null;
+  const sig = JSON.stringify([rep.applied, account, rep.helper, rep.error]);
+  if (sent && sent.sig === sig && now - (sent.at || 0) < REPORT_EVERY_MS) return d;
+  if (!rep.applied.length && !(sent && sent.n)) return d;
+  if (rep.applied.length && (!account || account === 'root' || !LINUX_USER_RE.test(account))) return d;
+  let r;
+  try {
+    r = await gc.remote.coreKey.report(devices.targetOf(d), { deviceId: String(d.id), account: account || 'none', applied: rep.applied, helper: rep.helper, ...(rep.error ? { error: rep.error } : {}) });
+  } catch (e) { gc.log.info('core key report failed', (e && e.code) || 'error'); return d; }
+  const credential = r && r.credential === devices.CORE_REF ? devices.CORE_REF : null;
+  const old = d.credential && d.credential !== devices.CORE_REF ? d.credential : null;
+  const config = { ...d.config, agent_report_sent: { sig, at: now, n: rep.applied.length, state: r && typeof r.state === 'string' ? r.state : null } };
+  const next = credential || (d.credential === devices.CORE_REF ? null : d.credential);
+  await store.run(gc, 'UPDATE devices SET credential = ?, credential_unreadable = 0, config = ? WHERE id = ?', [next, JSON.stringify(config), d.id]);
+  // the line of the device's own key was replaced (same marker gatecontrol-agent:<id>): its vault entry is useless now
+  if (credential && old) { try { await gc.remote.vault.remove(old); } catch (e) { gc.log.debug('vault entry not removed', (e && e.code) || 'error'); } }
+  if (credential !== (d.credential === devices.CORE_REF ? devices.CORE_REF : null)) await changed(gc, [d.id]);
+  return devices.get(gc, d.id);
+}
+
+/**
+ * 1.10: „Wartung mit GateControl-Schlüssel“ on the admin page — { on, account }. On only for an agent with the root helper,
+ * an account released at the computer (never root) and while the core's key is released. Lasting: the agent gets it with
+ * every answer (wanted).
+ */
+async function setAgentSsh(gc, user, id, b, now = Date.now()) {
+  if (!coreV11(gc)) throw fail('offline');
+  const d = await devices.need(gc, id);
+  if (!devices.isLinux(d)) throw fail('invalid', { field: 'kind' });
+  const x = b && typeof b === 'object' ? b : {};
+  if (typeof x.on !== 'boolean') throw fail('invalid', { field: 'on' });
+  const rep = d.config.agent_report || null;
+  let account = null;
+  if (x.on) {
+    if (!rep || !rep.helper) throw fail('agent_update');
+    account = typeof x.account === 'string' ? x.account.trim() : '';
+    if (!LINUX_USER_RE.test(account) || account === 'root') throw fail('invalid', { field: 'account' });
+    if (!(rep.accounts || []).includes(account)) throw fail('account_not_allowed', { account });
+    let k = null;
+    try { k = await gc.remote.coreKey.agentKeys(); } catch (e) { throw fromHost(e); }
+    if (!k || k.allowed !== true) throw fail('core_key_off');
+  }
+  const prev = d.config.agent_ssh || null;
+  const config = { ...d.config, agent_ssh: { on: x.on, account: x.on ? account : (prev && prev.account) || null, by: user.id, at: iso(now) } };
+  await store.run(gc, 'UPDATE devices SET config = ?, updated_at = ? WHERE id = ?', [JSON.stringify(config), now, d.id]);
+  await log.write(gc, 'remote_agent_ssh_changed', { device: d, userId: user.id, details: { on: x.on, account: x.on ? account : null } }, now);
+  await changed(gc, [d.id]);
+  return devices.get(gc, d.id);
 }
 
 /** 1.6: what a Linux agent reports → the columns (checked). */
@@ -159,7 +270,9 @@ async function pinHostKey(gc, d, key, userId, now) {
 /** 1.6: GateControl's SSH key of a Linux device — made in the core's vault for a new device or a new account. */
 async function sshKeyFor(gc, d, user, prevUser) {
   if (!gc.remote.vault || typeof gc.remote.vault.generate !== 'function') throw fail('key_unavailable');
-  if (d.credential && prevUser === user) return d.credential;
+  if (d.credential && prevUser === user && d.credential !== devices.CORE_REF) return d.credential;
+  // 1.10: a device that was on the core's key gets a key of its own again (never generated into the reference)
+  if (d.credential === devices.CORE_REF) d = { ...d, credential: null };
   let k;
   try { k = await gc.remote.vault.generate({ kind: 'ed25519', label: d.name.slice(0, 60), username: user, ...(d.credential ? { handle: d.credential } : {}) }); } catch (e) { throw fromHost(e); }
   await store.run(gc, 'UPDATE devices SET credential = ?, credential_unreadable = 0 WHERE id = ?', [k.handle, d.id]);
@@ -173,12 +286,14 @@ async function registerLinux(gc, req, now = Date.now()) {
   const b = bodyOf(req);
   if (!dev.vpnIp) throw fail('no_vpn');
   const x = linuxOf(b);
-  if (!x.offered && !x.desktop) throw fail('invalid', { field: 'ssh' });
+  // 1.10: an agent with the root helper may register with nothing shared yet — the switch on the admin page turns SSH on
+  const rep = agentSshOf(b);
+  if (!x.offered && !x.desktop && !rep) throw fail('invalid', { field: 'ssh' });
   const name = clip(b.name, 100) || 'Linux';
   const shareMode = b.shareMode === 'open' ? 'open' : (b.shareMode === 'code' || b.shareMode == null ? null : undefined);
   if (shareMode === undefined) throw fail('invalid', { field: 'shareMode' });
-  const protocol = x.offered ? 'ssh' : x.desktop.protocol;
-  const port = x.offered ? 22 : x.desktop.port;
+  const protocol = x.offered || !x.desktop ? 'ssh' : x.desktop.protocol;
+  const port = x.offered || !x.desktop ? 22 : x.desktop.port;
   let d = await byToken(gc, dev.id);
   if (d && d.host.platform !== 'linux') throw fail('invalid', { field: 'platform' });
   const first = !d || !d.host.registered;
@@ -214,10 +329,14 @@ async function registerLinux(gc, req, now = Date.now()) {
     if (devices.sshOffered(before) && !x.offered) await support.endKind(gc, d, 'ssh', 'switched_off', now);
     if (before.host.desktop && !x.desktop) await support.endKind(gc, d, 'desktop', 'switched_off', now);
   }
-  if (x.offered) {
-    // the key of the device: a new one only for a new device or another account
+  if (x.offered && !(d.config.agent_ssh && coreV11(gc))) {
+    // the key of the device: a new one only for a new device or another account (1.10: not with the core's key)
     await sshKeyFor(gc, d, x.user, before ? before.host.sshUser : null);
     d = await byToken(gc, dev.id);
+  }
+  if (rep) {
+    await store.run(gc, 'UPDATE devices SET config = ? WHERE id = ?', [JSON.stringify({ ...d.config, agent_report: { ...rep, at: now } }), d.id]);
+    d = await reportCore(gc, await byToken(gc, dev.id), rep, now);
   }
   await pinHostKey(gc, d, x.hostKey, user.id, now);
   d = await byToken(gc, dev.id);
@@ -468,19 +587,39 @@ async function heartbeat(gc, req, support, now = Date.now()) {
  * the VPN address. Sharing more or less goes through host/register (the agent registers again).
  */
 async function heartbeatLinux(gc, req, d, dev, b, support, now) {
+  // 1.10: an agent with the root helper reports what is in force (the switch here or `share ssh` there: the last change
+  // wins at the agent) — offered / user follow it; an older agent changes them only by registering again
+  const rep = agentSshOf(b);
+  let offered = d.host.sshOffered;
+  let sshUser = d.host.sshUser;
+  if (rep && b.ssh && typeof b.ssh.offered === 'boolean') {
+    const u = typeof b.ssh.user === 'string' ? b.ssh.user : '';
+    if (!b.ssh.offered) offered = false;
+    else if (LINUX_USER_RE.test(u) && u !== 'root') { offered = true; sshUser = u; }
+  }
   let x;
-  try { x = linuxOf({ ...b, ssh: { ...(b.ssh || {}), offered: d.host.sshOffered, user: d.host.sshUser }, desktop: d.host.desktop ? { ...d.host.desktop, ...(b.desktop || {}), offered: true, kind: d.host.desktop.kind, protocol: d.host.desktop.protocol, port: d.host.desktop.port } : { offered: false } }); } catch (e) {
+  try { x = linuxOf({ ...b, ssh: { ...(b.ssh || {}), offered, user: sshUser }, desktop: d.host.desktop ? { ...d.host.desktop, ...(b.desktop || {}), offered: true, kind: d.host.desktop.kind, protocol: d.host.desktop.protocol, port: d.host.desktop.port } : { offered: false } }); } catch (e) {
     if (e && e.code === 'host_key_invalid') throw e;
     x = null;
   }
   const tmux = x ? x.tmux : (d.host.tmuxVersion || null);
   const ready = x && x.desktop ? (x.desktop.ready ? 1 : 0) : (d.host.desktop && d.host.desktop.ready ? 1 : 0);
   const host = dev.vpnIp || d.config.host;
-  await store.run(gc, 'UPDATE devices SET last_seen = ?, tmux_version = ?, desktop_ready = ?, config = ? WHERE id = ?',
-    [now, tmux, ready, JSON.stringify({ ...d.config, host, tmux_enabled: tmux != null }), d.id]);
+  const sshChanged = offered !== d.host.sshOffered || (offered && sshUser !== d.host.sshUser);
+  const protocol = offered ? 'ssh' : (d.host.desktop ? d.host.desktop.protocol : d.protocol);
+  const config = { ...d.config, host, tmux_enabled: tmux != null, ...(offered && !d.host.desktop ? { port: 22 } : {}), ...(rep ? { agent_report: { ...rep, at: now } } : {}) };
+  await store.run(gc, 'UPDATE devices SET last_seen = ?, tmux_version = ?, desktop_ready = ?, config = ?, ssh_offered = ?, ssh_user = ?, protocol = ? WHERE id = ?',
+    [now, tmux, ready, JSON.stringify(config), offered ? 1 : 0, offered ? sshUser : d.host.sshUser, protocol, d.id]);
   if (x && x.hostKey) await pinHostKey(gc, d, x.hostKey, req.user.id, now);
-  if (!d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
-  return { shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, pending: await support.pendingFor(gc, d, now) };
+  let d2 = await devices.get(gc, d.id);
+  if (sshChanged) {
+    // switched off at the computer or here: what ran over SSH ends; switched on with the device's key: its key
+    if (d.host.sshOffered && !offered) await require('./support').endKind(gc, d2, 'ssh', 'switched_off', now);
+    if (offered && !(d2.config.agent_ssh && coreV11(gc))) { await sshKeyFor(gc, d2, sshUser, d.host.sshUser); d2 = await devices.get(gc, d.id); }
+  }
+  if (rep) d2 = await reportCore(gc, d2, rep, now);
+  if (sshChanged || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
+  return { shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, pending: await support.pendingFor(gc, d2, now), ...(rep || d2.config.agent_ssh ? { ssh: await sshAnswer(gc, d2) } : {}) };
 }
 
 /** host/share — "Ohne Code für Berechtigte" on or off. */
@@ -548,4 +687,4 @@ async function setAllowOpen(gc, id, allow, now = Date.now()) {
   await changed(gc, [d.id]);
 }
 
-module.exports = { adopt, pinnedOf, appDevice, byToken, mine, register, registerLinux, linuxOf, heartbeat, share, unregister, retire, access, setAllowOpen, changed, stateOf, EDITIONS, RDP_PORT };
+module.exports = { setAgentSsh, agentSshOf, sshAnswer, reportCore, adopt, pinnedOf, appDevice, byToken, mine, register, registerLinux, linuxOf, heartbeat, share, unregister, retire, access, setAllowOpen, changed, stateOf, EDITIONS, RDP_PORT };
