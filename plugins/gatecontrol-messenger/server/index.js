@@ -134,6 +134,8 @@ module.exports = {
     pumpBridges(gc).catch(() => {});
     // 1.17.0: no phone number as a login id any more (bridges.js forgetRawLoginIds) — after the key is there
     try { await ensureKey(gc); await require('./bridges').forgetRawLoginIds(gc); } catch (e) { gc.log.warn('login ids not replaced', (e && (e.code || e.message)) || 'error'); }
+    // 1.28.3: the apps fetch every bridged chat once more — a stale „hat die Brücke abgemeldet“ goes (bridges.js resyncChatsOnce)
+    try { await require('./bridges').resyncChatsOnce(gc); } catch (e) { gc.log.warn('bridged chats not marked for a fresh look', (e && (e.code || e.message)) || 'error'); }
     // 1.17.0: the media area of the bridged chats' files (GateControl with media areas)
     require('./bridgemedia').ensureArea(gc).catch(() => {});
     // 1.22.0: „Wer sieht dein Bild?“ moved to GateControl's profile — each person's old privacy.avatar once (avatarvis.js)

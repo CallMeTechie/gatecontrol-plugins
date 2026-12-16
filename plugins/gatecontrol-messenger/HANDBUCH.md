@@ -1,4 +1,4 @@
-<!-- version: 1.28.2 -->
+<!-- version: 1.28.3 -->
 # Messenger
 
 ## Was das Plugin kann
@@ -76,6 +76,10 @@ Der Administrator hat eine Aufbewahrung eingestellt, oder der Chat ist selbstlö
 
 **Ein Dienst fehlt in der Karte „Brücken“.**
 GateControl bietet vielleicht schon einen Dienst an, den diese Messenger-Version noch nicht kennt. Er erscheint, sobald du den Messenger aktualisierst.
+
+## Neu in 1.28.3
+
+- **„Hat die Brücke abgemeldet“ nur noch, wenn es stimmt:** Nach dem neuen Verknüpfen blieb der gelbe Hinweis in manchen Chats stehen – in denen, die seitdem keine neue Nachricht bekommen hatten –, obwohl die anderen Chats wieder gingen. Jetzt bekommen alle Chats des Dienstes den neuen Stand, sobald die Verknüpfung wegfällt oder wiederkommt. Chats, die noch den alten Hinweis zeigen, sind nach dem Update beim nächsten Abgleich der App wieder in Ordnung; neu verknüpfen musst du dafür nicht.
 
 ## Neu in 1.28.2
 

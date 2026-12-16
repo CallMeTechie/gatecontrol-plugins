@@ -1,4 +1,4 @@
-<!-- version: 1.28.2 -->
+<!-- version: 1.28.3 -->
 # Messenger
 
 ## What the plugin does
@@ -76,6 +76,10 @@ The administrator set a retention, or the chat is a disappearing chat.
 
 **A service is missing from the card “Bridges”.**
 GateControl may already offer a service this Messenger version does not know yet. It appears once you update the Messenger.
+
+## New in 1.28.3
+
+- **“Logged the bridge out” only when it is true:** after linking again, the yellow note stayed in some chats – the ones without a new message since – while the other chats worked again. Now every chat of the service gets the new state as soon as the link goes or comes back. Chats that still show the old note are fine again at the app's next sync after the update; you do not need to link again for this.
 
 ## New in 1.28.2
 

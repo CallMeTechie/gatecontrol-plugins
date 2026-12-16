@@ -461,6 +461,59 @@ test('logged out or unlinked: the chats stay readable, sending needs a new link'
   });
 });
 
+// 1.28.3: some chats kept „hat die Brücke abgemeldet“ while others worked — the apps fetch only the chats that changed
+test('logged out and linked again: every chat of the network comes along in the since-sync, also one without a new message', async () => {
+  await withHost({ bridges: ON }, async (host, c) => {
+    const { chat } = await annaAndKim(c, host);
+    await host.bridges.deliver([text(ANNA.id, chat, 'hi')]);
+    const ref2 = host.bridges.chat(ANNA.id, { kind: 'direct', name: 'Robin' });
+    const chat2 = { id: ref2, kind: 'direct', name: 'Robin' };
+    await host.bridges.deliver([{ userId: ANNA.id, type: 'chat', chat: chat2 }, text(ANNA.id, chat2, 'servus')]);
+    const sync = async (since) => (await c.call(app(ANNA), 'GET', 'conversations', null, { ...B, since })).json;
+    let first = await sync(undefined);
+    assert.equal(first.conversations.length, 2);
+    c.clock.add(1000);
+    // the service dropped the linked device: both chats are changed, both say so
+    const login = host.bridges.state.logins.get(ANNA.id)[0];
+    host.bridges.logOut(ANNA.id, login.id);
+    await c.as(ANNA)('GET', 'bridges');
+    c.clock.add(1000);
+    let next = await sync(first.serverTime);
+    assert.deepEqual(next.conversations.map((x) => x.bridge.state).sort(), ['logged_out', 'logged_out']);
+    // nothing moved since: nothing again
+    c.clock.add(1000);
+    first = next;
+    assert.equal((await sync(first.serverTime)).conversations.length, 0);
+    // linked again (a new login; the old one goes): both chats come along with „ok“ — no new message needed
+    c.clock.add(1000);
+    await link(c, host, ANNA);
+    await c.as(ANNA)('GET', 'bridges');
+    c.clock.add(1000);
+    next = await sync(first.serverTime);
+    assert.deepEqual(next.conversations.map((x) => [x.bridge.state, x.can.send]), [['ok', true], ['ok', true]]);
+    // the order of the list is still by the newest message
+    assert.deepEqual(next.conversations.map((x) => x.title), ['Robin', 'Kim Muster']);
+  });
+});
+
+test('once per server: every bridged chat comes along in the next since-sync (a stale state of an older version goes)', async () => {
+  await withHost({ bridges: ON }, async (host, c) => {
+    const { chat } = await annaAndKim(c, host);
+    await host.bridges.deliver([text(ANNA.id, chat, 'hi')]);
+    const first = (await c.call(app(ANNA), 'GET', 'conversations', null, { ...B })).json;
+    c.clock.add(1000);
+    const bridges = require('../server/bridges');
+    // the start of this version already marked it done
+    assert.equal(await bridges.resyncChatsOnce(host.gc, Date.now()), false);
+    await host.gc.db.query('DELETE FROM settings WHERE key = ?', ['bridge_state_resync']);
+    assert.equal(await bridges.resyncChatsOnce(host.gc, Date.now()), true);
+    assert.equal(await bridges.resyncChatsOnce(host.gc, Date.now()), false);
+    c.clock.add(1000);
+    const next = (await c.call(app(ANNA), 'GET', 'conversations', null, { ...B, since: first.serverTime })).json;
+    assert.deepEqual(next.conversations.map((x) => x.bridge.state), ['ok']);
+  });
+});
+
 test('children: nothing arrives and nothing goes out without the parents’ yes', async () => {
   await withHost({ bridges: ON, services: [familie()] }, async (host, c) => {
     // Lena has no permission: what the bridge delivers for her is dropped, not kept for later
