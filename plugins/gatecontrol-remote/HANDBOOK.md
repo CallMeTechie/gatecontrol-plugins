@@ -1,4 +1,4 @@
-<!-- version: 1.9.2 -->
+<!-- version: 1.10.0 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -9,6 +9,8 @@ Remote access is GateControl's former "Remote desktops" as a plugin of its own. 
 - **in the GateControl apps** (Android, Windows) with RDP as before. The apps do not notice the move.
 
 On top: wake-on-LAN, maintenance windows, a reminder to renew credentials, rights per person and group, and the history of every session.
+
+Since 1.10.0 the **GateControl key** is a way to sign in: the SSH key of Settings › Remote maintenance, which the core never hands out and renews everywhere by itself with “Change key”. **Gateways with remote maintenance over SSH** are under Devices by themselves, and a **Linux agent** puts the line of the GateControl key in itself on request (see [GateControl key](#gatecontrol-schluessel), [Gateways with remote maintenance](#gateways) and [Maintenance with the GateControl key](#agent-wartung)).
 
 Since 1.8.0 the page **Devices shows cards or a table** with search, filters and icon buttons. **“Set up the key automatically”** puts GateControl's SSH key onto the device once with a user and a password – the password is not stored. For a **Linux computer with the agent** the page makes the code with the finished command itself and shows live how the device registers; a device made by hand can be switched to the agent this way. Before connecting, **tmux sessions and windows can be ended** (see [Set up the key automatically](#schluessel), [Linux device with agent](#agent-code) and [SSH in the terminal](#terminal)).
 
@@ -30,6 +32,7 @@ Passwords and SSH keys are not stored by the plugin but in GateControl's encrypt
 
 - GateControl **1.300.1** or newer. From this version on GateControl also dims the header when a long dialog moves the page, and tells the plugin the free room correctly – the dialogs then fit the window exactly.
 - For the keyboard layout per device and browser sessions to a Windows PC without stored credentials: GateControl with remote access interface **version 10** (gatecontrol#580). With an older GateControl the session always uses the US layout, and without credentials the sign-in in the browser can fail (see [Troubleshooting](#fehlersuche)).
+- For the GateControl key, the gateways with remote maintenance and maintenance through the Linux agent: GateControl with remote access interface **version 11** (GateControl **1.355.0** or newer) and, in Settings › Remote maintenance, “Allow remote maintenance of the gateways” and “Use in remote access too”. For maintenance through the agent also a Linux agent with the root helper. With an older GateControl these parts are missing, everything else stays as it was.
 - For “Set up the key automatically”, ending tmux sessions and codes for the Linux agent on the admin page: GateControl with remote access interface **version 9** (GateControl **1.297.0** or newer). With an older GateControl these buttons are missing; “Generate SSH key” stays, and you make the code for the agent as before under Users › Add device.
 - To control a phone: GateControl with remote access interface **version 5** (GateControl 1.287.0 or newer) and the GateControl app for Android **from GitHub** with the accessibility service "GateControl remote control" switched on. With an older GateControl or the app from Google Play only viewing works.
 - For screen sharing from a phone: GateControl **1.286.0** or newer (remote access interface version 4, the relay of the picture) and the GateControl app for Android with "Share screen". An older GateControl refuses the phone's registration.
@@ -180,6 +183,26 @@ Instead of copying the public key into `~/.ssh/authorized_keys` yourself, GateCo
 | Key not accepted | Another `AuthorizedKeysFile`, `PubkeyAuthentication no` or permissions. GateControl takes its line out again. |
 | The host key changed | Locked, no password sent. Use “Reset host key” only when the change was planned. |
 
+### GateControl key {#gatecontrol-schluessel}
+
+The **GateControl key** is the SSH key of **Settings › Remote maintenance** (“GateControl SSH key”). With version 11 of GateControl it is a way to sign in for every SSH device in remote access. The private half stays in the core: the plugin only stores the reference “GateControl key”, and GateControl puts the key in only when the terminal connects.
+
+- **Choose** (Edit › Sign-in, administrators only): “GateControl key” comes first. **Put in automatically** logs in once with user and password (host key first, the password is not stored) and writes the line `from="…",no-agent-forwarding,no-X11-forwarding,no-port-forwarding,no-user-rc ssh-ed25519 … gatecontrol:dev-<number>`. **Put the line in yourself** shows the line to copy; then “Put in, test sign-in” checks it. New SSH devices from “Add device” get it by default.
+- **Device key:** the former “Key from GateControl” is now called **device key** – a key of its own for this one device. It can still be chosen. A device with it is switched with **“Switch to the GateControl key”**: GateControl logs in with the device key and replaces its line, without a password.
+- **Connecting:** only in GateControl's terminal, only with a pinned host key (no “trust on first use”) and only while the device has the address it had when the line was put in. Who may use the device is decided by its rights as before.
+- **Confirm before every session** (check box under Sign-in, off by default): the page asks once more before every session, e.g. for a server with a sudo account. Apps cannot do that and do not connect to such a device.
+- **Change key** in the settings: GateControl logs in with the old key and puts the new one in. Until then the device shows “new key missing” or “waiting (offline)” in the list – with **“Try again”** or **“Put in with password …”** when the device no longer takes the old one.
+- **Remove key** or delete the device: GateControl takes its line out with the key. If the device cannot be reached, the settings list it as “line still there”.
+
+### Gateways with remote maintenance {#gateways}
+
+Every gateway with **“Remote maintenance over SSH”** on is under Devices by itself – with the badge “Remote maintenance”, without an address and without credentials. At the first start of 1.10.0 the plugin takes the existing ones over and says “n gateways taken over”; afterwards it reconciles at the start, every 5 minutes and on every change in GateControl.
+
+- **“Open terminal …”** opens the terminal of the core with all its rules: first the confirmation (passkey, else 2FA code, else password), the pinned host key, one session per gateway and person, recording and the activity log with a notice to the administrators. Browser only.
+- **Docker/Synology** show “Set-up open” until the line is put in – that happens in GateControl under Gateways › Remote maintenance over SSH › “Set up …”.
+- **Switched off, gateway deleted or disabled, remote maintenance not allowed or key revoked:** the device disappears here by itself (its notes go too, the history stays in GateControl).
+- **Who may use it:** administrators only by default. People or groups can only be shared with while “Share gateways in remote access” is on in the settings. They then see the gateway in the portal (browser only, never in the apps). Gateways are not in the permissions matrix.
+
 ### Linux device with agent {#agent-code}
 
 With GateControl from remote access interface version 9 you make the code for the agent right here:
@@ -215,6 +238,20 @@ A Linux computer – with or without a desktop (Debian, Ubuntu, Raspberry Pi OS,
 - **Devices without a screen and nobody at them:** with `sudo gatecontrol-agent confirm code` the code is enough – whoever has it connects without being asked. That is a deliberate setting (the CLI warns); back with `confirm ask`.
 - **Helping:** in the portal **“Enter code”**; for a device with SSH and a desktop choose the **connection** (SSH or desktop).
 - Under Devices (admin) a Linux device shows “Linux”, the account, tmux, the desktop and the pinned host key.
+
+### Maintenance with the GateControl key {#agent-wartung}
+
+A Linux agent with the **root helper** (newer packages of gatecontrol-agent) puts the line of the GateControl key in itself. The service itself keeps running without root.
+
+1. **At the computer, once:** release an account – `sudo gatecontrol-agent ssh allow wartung`, optionally make a maintenance account of its own first (`sudo gatecontrol-agent ssh account create wartung`, no password, sudo only with `--sudo`). root is never possible.
+2. **In remote access:** Edit › **Maintenance** › switch “Maintenance with the GateControl key” on and choose the account. Only the accounts released at the computer can be chosen.
+3. At the next heartbeat (within a minute) the agent writes the line `from="<server>",…,no-user-rc ssh-ed25519 … gatecontrol-agent:<number>` and reports the fingerprint. The device then signs in with the GateControl key; the line of its former device key is replaced.
+
+- **The switch is a lasting state:** it goes to the agent with every answer. At the computer the last change wins – if someone switches with `gatecontrol-agent share ssh …` there, that counts.
+- **Change key:** during the change the agent gets both keys and puts both in, afterwards only the new one.
+- **Switched off**, another account, `unenroll` or “Use in remote access too” off: the agent takes the line out.
+- **States:** put in (with fingerprint), an error of the agent (e.g. account not released), “Agent update needed” (without the root helper – the device key then stays as before).
+- Code or confirmation at the computer apply as set: the key only replaces the sign-in, not the release by the person at the device.
 
 ### Share a phone's screen {#handy}
 
@@ -321,6 +358,14 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.10.0 {#neu-1-10-0}
+
+- **GateControl key as a way to sign in:** the key of Settings › Remote maintenance, put in automatically with the password once or by line and “Test”; with “Change key” GateControl renews it on the devices by itself. The former “Key from GateControl” is called **device key** and can be switched with one button (see [GateControl key](#gatecontrol-schluessel)).
+- **Confirm before every session:** new check box per device.
+- **Gateways with remote maintenance over SSH** are under Devices by themselves, “Open terminal …” with every rule of the core (see [Gateways with remote maintenance](#gateways)).
+- **Linux agent:** switch “Maintenance with the GateControl key” with the choice of the account; the agent puts the line in itself and reports it (see [Maintenance with the GateControl key](#agent-wartung)).
+- **Key change:** devices show “new key missing”, “waiting (offline)” or “set-up open” with “Try again” and “Put in with password …”.
 
 ## New in 1.9.2 {#neu-1-9-2}
 

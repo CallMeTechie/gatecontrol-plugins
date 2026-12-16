@@ -115,15 +115,21 @@ function tmuxFor(d, want) {
  * o.via: browser | app; o.tmux / o.record from the caller; o.engine 'term' lets an administrator try the terminal on a
  * device that still uses Guacamole (the test before switching it).
  */
-async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', via = 'browser', tmux, record, engine: forced, granted = false } = {}) {
+async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', via = 'browser', tmux, record, engine: forced, granted = false, confirm } = {}) {
   if (!gc.remote) throw fail('offline');
   const d = await devices.need(gc, deviceId);
+  // 1.10: a gateway opens through the core (server/gateways.js), never as a session of the plugin
+  if (d.kind === 'gateway') throw fail('invalid', { field: 'kind' });
   const access = (await devices.accessLists(gc)).get(d.id) || devices.emptyAccess();
   let engine = devices.engineOf(d, gc) || 'guac';
   if (forced === 'term' && admin && d.protocol === 'ssh' && gc.remote.version >= 3) engine = 'term';
   if (via === 'app' && engine !== 'term') throw fail('invalid', { field: 'via' });
   await admit(gc, user, d, access, { admin, via, granted });
+  // 1.10: „Vor jeder Sitzung bestätigen“ — the page asked once more (an app must say so, too)
+  if (d.kind === 'target' && d.config.confirm_session && confirm !== true) throw fail('confirm_required', { name: d.name });
   await limits(gc, user, d, cfg || {});
+  // 1.10: the GateControl SSH key of the core works in GateControl's terminal only
+  if (d.credential === devices.CORE_REF && engine !== 'term') throw fail('invalid', { field: 'ssh_engine' });
   const term = engine === 'term';
   if (term && !d.credential) throw fail('credential_required');
   const t2 = term ? tmuxFor(engine === devices.engineOf(d, gc) ? d : { ...d, config: { ...d.config, ssh_engine: 'term' } }, tmux) : null;
@@ -148,6 +154,7 @@ const tmuxV9 = (gc) => !!(gc.remote && gc.remote.version >= 9 && gc.remote.tmux 
 async function tmuxDevice(gc, user, deviceId, admin) {
   if (!gc.remote || !(gc.remote.version >= 3)) throw fail('offline');
   const d = await devices.need(gc, deviceId);
+  if (d.kind === 'gateway') throw fail('invalid', { field: 'kind' });
   const access = (await devices.accessLists(gc)).get(d.id) || devices.emptyAccess();
   if (!d.enabled) throw fail('disabled');
   if (!admin && !(await rights.mayUse(gc, user, d, access))) throw fail('no_right');
@@ -268,7 +275,7 @@ async function tmuxKillDetached(gc, user, deviceId, body, { admin = false } = {}
 /** Wake-on-LAN for a person who may use the device (administrators always). */
 async function wake(gc, user, deviceId, { admin = false } = {}) {
   const d = await devices.need(gc, deviceId);
-  if (!d.config.wol_enabled || !d.config.wol_mac_address) throw fail('invalid', { field: 'wol' });
+  if (d.kind === 'gateway' || !d.config.wol_enabled || !d.config.wol_mac_address) throw fail('invalid', { field: 'wol' });
   if (!admin) {
     const access = (await devices.accessLists(gc)).get(d.id) || devices.emptyAccess();
     if (!(await rights.mayUse(gc, user, d, access))) throw fail('no_right');

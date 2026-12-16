@@ -18,6 +18,10 @@
 // over) or `host` — a Windows PC the GateControl app registered with the switch
 // "Remote Desktop erlauben" (server/hosts.js): its owner, the app installation,
 // the state the app reports and how it is shared ("nur mit Code" / "ohne Code").
+//
+// 1.10 (gc.remote version 11): `credential` may be the reference 'gc:server' — the GateControl SSH key of the core
+// („GateControl-Schlüssel“, server/corekey.js); the plugin never holds that key. A third kind `gateway` (source core) is
+// a gateway with „Fernwartung per SSH“ (server/gateways.js): no address, no credential, opened through the core.
 
 const store = require('./store');
 const { fail, fromHost, clip, multiline, bool, iso, posInt } = require('./util');
@@ -32,6 +36,8 @@ const HOST_RE = /^[A-Za-z0-9.:_-]{1,253}$/;
 const TMUX_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const RECORDING = ['off', 'optional', 'always'];
 const FIRST_OWN_ID = 100000;
+// 1.10: the reference of the GateControl SSH key of the core (gc.remote version 11) — never a vault handle (those have no ":")
+const CORE_REF = 'gc:server';
 // a host without a heartbeat for three minutes (three missed host/state) is offline
 const HOST_OFFLINE_MS = 180000;
 const PHONE_OFFLINE_MS = 20 * 60000; // 1.3: a phone with the switch on — its app reports at least every 15 minutes
@@ -94,6 +100,8 @@ const FIELDS = Object.freeze({
   recording: ['off', 'optional', 'always'],
   // 1.9.1 (gc.remote version 10): the keyboard layout of the PC (guacd server-layout); auto: the language of the browser
   keyboard_layout: ['auto', ...KEYBOARD_LAYOUTS],
+  // 1.10: „Vor jeder Sitzung bestätigen“ — the page asks once more before every session of this device (default off)
+  confirm_session: 'bool',
 });
 
 // kept from the take-over and given back to the old apps, but not changed on the page in version 1
@@ -113,7 +121,7 @@ const DEFAULTS = Object.freeze({
   wol_enabled: false, wol_mac_address: null, maintenance_enabled: false, maintenance_schedule: null, credential_rotation_enabled: false,
   credential_rotation_days: null, credential_rotation_last: null, tags: [], notes: null, health_check_enabled: true, browser_enabled: false,
   browser_clipboard: false, rdp_disable_audio: false,
-  ssh_engine: 'term', tmux_enabled: true, tmux_name: null, recording: 'off', keyboard_layout: 'auto',
+  ssh_engine: 'term', tmux_enabled: true, tmux_name: null, recording: 'off', keyboard_layout: 'auto', confirm_session: false,
 });
 
 function parseJson(s, fb) { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : fb; } catch { return fb; } }
@@ -250,12 +258,22 @@ function fromRow(r) {
   return {
     id: r.id, name: r.name, protocol: PROTOCOLS.includes(r.protocol) || (host && r.protocol === 'screen') ? r.protocol : 'rdp', enabled: bool(r.enabled), source: r.source,
     config, credential: r.credential || null, sftpCredential: r.sftp_credential || null, credentialUnreadable: bool(r.credential_unreadable),
-    listener: r.listener || null, listenerError: r.listener_error || null, kind: host ? 'host' : 'target', host,
+    listener: r.listener || null, listenerError: r.listener_error || null, kind: host ? 'host' : (r.kind === 'gateway' ? 'gateway' : 'target'), host,
+    // 1.10: a gateway with „Fernwartung per SSH“ — what GateControl reported last (gc.remote.gatewaySsh.list)
+    corePeerId: r.core_peer_id || null, gateway: r.kind === 'gateway' ? gatewayOf(config) : null,
     // a PC: online is what its app reports (3389 is closed between sessions, a check would always fail)
     status: host ? { online: host.online, responseTime: null, lastCheck: host.lastSeen }
-      : { online: r.online == null ? null : bool(r.online), responseTime: r.response_time == null ? null : r.response_time, lastCheck: r.last_check || null },
+      : (r.kind === 'gateway' ? { online: config.gw && typeof config.gw.online === 'boolean' ? config.gw.online : null, responseTime: null, lastCheck: r.last_check || null }
+        : { online: r.online == null ? null : bool(r.online), responseTime: r.response_time == null ? null : r.response_time, lastCheck: r.last_check || null }),
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
+}
+
+/** 1.10: the state of a gateway device as GateControl reported it (config.gw). */
+function gatewayOf(config) {
+  const g = config && config.gw && typeof config.gw === 'object' ? config.gw : {};
+  return { mode: g.mode || null, platform: g.platform || null, user: g.user || null, online: typeof g.online === 'boolean' ? g.online : null, setup: g.setup || 'ok',
+    canOpen: g.canOpen === true, keyState: g.keyState || null, lastSession: g.lastSession || null };
 }
 
 async function get(gc, id) {
@@ -270,8 +288,10 @@ async function need(gc, id) {
   return d;
 }
 
-async function all(gc) {
-  return (await store.all(gc, 'SELECT * FROM devices ORDER BY name COLLATE NOCASE, id')).map(fromRow);
+/** Every device — 1.10: without the gateways of GateControl (kind gateway) unless o.gateways (only the admin list wants them). */
+async function all(gc, o = {}) {
+  const where = o.gateways ? '' : "WHERE kind != 'gateway' ";
+  return (await store.all(gc, `SELECT * FROM devices ${where}ORDER BY name COLLATE NOCASE, id`)).map(fromRow);
 }
 
 /** The access lists of all devices: Map id → { users, groups, tokens } */
@@ -325,6 +345,8 @@ async function vaultInfo(gc) {
 }
 
 function credentialView(d, vault) {
+  // 1.10: the GateControl SSH key of the core — a reference, nothing in the plugin's vault
+  if (d.credential === CORE_REF) return { set: true, core: true, has: { username: true, password: false, domain: false, privateKey: true, passphrase: false }, readable: true, updatedAt: null };
   const v = d.credential ? vault.get(d.credential) : null;
   const has = v ? v.has : { username: false, password: false, domain: false, privateKey: false, passphrase: false };
   return { set: !!v, has, readable: v ? v.readable !== false && !d.credentialUnreadable : !d.credentialUnreadable, updatedAt: v ? v.updatedAt : null };
@@ -343,6 +365,8 @@ function rotationDue(d, now = Date.now()) {
  * internet), server (the server's own network). `net` = { subnet, peers } of gc.remote.candidates when known.
  */
 function wayKind(d, net) {
+  // 1.10: a gateway of GateControl („Fernwartung per SSH“)
+  if (d.kind === 'gateway') return 'gateway';
   if (d.host) return d.host.platform === 'linux' ? 'agent' : 'vpn';
   const c = d.config;
   if (c.access_mode === 'gateway') return 'home';
@@ -360,10 +384,13 @@ function wayKind(d, net) {
  * failed (the last terminal login was refused, after the key was set up) | null (nothing stored).
  */
 function authKind(d, vault) {
-  if (d.host) return d.host.platform === 'linux' ? 'agent' : 'code';
+  if (d.kind === 'gateway') return 'gateway';
+  // 1.10: the GateControl SSH key of the core (a device made here or a Linux device of the agent)
+  if (d.host) return d.host.platform === 'linux' ? (d.credential === CORE_REF ? 'core_key' : 'agent') : 'code';
   const f = d.config.last_auth_failed;
   const keyAt = d.config.key && Date.parse(d.config.key.installedAt || '');
   if (f && f.at && !(keyAt && keyAt >= Date.parse(f.at))) return 'failed';
+  if (d.credential === CORE_REF) return 'core_key';
   const v = d.credential && vault ? vault.get(d.credential) : null;
   if (!v) return null;
   if (v.has && v.has.privateKey) return v.publicKey ? 'gc_key' : 'own_key';
@@ -382,7 +409,7 @@ function adminView(d, access, vault, now = Date.now(), net = null) {
     credential: credentialView(d, vault), access: { users: a.users, groups: a.groups, tokens: a.tokens, open: !a.users.length && !a.groups.length && !a.tokens.length },
     listener: d.listener, listenerError: d.listenerError, status: { ...d.status, lastCheck: iso(d.status.lastCheck) },
     maintenance: maintenance.inWindow(d.config, new Date(now)), rotationDue: rotationDue(d, now),
-    kind: d.kind, host: d.host ? hostView(d) : null,
+    kind: d.kind, host: d.host ? hostView(d) : null, gateway: d.gateway ? { ...d.gateway, peerId: d.corePeerId } : null,
     createdAt: iso(d.createdAt), updatedAt: iso(d.updatedAt),
   };
 }
@@ -494,6 +521,8 @@ async function setAccess(gc, id, a) {
 async function save(gc, id, b, now = Date.now()) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw fail('invalid');
   const before = id ? await need(gc, id) : null;
+  // 1.10: a gateway of GateControl is kept by the core (name, way, key); only who may use it changes here (access)
+  if (before && before.kind === 'gateway') throw fail('gateway_managed');
   const next = applyPatch(before && before.kind === 'host' ? { ...before, config: { ...before.config } } : before, b);
   if (before && before.kind === 'host') {
     // a PC: where it is reached comes from its app (host/register), never from the page; a phone stays a screen (1.3);
@@ -504,13 +533,23 @@ async function save(gc, id, b, now = Date.now()) {
   if (!before) { next.id = await nextId(gc); next.createdAt = now; }
   // credentials → the vault (a handle per device)
   const cred = credentialPatch(b.credentials, next.config.domain);
-  if (cred && Object.keys(cred).some((k) => k !== 'domain')) {
+  // 1.10: a device on the GateControl SSH key that gets a password or a key of its own: the core's line goes first
+  // (logged in with the core's key; same comment gatecontrol:dev-<id>), then a vault entry of its own
+  const fromCore = next.credential === CORE_REF && before && before.kind === 'target' && cred && Object.keys(cred).some((k) => k !== 'domain' && cred[k] != null);
+  if (fromCore) {
+    try { await gc.remote.removeKey(targetOf(before), { credential: CORE_REF }); } catch (e) { gc.log.info('core key line not removed', (e && e.code) || 'error'); }
+    next.credential = null;
+    if (next.config.key) delete next.config.key;
+  }
+  if (next.credential === CORE_REF) {
+    // the core's key stays: nothing for the vault (clearing the fields does not touch it)
+  } else if (cred && Object.keys(cred).some((k) => k !== 'domain')) {
     try {
       const v = await gc.remote.vault.put({ ...cred, label: next.name.slice(0, 120), ...(next.credential ? { handle: next.credential } : {}) });
       next.credential = v.handle;
       next.credentialUnreadable = v.readable === false;
     } catch (e) { throw fromHost(e); }
-  } else if (next.credential && before && before.config.domain !== next.config.domain) {
+  } else if (next.credential && next.credential !== CORE_REF && before && before.config.domain !== next.config.domain) {
     try { await gc.remote.vault.put({ handle: next.credential, domain: next.config.domain || null }); } catch (e) { gc.log.debug('domain not stored in the vault', (e && e.code) || 'error'); }
   }
   const l = await syncListener(gc, next, before);
@@ -527,9 +566,15 @@ async function save(gc, id, b, now = Date.now()) {
 /** Delete a device: its listener, its vault entries and its access lists go; the history stays. */
 async function remove(gc, id) {
   const d = await need(gc, id);
+  if (d.kind === 'gateway') throw fail('gateway_managed');
   if (d.listener) { try { await gc.remote.listener.remove(d.listener); } catch (e) { gc.log.warn('listener not removed', (e && e.code) || 'error'); } }
+  // 1.10: the line of the GateControl SSH key goes with the device (logged in with the core's key); not reachable: the core
+  // keeps it as „Zeile noch vorhanden“ in its list (Einstellungen › Fernwartung)
+  if (d.credential === CORE_REF && d.kind === 'target') {
+    try { await gc.remote.removeKey(targetOf(d), { credential: CORE_REF }); } catch (e) { gc.log.info('core key line not removed', (e && e.code) || 'error'); }
+  }
   for (const h of [d.credential, d.sftpCredential]) {
-    if (!h) continue;
+    if (!h || h === CORE_REF) continue;
     try { await gc.remote.vault.remove(h); } catch (e) { gc.log.debug('vault entry not removed', (e && e.code) || 'error'); }
   }
   await store.tx(gc, async () => {
@@ -551,7 +596,7 @@ async function setStatus(gc, id, s, now = Date.now()) {
     [s.online == null ? null : (s.online ? 1 : 0), Number.isFinite(s.responseTime) ? Math.round(s.responseTime) : null, now, id]);
 }
 
-module.exports = { KEYBOARD_LAYOUTS,
+module.exports = { KEYBOARD_LAYOUTS, CORE_REF, gatewayOf,
   PROTOCOLS, DEFAULT_PORT, ACCESS_MODES, FIELDS, KEPT, BOOLS, DEFAULTS, FIRST_OWN_ID, HOST_OFFLINE_MS, TMUX_RE, RECORDING, engineOf, tmuxOf,
   hostOf, hostView, connectMode, hostReady, isPhone, isLinux, sshOffered, desktopOffered, phoneCanControl, screenOffered, rdpOffered, screenCanControl, PHONE_OFFLINE_MS,
   get, need, all, accessLists, emptyAccess, targetOf, listenerKey, vaultInfo, credentialView, adminView, rotationDue, wayKind, authKind,

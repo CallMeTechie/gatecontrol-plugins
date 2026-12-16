@@ -2,7 +2,9 @@
    the host key (confirmed when nothing is pinned yet, before the password is sent) → GateControl puts its key in, tests it
    and switches the device to the key. The password stays in this dialog only and goes with the one request; it is never
    stored. Errors name their step; „Passwort-Anmeldung aus“ and Windows get the copy way and the agent.
-   window.RMK.open(device, { onAgent }) → Promise<device | null> */
+   1.10: o.core = { allowed, pick } — which key: „GateControl-Schlüssel“ (the key of the core, Einstellungen › Fernwartung) or the
+   „Gerätschlüssel“ (a key of this device only); the copy way of the core's key shows its line(s) and „Testen“.
+   window.RMK.open(device, { onAgent, core }) → Promise<device | null> */
 (function () {
   'use strict';
   var P = window.RM;
@@ -19,6 +21,12 @@
       restrictFrom: true, clearPassword: true, replaceOwnKey: false, showPw: false, scan: null, confirm: null, steps: null, running: null, error: null, result: null, line: null, attemptsLeft: null, pwBad: false,
     };
     var ownKey = !!(dev.auth === 'own_key' || (dev.ssh && dev.ssh.ownKey));
+    // 1.10: the key of the core or of the device
+    S.core = !!(o.core && o.core.pick && o.core.allowed);
+    function keyRadio(val, title, sub, disabled) {
+      return el('button', { type: 'button', class: 'rmx-ropt', role: 'radio', disabled: !!disabled, 'aria-checked': S.core === val ? 'true' : 'false', 'aria-pressed': S.core === val ? 'true' : 'false',
+        on: { click: function () { S.core = val; render(); } } }, [el('span', { class: 'dot' }), el('div', null, [el('b', { text: title }), el('span', { text: sub })])]);
+    }
     var dlg = P.bigDialog({ title: T('key.title'), sub: subLine(), size: 'md', onClose: function (v) { resolveFn(v || S.saved || null); } });
     function subLine() { return dev.name + ' · ' + (dev.config ? dev.config.host + ':' + dev.config.port : '') + (S && S.view !== 'form' ? ' · ' + T('key.as', { name: S.account === 'root' ? 'root' : S.user }) : ''); }
 
@@ -42,7 +50,12 @@
     function form() {
       var b = dlg.body;
       if (S.error) b.appendChild(errorNote());
-      else b.appendChild(el('p', { class: 'rmx-small', text: T('key.intro') }));
+      else b.appendChild(el('p', { class: 'rmx-small', text: T(S.core ? 'key.intro_core' : 'key.intro') }));
+      if (o.core) {
+        b.appendChild(el('span', { class: 'rmx-flabel', text: T('key.which') }));
+        b.appendChild(el('div', { class: 'rmx-radio', role: 'radiogroup', 'aria-label': T('key.which') }, [
+          keyRadio(true, T('auth.core_key'), o.core.allowed ? T('ed.core_sub') : T('ed.core_off'), !o.core.allowed), keyRadio(false, T('auth.device_key'), T('ed.gc_sub2'))]));
+      }
       var u = el('input', { class: 'form-input', type: 'text', id: 'rmk-user', maxlength: '64', autocomplete: 'off', spellcheck: 'false', value: S.user });
       u.addEventListener('input', function () { S.user = u.value.trim(); P.clear(acc); acc.appendChild(radio('self', T('key.self', { name: S.user || '…' }), T('key.self_sub', { name: S.user || '…' }))); acc.appendChild(radio('root', T('key.root'), T('key.root_sub', { name: S.user || '…' }))); });
       var pw = el('input', { class: 'form-input' + (S.pwBad ? ' rm-bad' : ''), type: S.showPw ? 'text' : 'password', id: 'rmk-pw', maxlength: '1024', autocomplete: 'off', value: S.password, 'aria-invalid': S.pwBad ? 'true' : null });
@@ -60,7 +73,7 @@
       var adv = el('details', { class: 'rmx-adv' }, [el('summary', null, [T('wz.advanced'), el('span', { class: 'rmx-head-tags' }, [el('span', { class: 'rmx-tag', text: T('key.adv_sum') })])]), el('div', { class: 'advb' }, [
         check('restrictFrom', T('key.restrict'), gw ? T('key.restrict_gw') : T('key.restrict_sub')),
         check('clearPassword', T('key.clear_pw'), T('key.clear_pw_sub')),
-        ownKey ? check('replaceOwnKey', T('key.replace_own'), T('key.replace_own_sub')) : null,
+        ownKey && !S.core ? check('replaceOwnKey', T('key.replace_own'), T('key.replace_own_sub')) : null,
       ])]);
       b.appendChild(adv);
       b.appendChild(el('div', { class: 'rmx-vault' }, [P.icon('lock', 14), T('key.never_stored')]));
@@ -135,7 +148,7 @@
       add(T('key.kv_path'), r.path || '–', true);
       add(T('key.kv_from'), r.from && r.from.length ? T('key.only_from', { list: r.from.join(', ') }) : T('key.from_any'));
       if (r.hostKey) add(T('key.kv_host'), T('key.host_pinned', { alg: r.hostKey.alg }));
-      add(T('key.kv_vault'), T(S.clearPassword ? 'key.vault_cleared' : 'key.vault_kept'));
+      add(T('key.kv_vault'), S.core ? T('key.vault_core') : T(S.clearPassword ? 'key.vault_cleared' : 'key.vault_kept'));
       b.appendChild(kv);
       b.appendChild(stepList());
       var connect = o.connect ? btn(T('key.connect_now'), function () { dlg.close(S.saved); o.connect(S.saved); }, 'btn-primary') : null;
@@ -199,8 +212,10 @@
         lineBox.appendChild(cb);
       };
       if (S.line) { show(S.line); return; }
-      P.api('POST', 'admin/devices/' + dev.id + '/key', { username: S.user || undefined }).then(function (r) { S.line = r.line || r.publicKey; S.saved = r.device; show(S.line); })
-        .catch(function (e) { P.clear(lineBox).appendChild(el('span', { class: 'rm-field-error', text: P.errText(e) })); });
+      // 1.10: the core's key — its line(s) for this account, pending until „Testen“
+      var ask = S.core ? P.api('POST', 'admin/devices/' + dev.id + '/core-key-line', { account: user(), restrictFrom: S.restrictFrom }).then(function (r) { S.line = r.line; S.saved = r.device; show(S.line); })
+        : P.api('POST', 'admin/devices/' + dev.id + '/key', { username: S.user || undefined }).then(function (r) { S.line = r.line || r.publicKey; S.saved = r.device; show(S.line); });
+      ask.catch(function (e) { P.clear(lineBox).appendChild(el('span', { class: 'rm-field-error', text: P.errText(e) })); });
     }
 
     // ── the calls ──
@@ -225,7 +240,7 @@
       S.steps = { connect: { state: 'done', ms: S.scan && S.scan.ms, detail: detailOf('connect') }, hostkey: { state: 'done', detail: detailOf('hostkey') } };
       S.running = 'install';
       render();
-      var body = { username: S.user, password: S.password, account: S.account, restrictFrom: S.restrictFrom, clearPassword: S.clearPassword, replaceOwnKey: S.replaceOwnKey };
+      var body = { username: S.user, password: S.password, account: S.account, restrictFrom: S.restrictFrom, clearPassword: S.clearPassword, replaceOwnKey: S.replaceOwnKey && !S.core, core: S.core };
       if (S.confirm) body.confirm = S.confirm;
       if (S.account === 'root' && S.sudo) body.sudoPassword = S.sudo;
       P.api('POST', 'admin/devices/' + dev.id + '/install-key', body).then(function (r) {

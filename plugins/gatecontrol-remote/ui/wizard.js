@@ -212,6 +212,9 @@
       saving: false, saveErr: null, saved: null, publicKey: null, again: null, agent: null, agentCtl: null, adoptPick: '',
     };
     var F = o.features || {};
+    // 1.10: new SSH devices get the GateControl SSH key of the core by default (when GateControl releases it)
+    var CK = F.coreKey || {};
+    if (CK.available && CK.allowed) S.sshMode = 'core';
     var resolveFn;
     var done = new Promise(function (r) { resolveFn = r; });
     var body = el('div', { class: 'rmx-body' });
@@ -437,6 +440,7 @@
     function save() {
       var r = result();
       if (!r.name) { S.saveErr = T('wz.name_missing'); render(); return; }
+      if (r.protocol === 'ssh' && S.sshMode === 'core' && !S.user.trim()) { S.saveErr = T('wz.core_user'); render(); return; }
       var body2 = { name: r.name, protocol: r.protocol, config: Object.assign({}, r.config, { browser_enabled: !!S.browser }), access: 'admins' };
       var cred = {};
       if (S.user.trim()) cred.username = S.user.trim();
@@ -449,6 +453,10 @@
       render();
       P.api('POST', 'admin/devices', body2).then(function (res) {
         S.saved = res.device;
+        if (r.protocol === 'ssh' && S.sshMode === 'core') {
+          return P.api('POST', 'admin/devices/' + res.device.id + '/core-key-line', { account: S.user.trim() }).then(function (k) { S.coreLine = k.line; S.saved = k.device || S.saved; })
+            .catch(function (e) { S.saveErr = P.errText(e); });
+        }
         if (r.protocol === 'ssh' && S.sshMode === 'gc') {
           return P.api('POST', 'admin/devices/' + res.device.id + '/key', { username: S.user.trim() || undefined }).then(function (k) { S.publicKey = k.publicKey; S.saved = k.device || S.saved; })
             .catch(function (e) { S.saveErr = P.errText(e); });
@@ -821,8 +829,12 @@
       } else {
         body.appendChild(el('span', { class: 'rmx-flabel', text: T('wz.login_with') }));
         var box = el('div', { class: 'rmx-radio', role: 'radiogroup', 'aria-label': T('wz.login_with') });
-        [['gc', [T('wz.key_gc') + ' ', tag(T('wz.recommended'), 'ok')], [T('wz.key_gc_text_a'), el('code', { text: '~/.ssh/authorized_keys' }), T('wz.key_gc_text_b')]],
-          ['own', [T('wz.key_own')], [T('wz.key_own_text')]], ['password', [T('f.password')], [T('wz.password_text')]]].forEach(function (x) {
+        var opts3 = [['gc', CK.available ? [T('auth.device_key')] : [T('wz.key_gc') + ' ', tag(T('wz.recommended'), 'ok')], [T('wz.key_gc_text_a'), el('code', { text: '~/.ssh/authorized_keys' }), T('wz.key_gc_text_b')]],
+          ['own', [T('wz.key_own')], [T('wz.key_own_text')]], ['password', [T('f.password')], [T('wz.password_text')]]];
+        // 1.10: „GateControl-Schlüssel“ — the key of the core, changes with it
+        if (CK.available) opts3.unshift(['core', [T('auth.core_key') + ' ', tag(T('wz.recommended'), 'ok')], [CK.allowed ? T('ed.core_sub') : T('ed.core_off')]]);
+        opts3.forEach(function (x) {
+          if (x[0] === 'core' && !CK.allowed) return;
           box.appendChild(el('button', { type: 'button', class: 'rmx-ropt', role: 'radio', 'aria-checked': S.sshMode === x[0] ? 'true' : 'false', 'aria-pressed': S.sshMode === x[0] ? 'true' : 'false', on: { click: function () { S.sshMode = x[0]; render(); } } },
             [el('span', { class: 'dot' }), el('div', null, [el('b', null, x[1]), el('span', null, x[2])])]));
         });
@@ -852,6 +864,26 @@
       body.appendChild(el('div', { class: 'rmx-okbig' }, [el('span', { class: 'rmx-ico' }, [svg('ok', 18, 2.6)]), el('div', null, [
         el('b', { text: T('wz.created', { name: d.name }) }), el('div', { class: 'rmx-small', text: T(browser ? 'wz.created_text' : 'wz.created_text_apps') }),
       ])]));
+      if (S.coreLine) {
+        // 1.10: the line of the core's key to put in by hand, then „Testen“ — or automatically with the password once
+        var cl = el('code', { class: 'rm-fp', text: S.coreLine });
+        var cpb = P.iconBtn({ icon: 'copy', label: T('key.copy_line'), cls: 'rm-copy', onClick: function () { P.copy(S.coreLine, cpb); } });
+        var tst = sbtn(T('key.way1_test'), function () {
+          P.api('POST', 'admin/devices/' + d.id + '/test-key').then(function (rr) {
+            if (rr.result && rr.result.ok) { S.saved = rr.device; S.coreLine = null; P.toast(T('key.way1_ok')); render(); return; }
+            var c2 = rr.result && rr.result.error ? rr.result.error.code : 'key_test_failed';
+            P.toast(T('key.e.' + c2) !== 'key.e.' + c2 ? T('key.e.' + c2) : T('error.' + c2), 'error');
+          }).catch(P.warn);
+        });
+        var auto = sbtn(T('ed.core_auto_go'), function () {
+          if (!window.RMK) return;
+          window.RMK.open(d, { core: { allowed: true, pick: true } }).then(function (x) { if (x) { S.saved = x; S.coreLine = null; render(); } });
+        });
+        body.appendChild(el('span', { class: 'rmx-flabel', text: T('wz.core_line') }));
+        body.appendChild(el('div', { class: 'rm-line' }, [cl, cpb]));
+        body.appendChild(el('p', { class: 'rmx-small', text: T('key.way1_text', { name: S.user || '…' }) }));
+        body.appendChild(el('div', { class: 'rmx-again' }, [tst, auto]));
+      }
       if (S.publicKey) {
         body.appendChild(el('label', { class: 'rmx-flabel', for: 'rmx-pub', text: T('f.public_key') }));
         body.appendChild(el('textarea', { class: 'form-input rm-pubkey', id: 'rmx-pub', readonly: true, rows: '3', spellcheck: 'false', value: S.publicKey }));
@@ -864,7 +896,7 @@
       if (other) {
         body.appendChild(el('div', { class: 'rmx-again' }, [sbtn(T('wz.again', { proto: T('proto.' + other) }), function () {
           var port = open[other] || S.sel.protos[other] || DEF_PORT[other];
-          S.saved = null; S.publicKey = null; S.saveErr = null;
+          S.saved = null; S.publicKey = null; S.coreLine = null; S.saveErr = null;
           S.proto = other; S.port = port; S.protoTouched = true; S.portTouched = true;
           S.name = (d.name + ' ' + T('proto.' + other)).slice(0, 100);
           S.password = ''; S.privateKey = ''; S.passphrase = '';

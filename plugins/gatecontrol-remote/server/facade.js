@@ -97,7 +97,9 @@ async function visible(gc, p, user, d, access, r) {
 }
 
 async function deviceFor(gc, p, user) {
-  const d = await devices.get(gc, p.id);
+  const d0 = await devices.get(gc, p.id);
+  // 1.10: a gateway of GateControl is never in the apps
+  const d = d0 && d0.kind === 'gateway' ? null : d0;
   if (!d) return { error: err(404, 'RDP route not found') };
   const access = (await devices.accessLists(gc)).get(d.id) || devices.emptyAccess();
   return { d, access, ok: await visible(gc, p, user, d, access) };

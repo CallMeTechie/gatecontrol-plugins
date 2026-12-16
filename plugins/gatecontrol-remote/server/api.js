@@ -56,6 +56,7 @@ const codes = require('./codes');
 const support = require('./support');
 const log = require('./log');
 const recordings = require('./recordings');
+const gateways = require('./gateways');
 const { fail, iso, posInt } = require('./util');
 
 function personOf(req) {
@@ -73,9 +74,13 @@ function deviceView(d, names, x = {}) {
     credentialUnreadable: d.credentialUnreadable, tags: d.config.tags || [], kind: d.kind,
   };
   if (d.protocol === 'ssh') {
-    v.engine = devices.engineOf(d, x.gc);
-    v.tmux = v.engine === 'term' ? devices.tmuxOf(d) : null;
+    v.engine = d.kind === 'gateway' ? 'term' : devices.engineOf(d, x.gc);
+    v.tmux = v.engine === 'term' && d.kind !== 'gateway' ? devices.tmuxOf(d) : null;
   }
+  // 1.10: a gateway of GateControl („Fernwartung per SSH“) — the core's terminal with its confirmation, browser only
+  if (d.kind === 'gateway') { v.gateway = true; v.wake = false; v.confirm = 'page'; }
+  // 1.10: „Vor jeder Sitzung bestätigen“ — the page asks once more and sends confirm: true
+  if (d.kind === 'target' && d.config.confirm_session) v.confirmSession = true;
   if (x.recording) v.recording = x.recording;
   if (d.kind === 'host') {
     v.platform = d.host.platform;
@@ -118,8 +123,10 @@ async function visibleFor(gc, user) {
   return r.rdp || r.ssh || r.support;
 }
 
-async function overview(gc, user) {
-  const { rights: r, list } = await mine(gc, user);
+async function overview(gc, user, o = {}) {
+  const { rights: r, list: own0 } = await mine(gc, user);
+  // 1.10: gateways only for the people named while GateControl allows sharing — never in an app
+  const list = own0.concat(await gateways.forPortal(gc, user, { app: o.app === true }));
   const names = await namesOf(gc);
   // a switched-off PC is in the admin's list ("abgemeldet"), not in the portal
   const shown = list.filter((d) => d.kind !== 'host' || d.host.registered);
@@ -221,10 +228,11 @@ async function hostRoute(req, gc, seg, m) {
 async function route(req, gc, seg, cfg) {
   const m = String(req.method || 'GET').toUpperCase();
   const user = personOf(req);
-  if (seg[0] === 'overview' && m === 'GET' && seg.length === 1) return overview(gc, user);
+  const app = !!(req.user && req.user.app === true);
+  if (seg[0] === 'overview' && m === 'GET' && seg.length === 1) return overview(gc, user, { app });
   if (seg[0] === 'profile' && m === 'GET' && seg.length === 1) return profile(gc, user);
   if (seg[0] === 'devices' && seg.length === 1 && m === 'GET') {
-    const o = await overview(gc, user);
+    const o = await overview(gc, user, { app });
     return { devices: o.devices, rights: o.rights, codeEntry: o.codeEntry };
   }
   if (seg[0] === 'devices' && seg.length === 3 && seg[2] === 'tmux' && m === 'GET') {
@@ -241,9 +249,11 @@ async function route(req, gc, seg, cfg) {
       const d = await devices.need(gc, seg[1]);
       if (d.kind === 'host') return connectHost(gc, user, d, req, { cfg });
       const b = req.body && typeof req.body === 'object' ? req.body : {};
+      // 1.10: a gateway → the core's ticket (its page asks for the confirmation); never in an app
+      if (d.kind === 'gateway') return { session: await gateways.open(gc, user, d.id, { via: app ? 'app' : 'browser', record: b.record }) };
       const via = b.via === 'app' && req.user && req.user.app === true ? 'app' : 'browser';
       if (b.via === 'app' && via !== 'app') throw fail('invalid', { field: 'via' });
-      return { session: await connect.open(gc, user, seg[1], cfg, { admin: false, via, tmux: b.tmux, record: b.record }) };
+      return { session: await connect.open(gc, user, seg[1], cfg, { admin: false, via, tmux: b.tmux, record: b.record, confirm: b.confirm === true }) };
     }
     if (seg[2] === 'wake') return { wake: await connect.wake(gc, user, seg[1], { admin: false }) };
   }

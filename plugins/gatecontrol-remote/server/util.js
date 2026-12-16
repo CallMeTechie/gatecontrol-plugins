@@ -75,6 +75,22 @@ const STATUS = {
   limit_reached: 409,
   enroll_unavailable: 409,
   key_missing: 409,
+  // 1.10: the GateControl SSH key of the core and the gateways with „Fernwartung per SSH“ (gc.remote version 11)
+  core_key_off: 409,
+  core_key_not_installed: 409,
+  core_key_host_unpinned: 409,
+  core_key_gateway: 409,
+  core_key_forbidden: 403,
+  gateway_managed: 409,
+  share_off: 409,
+  agent_update: 409,
+  account_not_allowed: 409,
+  confirm_required: 409,
+  session_open: 409,
+  switched_off: 409,
+  no_key: 409,
+  not_capable: 409,
+  user_required: 400,
 };
 
 /** An API error: throw fail('limit', { max: 2 }). */
