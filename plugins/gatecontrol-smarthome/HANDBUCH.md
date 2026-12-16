@@ -1,4 +1,4 @@
-<!-- version: 1.27.0 -->
+<!-- version: 1.28.0 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -54,6 +54,12 @@ Der API-Key wird verschlüsselt gespeichert.
 7. **Anderer Benutzername am Gerät:** Fragt GateControl nach dem Gerätepasswort, steht darüber das Feld „Benutzername am Gerät“ (Shelly der ersten Generation und Tasmota). Voreingestellt ist `admin`; hast du am Gerät einen anderen Namen vergeben, trägst du ihn hier ein. GateControl merkt sich den Namen beim Gerät, das Passwort nicht. Später änderst du ihn unter **„Bearbeiten“ › Verbindung**. Shelly ab der zweiten Generation kennen nur `admin`.
 
 GateControl ändert am Gerät nur die MQTT-Einstellungen. Cloud, WLAN und Zeitpläne bleiben, wie sie sind.
+
+**Gerät meldet sich von selbst (ab 1.28.0):** Hast du einen Shelly oder ein Tasmota schon selbst mit dem MQTT-Broker des Gateways verbunden – auch mit einem Konto, das du im Reiter **MQTT** von Hand angelegt hast –, übernimmt Smart Home das Gerät von selbst, sobald es sich am Broker meldet. Es heißt so wie im Gerät (Tasmota: FriendlyName, Shelly: Name oder Kennung) und steht im Bereich **„Neu“**; oben steht „1 Gerät neu übernommen“ – Name, Bereich und Art passt du über **„Bearbeiten“** an, **„Gesehen“** blendet den Hinweis aus. Das Konto bleibt, wie es ist (die Karte zeigt „eigenes MQTT-Konto“). Damit Smart Home das Gerät sieht, müssen seine Topics zum Konto passen: Tasmota mit Topic = Kontoname und Full Topic `tasmota/%topic%/%prefix%/` (Vorlage „Tasmota“), Shelly mit dem Präfix `shellies/<Kontoname>` (Vorlage „Shelly“). Passt das nicht, zeigt GateControl im Reiter **MQTT** beim Konto „sendet auf gesperrte Topics“ mit dem Knopf **„Korrigieren“**.
+
+**Entfernt heißt entfernt:** Ein Gerät, das du hier entfernst, übernimmt Smart Home nicht wieder von selbst – auch nicht unter einem anderen Topic (gleiche MAC). Unter **„Gerät hinzufügen“** steht „… entfernte Geräte werden nicht automatisch übernommen“; dort holst du es mit **„Wieder aufnehmen“** zurück. Richtest du es selbst wieder ein, ist es ebenfalls zurück.
+
+**Gefunden ohne mDNS (ab 1.28.0):** Viele Tasmota-Geräte (Standard-Build) melden sich nicht per mDNS. „Gerät hinzufügen“ fragt darum zusätzlich die Nachbarn des Gateways im Heimnetz (die Geräte, die das Gateway kennt; Gateway 1.66.0 oder neuer) und die Adressen der Geräte am Broker – höchstens 64 auf einmal, eines pro Sekunde, jedes höchstens alle 30 Minuten, nie das ganze Netz. Solange das läuft, steht „Suche im Heimnetz …“ da; gefundene Geräte erscheinen unter **„Im Heimnetz gefunden“** und lassen sich **„Automatisch einrichten“**.
 
 **Heizkörper-Thermostate (ab 1.17.0):** Ein **Shelly TRV** richtest du wie jedes Shelly-Gerät ein. Ein **Shelly BLU TRV** kommt über ein **Shelly BLU Gateway Gen3**: Richte das BLU Gateway hier ein und koppel die BLU TRVs in der Shelly-App mit dem BLU Gateway – jedes gekoppelte TRV erscheint dann als eigenes Thermostat. Die Thermostate stehen danach unter **Heizung** ([Heizung](#heizung)); ihr Soll stellst du dort, nicht auf der Gerätekarte.
 
@@ -375,6 +381,11 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.28.0
+
+- **Geräte am MQTT-Broker werden von selbst übernommen:** Ein Shelly oder Tasmota, das sich mit gültigem Konto am Broker des Gateways meldet – auch mit einem von Hand angelegten Konto –, erscheint im Bereich „Neu“ mit seinem eigenen Namen; oben steht „n Gerät(e) neu übernommen“. Entfernte Geräte kommen nicht ungefragt wieder („Wieder aufnehmen“ unter „Gerät hinzufügen“) ([Shelly und Tasmota](#shelly-tasmota)).
+- **„Gerät hinzufügen“ findet auch Geräte ohne mDNS:** zusätzlich die Nachbarn des Gateways (Gateway 1.66.0+) und die Adressen der Geräte am Broker.
 
 ## Neu in 1.27.0
 

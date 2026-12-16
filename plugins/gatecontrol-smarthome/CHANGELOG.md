@@ -3,6 +3,33 @@
 Phoscon/deCONZ-Integration als GateControl-Plugin – bisher fest in GateControl eingebaut; seit 1.7.0 auch Shelly und
 Tasmota über ein GateControl-Gateway.
 
+## 1.28.0
+
+Shelly und Tasmota, die sich am MQTT-Broker des Gateways melden, übernimmt das Plugin von selbst – auch mit einem Konto,
+das von Hand im Reiter „MQTT“ angelegt wurde (der Fall Tasmota 16, Standard-Build ohne mDNS, Topic = Konto, Full Topic
+`tasmota/%topic%/%prefix%/`). „Gerät hinzufügen“ findet Geräte auch ohne mDNS. Feature-Erkennung, `gatecontrol` bleibt
+`>=1.326.0`, `edge.minGateway` bleibt 1.49.0.
+
+- **Edge-Teil:** Nachrichten auf `shellies/<name>/…` und `tasmota/<topic>/…` eines Geräts, das nicht in der Liste des
+  Serverteils steht (der Broker gibt dem internen Konto die Topics aller Konten darunter – auch fremder), → einmal gefragt,
+  was es ist (Tasmota `cmnd/STATUS 0`, Shelly Gen2+ `Shelly.GetDeviceInfo` mit `src <base>/gcinfo`, Gen1 `announce`) →
+  Ereignis `seen { devices: [{ base, family, name, model, firmware, ip, mac, id }] }`, sobald es geantwortet oder live
+  gemeldet hat (ein gespeichertes „Online“ allein reicht nicht); `gc.handle('seen')` für den Serverteil nach einem
+  Neustart. `normalize`: Tasmota `stat/STATUS0` (auch geteilt: `STATUS`, `STATUS2`, `STATUS5`), Shelly
+  `gcinfo/rpc`, `wifi.sta_ip`, Gen1 `info` (Adresse, MAC) und `announce` (`id`).
+- **Serverteil:** `seen` (und `gc.edge.call 'seen'` nach `$started`/`$online`) → Gerät im Bereich „Neu“, Name aus dem
+  Gerät, `configured`, ohne Konto des Plugins (`mqtt_user` leer, `config.adopted`) – das vorhandene Konto bleibt. Nicht
+  übernommen: gleiche `base`, gleiche MAC unter anderem Topic, im Plugin entfernt (`settings edge.ignored`: Gateway,
+  `base`, MAC). Routen `GET /edge/adopted`, `POST /edge/adopted/ack`, `GET /edge/ignored`, `POST /edge/ignored/restore`
+  (holt `seen` sofort). „Neues MQTT-Passwort“ für ein übernommenes Gerät legt erst dann ein Konto des Plugins an.
+- **Suche:** `discover` fragt zusätzlich `gc.lan.neighbors()` (Gateway-Merkmal `lan-neighbors`, ARP-Tabelle; ältere
+  Gateways: nur mDNS wie bisher) und die Adressen der Geräte am Broker – nur private Adressen, nicht das Gateway selbst,
+  höchstens 64 je Runde, 1/s, 2,5 s je Gerät, jede Adresse höchstens alle 30 min; kein Durchlauf des ganzen Subnetzes.
+  `GET /edge/found` sagt `scanning`, „Gerät hinzufügen“ fragt solange nach (≤ 90 s).
+- Seite: Hinweis „n Gerät(e) neu übernommen“ (Stil des Fund-Hinweises), „entfernte Geräte“ mit „Wieder aufnehmen“ im
+  Dialog „Gerät hinzufügen“, „eigenes MQTT-Konto“ beim Gerät. Texte DE/EN, Handbuch „Shelly und Tasmota“, „Neu in 1.28.0“.
+- Tests `test/edge_takeover.test.js` (Szenario Tasmota mit von Hand angelegtem Konto, entfernt → nicht wieder, Nachbarn).
+
 ## 1.27.0
 
 „Gateway ersetzen“ löst die drei Aktionen rund ums neue Gateway direkt im Dialog aus – mit einem GateControl, das die

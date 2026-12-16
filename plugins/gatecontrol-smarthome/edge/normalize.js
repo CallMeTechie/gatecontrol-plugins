@@ -16,6 +16,12 @@
 // Topic roots (base): Shelly "shellies/<name>" (Gen2+: MQTT topic prefix, Gen1: the custom MQTT id),
 // Tasmota "tasmota/<topic>" (FullTopic tasmota/%topic%/%prefix%/).
 //
+// Since 1.28.0 also what a device says about itself (info: name, model, firmware, ip, mac, id, gen) — for devices that
+// turn up at the broker without being set up in the plugin (edge/index.js takes them over): Tasmota stat/STATUS0 (the
+// answer to Status 0, also split: stat/STATUS, STATUS2, STATUS5) { Status: { FriendlyName, DeviceName, Topic },
+// StatusFWR: { Version }, StatusNET: { IPAddress, Mac } }; Shelly Gen2+ the answer to Shelly.GetDeviceInfo
+// (<base>/gcinfo/rpc), the wifi status (sta_ip); Gen1 announce and its status (shellies/<id>/info: wifi_sta.ip, mac).
+//
 // Channels are keyed alike for every family: "switch:<n>", "light:<n>", "cover:<n>" (n from 0):
 //   switch  { on, power (W), energy (Wh, lifetime counter) | today (kWh, Tasmota) }
 //   light   { on, bri (0–100), power, energy | today }
@@ -76,6 +82,9 @@ function onOff(s) {
   return null;
 }
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+const clip = (v, n) => String(v).replace(/[\0-\x1f\x7f]/g, ' ').trim().slice(0, n);
+const IP_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+const ipOf = (v) => (typeof v === 'string' && IP_RE.test(v) && v !== '0.0.0.0' ? v : null);
 
 // ─── Button presses (events for the logic chains) ───
 
@@ -183,6 +192,21 @@ function parseShelly(base, rest, payload) {
     if (v == null) return null;
     return { family: null, patch: { online: v } };
   }
+  // Gen2+: the answer to our Shelly.GetDeviceInfo (edge/index.js asks a device that is not set up yet)
+  if (p === 'gcinfo/rpc') {
+    const o = json(payload);
+    const r = o && isObj(o.result) ? o.result : null;
+    if (!r) return null;
+    const info = {};
+    if (typeof r.name === 'string' && r.name.trim()) info.name = clip(r.name, 60);
+    if (typeof r.id === 'string') info.id = clip(r.id, 64);
+    if (typeof r.mac === 'string') info.mac = clip(r.mac, 20);
+    if (typeof (r.app || r.model) === 'string') info.model = clip(r.app || r.model, 40);
+    if (typeof r.ver === 'string') info.firmware = clip(r.ver, 60);
+    if (Number.isInteger(r.gen)) info.gen = r.gen;
+    return Object.keys(info).length ? { family: 'shelly2', patch: { info } } : null;
+  }
+  if (p === 'gcinfo' || rest[0] === 'gc' || rest[0] === 'rpc' || rest[0] === 'command') return null; // our own requests
   // Gen2+: status/<component>, events/rpc
   if (rest[0] === 'status' && rest.length === 2) {
     const o = json(payload);
@@ -199,6 +223,8 @@ function parseShelly(base, rest, payload) {
     if (!o || (o.method !== 'NotifyStatus' && o.method !== 'NotifyFullStatus') || !isObj(o.params)) return null;
     for (const [k, v] of Object.entries(o.params)) gen2Component(patch, k, v);
     if (typeof o.src === 'string' && NAME_RE.test(o.src)) patch.info = { id: o.src };
+    const ip = isObj(o.params.wifi) ? ipOf(o.params.wifi.sta_ip) : null;
+    if (ip) patch.info = { ...(patch.info || {}), ip };
     return Object.keys(patch).length ? { family: 'shelly2', patch } : null;
   }
   // Gen1: relay/<n>[/power|/energy], roller/<n>[/pos|/power|/energy], light/<n>[/status|/power|/energy], sensor/<x>, announce
@@ -249,8 +275,14 @@ function parseShelly(base, rest, payload) {
   // Shelly TRV: its whole status (other Gen1 devices send no thermostats there: not a state of ours)
   if ((p === 'info' || p === 'status') && rest.length === 1) {
     const o = json(payload);
-    if (!o || !Array.isArray(o.thermostats)) return null;
+    if (!o) return null;
+    // since 1.28.0 also its address and MAC (a Gen1 device that is not set up yet)
+    const info = {};
+    if (isObj(o.wifi_sta) && ipOf(o.wifi_sta.ip)) info.ip = ipOf(o.wifi_sta.ip);
+    if (typeof o.mac === 'string') info.mac = clip(o.mac, 20);
+    if (!Array.isArray(o.thermostats)) return Object.keys(info).length ? { family: 'shelly1', patch: { info } } : null;
     const patch = gen1Trv(o);
+    if (patch && Object.keys(info).length) patch.info = { ...(patch.info || {}), ...info };
     return patch ? { family: 'shelly1', patch } : null;
   }
   if (p === 'announce') {
@@ -261,6 +293,7 @@ function parseShelly(base, rest, payload) {
     if (typeof o.fw_ver === 'string') info.firmware = o.fw_ver.slice(0, 60);
     if (typeof o.ip === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(o.ip)) info.ip = o.ip;
     if (typeof o.mac === 'string') info.mac = o.mac.slice(0, 20);
+    if (typeof o.id === 'string') info.id = clip(o.id, 64);
     return Object.keys(info).length ? { family: 'shelly1', patch: { info } } : null;
   }
   return null; // our own rpc/command topics, input (state) topics, info, …
@@ -300,6 +333,21 @@ function tasmotaSensor(tp, sensor, o) {
   }
 }
 
+/** Status / StatusFWR / StatusNET of Tasmota's Status 0 → info. */
+function tasmotaInfo(info, o) {
+  if (isObj(o.Status)) {
+    const fn = Array.isArray(o.Status.FriendlyName) ? o.Status.FriendlyName[0] : o.Status.FriendlyName;
+    if (typeof fn === 'string' && fn.trim()) info.name = clip(fn, 60);
+    if (typeof o.Status.DeviceName === 'string' && o.Status.DeviceName.trim()) { info.deviceName = clip(o.Status.DeviceName, 60); info.model = clip(o.Status.DeviceName, 40); }
+    if (typeof o.Status.Topic === 'string') info.id = clip(o.Status.Topic, 64);
+  }
+  if (isObj(o.StatusFWR) && typeof o.StatusFWR.Version === 'string') info.firmware = clip(o.StatusFWR.Version, 60);
+  if (isObj(o.StatusNET)) {
+    if (ipOf(o.StatusNET.IPAddress)) info.ip = ipOf(o.StatusNET.IPAddress);
+    if (typeof o.StatusNET.Mac === 'string') info.mac = clip(o.StatusNET.Mac, 20);
+  }
+}
+
 function parseTasmota(base, rest, payload) {
   if (rest.length !== 2) return null;
   const [prefix, cmd] = rest;
@@ -327,7 +375,13 @@ function parseTasmota(base, rest, payload) {
     if (prefix === 'tele' && cmd === 'STATE') tasmotaState(tp, o);
     else if (prefix === 'tele' && cmd === 'SENSOR') tasmotaSensor(tp, sensor, o);
     else if (prefix === 'stat' && cmd === 'RESULT') { tasmotaState(tp, o); tasmotaSensor(tp, sensor, o); events.push(...tasmotaEvents(o)); }
-    else if (prefix === 'stat' && cmd === 'STATUS11' && isObj(o.StatusSTS)) tasmotaState(tp, o.StatusSTS);
+    else if (prefix === 'stat' && /^STATUS[025]?$/.test(cmd)) {
+      // Status 0 (one message, or split into STATUS / STATUS2 / STATUS5 …): name, model, firmware, address
+      tasmotaInfo(info, o);
+      if (isObj(o.StatusSTS)) tasmotaState(tp, o.StatusSTS);
+      if (isObj(o.StatusSNS)) tasmotaSensor(tp, sensor, o.StatusSNS);
+      if (!Object.keys(info).length && !Object.keys(tp).length && !Object.keys(sensor).length) return null;
+    } else if (prefix === 'stat' && cmd === 'STATUS11' && isObj(o.StatusSTS)) tasmotaState(tp, o.StatusSTS);
     else if (prefix === 'stat' && cmd === 'STATUS10' && isObj(o.StatusSNS)) tasmotaSensor(tp, sensor, o.StatusSNS);
     else if (prefix === 'tele' && /^INFO[12]$/.test(cmd)) {
       const i = isObj(o.Info1) ? o.Info1 : isObj(o.Info2) ? o.Info2 : o;

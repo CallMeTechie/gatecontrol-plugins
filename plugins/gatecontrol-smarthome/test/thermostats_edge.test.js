@@ -32,10 +32,12 @@ describe('Shelly TRV and BLU TRV: what the gateway reads and sends', () => {
     const r = normalize.parse('shellies/heizung-bad/info', JSON.stringify(TRV_INFO()));
     assert.deepEqual(r, { base: 'shellies/heizung-bad', family: 'shelly1', patch: {
       ch: { 'thermostat:0': { kind: 'gen1', temp: 20.4, target: 21, valve: 35, schedule: true, boost: 0, window: false, bat: 87 } },
-      sensor: { battery: 87 }, info: { firmware: '20230803-114553/v2.2.1@5d4d42ab' } } });
+      sensor: { battery: 87 }, info: { firmware: '20230803-114553/v2.2.1@5d4d42ab', ip: '192.168.1.71', mac: '60A423B1C2D3' } } });
     const invalid = normalize.parse('shellies/heizung-bad/info', JSON.stringify(TRV_INFO({ tmp: { value: 0, is_valid: false } })));
     assert.equal('temp' in invalid.patch.ch['thermostat:0'], false, 'no measured value while the device says it is invalid');
-    assert.equal(normalize.parse('shellies/licht-flur/info', JSON.stringify({ relays: [{ ison: true }], mac: 'x' })), null, 'a Shelly 1 reports no thermostats there');
+    // a Shelly 1 reports no thermostats there – only what it says about itself (since 1.28.0: address and MAC)
+    assert.deepEqual(normalize.parse('shellies/licht-flur/info', JSON.stringify({ relays: [{ ison: true }], mac: 'x' })), { base: 'shellies/licht-flur', family: 'shelly1', patch: { info: { mac: 'x' } } });
+    assert.equal(normalize.parse('shellies/licht-flur/info', JSON.stringify({ relays: [{ ison: true }] })), null);
     assert.equal(normalize.parse('shellies/heizung-bad/info', 'kaputt'), null);
     const dev = normalize.newDevice('shellies/heizung-bad', 'shelly1');
     normalize.apply(dev, r.patch);

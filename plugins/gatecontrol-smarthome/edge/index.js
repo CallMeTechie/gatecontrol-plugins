@@ -59,6 +59,17 @@
 //             on after a restart of the gateway while the server is away. All of it needs the optional capabilities
 //             tcp.lan, udp.port:6666/6667/7000 and udp.broadcast (an administrator confirms them per gateway): without
 //             them the device's link is `denied`, Shelly, Tasmota and zigbee2mqtt go on as before.
+//   take over (since 1.28.0) a Shelly or Tasmota that reports on shellies/<name>/… or tasmota/<topic>/… (the gateway's
+//             broker lets the edge part read every account's topics below them — also an account made by hand in
+//             GateControl's tab MQTT) but is not in the server part's list: asked once what it is (Tasmota cmnd/STATUS 0,
+//             Shelly Gen2+ Shelly.GetDeviceInfo to <base>/rpc with src <base>/gcinfo, Gen1 command "announce") → event
+//             `seen` { devices: [{ base, family, name, model, firmware, ip, mac, id }] } once it answered or reported live
+//             (a retained "Online" of a device long gone is not enough); gc.handle('seen') → the same list (the server
+//             part asks after a restart). The server part takes it over or not (removed there: never again unasked).
+//   search    (since 1.28.0) besides mDNS: gc.handle('discover') also probes the gateway's neighbours in the home
+//             network (gc.lan.neighbors — gateway feature lan-neighbors: its ARP table, only private addresses) and the
+//             addresses the devices at the broker told — at most 64 a round, one a second, each at most every 30
+//             minutes, 2.5 s each; never the whole subnet. → { devices, scanning } (scanning: probes still running).
 //
 // Capabilities (plugin.json edge.capabilities): mdns _shelly._tcp and _http._tcp, http.lan, mqtt shellies/# and
 // tasmota/#; optional (edge.optionalCapabilities, since 1.15.0): mqtt zigbee2mqtt/# (the chains, since 1.18.0 the heating too). On disk (gc.store) only the last list of logic chains, so they run after a restart of the gateway
@@ -106,6 +117,11 @@ const TUYA_KEY = 'tuya';
 const TUYA_FOUND_MAX = 256;
 const TUYA_SCAN_MAX_S = 25;
 const TUYA_ASK_MS = 60 * 1000;
+const UNKNOWN_MAX = 64;
+const UNKNOWN_WAIT_MS = 20 * 1000;     // no name after asking: report what there is
+const UNKNOWN_ASK_MS = 30 * 60 * 1000; // ask a device that is not set up at most this often
+const SCAN_MAX = 64;                    // neighbours probed per round
+const SCAN_TIMEOUT_MS = 2500;
 
 const st = {
   gc: null,
@@ -159,6 +175,9 @@ const st = {
   tuyaStored: null,          // what gc.store `tuya` holds (JSON)
   tuyaUdp: null,             // null | 'pending' | { ports: Map port → handle, state: ok | denied | busy | error }
   tuyaFound: new Map(),      // device id → { ip, ver, at } — what the broadcasts said
+  unknown: new Map(),        // base → { family, first, live, askedAt, sent } — at the broker, not set up (since 1.28.0)
+  scanning: false,           // the neighbours are being probed (gc.handle('discover'))
+  scannedAt: new Map(),      // ip → ms: a neighbour probed (at most every 30 minutes)
 };
 
 /** For tests: where the gateway's network interfaces come from. */
@@ -474,6 +493,7 @@ function onMessage(topic, payload, meta) {
   normalize.apply(dev, r.patch);
   dev.seenAt = new Date().toISOString();
   if (st.configured && st.configured.has(r.base)) st.dirty.add(r.base);
+  else noteUnknown(r.base, dev, meta);
   if (st.engine) st.engine.onDevice(r.base);
   if (st.heat && st.heat.onDevice(r.base)) heatSoon();
   // a button press is an event for the chains, never a state; a retained one is an old press
@@ -547,6 +567,7 @@ function refreshAll() {
 
 function flush() {
   calReport();
+  flushUnknown();
   if (st.fired.length) st.gc.emit('fired', { rules: st.fired.splice(0, PER_EVENT) });
   if (st.notes.length) st.gc.emit('notify', { notes: st.notes.splice(0, PER_EVENT) });
   if (st.runsOut.length) st.gc.emit('runs', { runs: st.runsOut.splice(0, RUNS_PER_EVENT) });
@@ -894,6 +915,68 @@ function saveRuns() {
   return gc.store.set(RUNS_KEY, { epoch: r.epoch, seq: r.seq, n: r.n, list: r.list, stopped }).catch(() => warnOnce('store-runs', 'the protocol of the logic chains could not be kept for a restart of the gateway'));
 }
 
+// ─── Devices at the broker that are not set up (since 1.28.0) ───
+
+/** What the server part needs to take a device over (null: not enough known yet). */
+function unknownView(base, dev) {
+  const family = base.startsWith('tasmota/') ? 'tasmota' : (dev.family === 'shelly1' || dev.family === 'shelly2' ? dev.family : (dev.info && dev.info.gen >= 2 ? 'shelly2' : null));
+  if (!family) return null;
+  const i = dev.info || {};
+  const out = { base, family };
+  for (const k of ['name', 'model', 'firmware', 'ip', 'mac', 'id']) if (typeof i[k] === 'string' && i[k]) out[k] = i[k];
+  return out;
+}
+
+/** A message of a device the server part has not listed: remember it, ask it once what it is. */
+function noteUnknown(base, dev, meta) {
+  if (!st.configured || commands.TUYA_RE.test(base) || !/^(shellies|tasmota)\//.test(base)) return;
+  let u = st.unknown.get(base);
+  if (!u) {
+    if (st.unknown.size >= UNKNOWN_MAX) return;
+    u = { first: Date.now(), live: false, askedAt: 0, sent: null };
+    st.unknown.set(base, u);
+  }
+  // a retained message (an old "Online", a state of yesterday) does not say the device is there now
+  if (!(meta && meta.retain)) u.live = true;
+  if (dev.online === false && !u.live) return;
+  if (Date.now() - u.askedAt >= UNKNOWN_ASK_MS && st.mqtt === 'ok') {
+    u.askedAt = Date.now();
+    const msgs = base.startsWith('tasmota/')
+      ? [{ topic: `${base}/cmnd/STATUS`, payload: '0' }]
+      : [{ topic: `${base}/rpc`, payload: JSON.stringify({ id: 1, src: `${base}/gcinfo`, method: 'Shelly.GetDeviceInfo' }) },
+        ...(dev.family === 'shelly2' ? [] : [{ topic: `${base}/command`, payload: 'announce' }])];
+    publishAll(msgs).catch(() => null);
+  }
+}
+
+/** The devices at the broker that the server part may take over: live, and named (or asked long enough ago). */
+function unknownList(now = Date.now()) {
+  const out = [];
+  for (const [base, u] of st.unknown) {
+    if (st.configured && st.configured.has(base)) { st.unknown.delete(base); continue; }
+    const dev = st.devices.get(base);
+    if (!dev || !u.live) continue;
+    const v = unknownView(base, dev);
+    if (!v || (!v.name && !v.id && now - u.first < UNKNOWN_WAIT_MS)) continue;
+    out.push(v);
+  }
+  return out;
+}
+
+/** With the next bundle: what is new or changed since it was last told. */
+function flushUnknown() {
+  if (!st.configured) return;
+  const out = [];
+  for (const v of unknownList()) {
+    const u = st.unknown.get(v.base);
+    const key = JSON.stringify(v);
+    if (u.sent === key) continue;
+    u.sent = key;
+    out.push(v);
+  }
+  for (let i = 0; i < out.length; i += PER_EVENT) st.gc.emit('seen', { devices: out.slice(i, i + PER_EVENT) });
+}
+
 // ─── Discovery ──────────────────────────────────
 
 function candidateHost(host) {
@@ -915,10 +998,10 @@ async function drain() {
   st.probing = true;
   try {
     while (st.queue.length && st.gc) {
-      const { ip, host } = st.queue.shift();
+      const { ip, host, quick } = st.queue.shift();
       st.probedAt.set(ip, Date.now());
       try {
-        const info = await devices.probe(st.gc.lan.http, ip);
+        const info = await devices.probe(st.gc.lan.http, ip, quick ? { timeoutMs: SCAN_TIMEOUT_MS } : {});
         const c = { ...info, host: host || null, seenAt: new Date().toISOString() };
         const before = st.found.get(ip);
         if (!before && st.found.size >= MAX_FOUND) continue;
@@ -929,6 +1012,42 @@ async function drain() {
       await new Promise((r) => { const t = setTimeout(r, PROBE_GAP_MS); if (t.unref) t.unref(); });
     }
   } finally { st.probing = false; }
+}
+
+/**
+ * Besides mDNS (since 1.28.0): the gateway's neighbours (its ARP table, gateway feature lan-neighbors) and the addresses
+ * the devices at the broker told — a Tasmota without mDNS (the standard build) is found too. Only private addresses,
+ * not the gateway's own, not a device that is set up already, at most SCAN_MAX a round, each at most every 30 minutes.
+ */
+async function scanNeighbours() {
+  if (st.scanning || !st.gc) return;
+  st.scanning = true;
+  try {
+    const own = new Set(lan().map((a) => a.address));
+    const known = new Set();
+    const first = [];
+    for (const [base, dev] of st.devices) {
+      const ip = dev.info && dev.info.ip;
+      if (!ip) continue;
+      if (st.configured && st.configured.has(base)) known.add(ip); else first.push(ip);
+    }
+    let neighbours = [];
+    if (typeof st.gc.lan.neighbors === 'function') {
+      try { neighbours = (await st.gc.lan.neighbors()).map((n) => n && n.ip); } catch (e) { warnOnce('neighbors', `neighbours of the gateway not available (${(e && e.code) || 'error'})`); }
+    }
+    const now = Date.now();
+    let n = 0;
+    for (const ip of [...new Set([...first, ...neighbours])]) {
+      if (n >= SCAN_MAX) break;
+      if (!devices.validIp(ip) || !devices.isPrivate(ip) || own.has(ip) || known.has(ip) || st.found.has(ip)) continue;
+      if (now - (st.scannedAt.get(ip) || 0) < REPROBE_MS || st.queue.some((q) => q.ip === ip)) continue;
+      if (st.scannedAt.size >= 1024) st.scannedAt.clear();
+      st.scannedAt.set(ip, now);
+      st.queue.push({ ip, host: null, quick: true });
+      n++;
+    }
+    await drain();
+  } finally { st.scanning = false; }
 }
 
 async function browse() {
@@ -1037,10 +1156,15 @@ module.exports = {
     gc.handle('heat', () => ({ rooms: st.heat ? st.heat.view() : [] }));
 
     gc.handle('discover', async () => {
+      // the mDNS answers come again; the neighbours keep their 30 minutes (a page opened twice probes nobody twice)
       st.probedAt.clear();
       await browse();
-      return { devices: [...st.found.values()] };
+      scanNeighbours().catch(() => null);
+      return { devices: [...st.found.values()], scanning: st.scanning || st.probing || st.queue.length > 0 };
     });
+
+    // devices at the broker that are not set up (since 1.28.0) — the server part asks after a restart
+    gc.handle('seen', () => ({ devices: unknownList() }));
 
     gc.handle('refresh', async () => {
       if (st.mqtt !== 'ok') await subscribe();
@@ -1161,11 +1285,14 @@ module.exports = {
     st.found.clear();
     st.probedAt.clear();
     st.queue = [];
+    st.unknown.clear();
+    st.scanning = false;
+    st.scannedAt.clear();
     st.configured = null;
     st.subscribing = null;
     st.warned.clear();
     st.gc = null;
   },
 
-  _test: { st, hooks, flush, saveRuns, heatTick, queryTuya, tuyaMinute },
+  _test: { st, hooks, flush, saveRuns, heatTick, queryTuya, tuyaMinute, unknownList, scanNeighbours },
 };

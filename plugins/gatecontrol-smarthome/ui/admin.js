@@ -503,12 +503,39 @@
   }
   function loadFound(id, ask) {
     return S.api('GET', 'edge/found?gateway_id=' + Number(id) + (ask ? '&ask=1' : '')).then(function (r) {
-      if (!source || source.type !== 'e' || source.id !== id) return;
+      if (!source || source.type !== 'e' || source.id !== id) return r;
       found = r.devices || [];
       renderFound();
-      if (!$('#sh-add-modal').hidden && Number($('#sh-a-gateway').value) === id) renderAddFound(false);
-    }, function () { /* the hint stays as it was */ });
+      if (!$('#sh-add-modal').hidden && Number($('#sh-a-gateway').value) === id) renderAddFound(!!r.scanning);
+      return r;
+    }, function () { /* the hint stays as it was */ return null; });
   }
+
+  // since 1.28.0: Shelly and Tasmota that turned up at the gateway's broker were taken over by themselves (area "Neu")
+  var adopted = [];
+  function renderAdopted() {
+    var box = $('#sh-adopted');
+    if (!currentEdge() || !adopted.length) { box.hidden = true; return; }
+    var text = S.clear($('#sh-adopted-text'));
+    text.appendChild(el('strong', { text: adopted.length === 1 ? T('adopted.banner_one') : T('adopted.banner', { count: adopted.length }) }));
+    var names = adopted.slice(0, 4).map(function (d) { return '„' + d.name + '“'; });
+    var list = names.length > 1 ? names.slice(0, -1).join(', ') + ' ' + T('found.and') + ' ' + names[names.length - 1] : names[0];
+    text.appendChild(document.createTextNode(' ' + list + (adopted.length > 4 ? ', …' : '') + ' – ' + T('adopted.hint', { area: adopted[0].area || '' })));
+    box.hidden = false;
+  }
+  function loadAdopted(id) {
+    return S.api('GET', 'edge/adopted?gateway_id=' + Number(id)).then(function (r) {
+      if (!source || source.type !== 'e' || source.id !== id) return;
+      adopted = r.devices || [];
+      renderAdopted();
+    }, function () { /* older plugin server part: nothing */ });
+  }
+  $('#sh-adopted-ok').addEventListener('click', function () {
+    var id = source && source.type === 'e' ? source.id : null;
+    adopted = [];
+    renderAdopted();
+    if (id) S.api('POST', 'edge/adopted/ack', { gateway_id: id }).catch(function () { /* shown again next time */ });
+  });
 
   // ─── Sources ──────────────────────────────────
 
@@ -563,7 +590,7 @@
     $('#sh-replace-radio').hidden = !(bg && bg.devices > 0);
     $('#sh-source-open').classList.toggle('btn-primary', !isEdge);
     $('#sh-test-result').hidden = true;
-    if (!isEdge) $('#sh-found').hidden = true;
+    if (!isEdge) { $('#sh-found').hidden = true; $('#sh-adopted').hidden = true; }
   }
 
   /** A shutter of zigbee2mqtt: the card of the edge devices (position, open/stop/close). */
@@ -602,9 +629,12 @@
     if (source && source.type === 'e') {
       found = [];
       renderFound();
+      adopted = [];
+      renderAdopted();
       var id = source.id;
       return loadEdge(id).then(function () {
         var e = currentEdge();
+        loadAdopted(id);
         if (e && e.state === 'running') { loadFound(id, false).then(function () { return loadFound(id, true); }); }
       });
     }
@@ -681,7 +711,7 @@
     var ae = document.activeElement;
     if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return;
     if ($$('.modal-overlay').some(function (m) { return !m.hidden; })) return;
-    if (source && source.type === 'e') { loadEdge(source.id); loadFound(source.id, false); } else if (source && source.type === 'b') loadBle(source.id); else if (currentGatewayId()) loadResources(currentGatewayId());
+    if (source && source.type === 'e') { loadEdge(source.id); loadFound(source.id, false); loadAdopted(source.id); } else if (source && source.type === 'b') loadBle(source.id); else if (currentGatewayId()) loadResources(currentGatewayId());
   }, 30000);
 
   $('#sh-gateway-select').addEventListener('change', function () {
@@ -929,7 +959,50 @@
     err.textContent = running.length ? '' : T('add.no_gateway');
     renderAddFound(true);
     S.openModal('sh-add-modal', running.length ? 'input[name="sh-a-dev"]:checked' : '.modal-close');
-    if (running.length) loadFound(Number(sel.value), true).then(function () { renderAddFound(false); });
+    if (running.length) { searchAdd(Number(sel.value)); loadIgnored(Number(sel.value)); }
+  }
+
+  // since 1.28.0 the gateway also probes its neighbours (a Tasmota without mDNS): ask again while that runs (≤ 90 s)
+  var addSearch = 0;
+  function searchAdd(id) {
+    var mine = ++addSearch;
+    var until = Date.now() + 90000;
+    function again(ask) {
+      return S.api('GET', 'edge/found?gateway_id=' + id + (ask ? '&ask=1' : '')).then(function (r) {
+        if (mine !== addSearch || $('#sh-add-modal').hidden || Number($('#sh-a-gateway').value) !== id) return;
+        found = r.devices || [];
+        var more = !!r.scanning && Date.now() < until;
+        renderAddFound(more);
+        if (more) setTimeout(function () { again(false); }, 4000);
+      }, function () { if (mine === addSearch) renderAddFound(false); });
+    }
+    return again(true);
+  }
+
+  // devices removed in the plugin: not taken over again unasked — "Wieder aufnehmen"
+  function loadIgnored(id) {
+    var box = $('#sh-a-ignored');
+    box.hidden = true;
+    return S.api('GET', 'edge/ignored?gateway_id=' + id).then(function (r) {
+      var list = (r && r.devices) || [];
+      if (Number($('#sh-a-gateway').value) !== id || !list.length) return;
+      $('#sh-a-ignored-sum').textContent = list.length === 1 ? T('ignored.summary_one') : T('ignored.summary', { count: list.length });
+      var ul = S.clear($('#sh-a-ignored-list'));
+      list.forEach(function (d) {
+        var btn = el('button', { class: 'btn btn-sm', type: 'button', text: T('ignored.restore') });
+        btn.setAttribute('aria-label', T('ignored.restore_for', { name: d.name }));
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          S.api('POST', 'edge/ignored/restore', { gateway_id: id, base: d.base }).then(function (x) {
+            S.toast(x && x.added && x.added.length ? T('ignored.restored_now', { name: d.name }) : T('ignored.restored', { name: d.name }));
+            loadIgnored(id);
+            if (source && source.type === 'e' && source.id === id) { loadEdge(id); loadAdopted(id); }
+          }, function (e) { btn.disabled = false; warn(e); });
+        });
+        ul.appendChild(el('li', null, [el('span', null, [el('strong', { text: d.name }), el('span', { class: 'sh-sub', text: ' · ' + [d.family ? T('family.short.' + d.family) : null, d.base].filter(Boolean).join(' · ') })]), btn]));
+      });
+      box.hidden = false;
+    }, function () { /* older plugin server part */ });
   }
   $('#sh-add-open').addEventListener('click', openAdd);
   $('#sh-found-open').addEventListener('click', openAdd);
@@ -937,7 +1010,8 @@
     var id = Number($('#sh-a-gateway').value);
     found = [];
     renderAddFound(true);
-    S.api('GET', 'edge/found?gateway_id=' + id + '&ask=1').then(function (r) { found = r.devices || []; renderAddFound(false); }, function () { renderAddFound(false); });
+    searchAdd(id);
+    loadIgnored(id);
   });
   function addForm() {
     var name = $('#sh-a-name').value.trim();
@@ -1181,7 +1255,7 @@
   var editing = null;
   function renderDevice(d) {
     $('#sh-d-title').textContent = T('device.title', { name: d.model ? prettyModel(d) : d.name });
-    $('#sh-d-sub').textContent = [d.ip, d.firmware ? T('add.firmware', { v: d.firmware }) : null, T('device.via', { name: edgeName(d.gateway_id) }), d.username ? T('device.account', { user: d.username }) : null].filter(Boolean).join(' · ');
+    $('#sh-d-sub').textContent = [d.ip, d.firmware ? T('add.firmware', { v: d.firmware }) : null, T('device.via', { name: edgeName(d.gateway_id) }), d.username ? T('device.account', { user: d.username }) : (d.config && d.config.adopted ? T('device.own_account') : null)].filter(Boolean).join(' · ');
     renderTuyaDevice(d);
     var host = S.clear($('#sh-d-channels'));
     var cfg = (d.config && d.config.channels) || {};
