@@ -3,6 +3,31 @@
 Phoscon/deCONZ-Integration als GateControl-Plugin – bisher fest in GateControl eingebaut; seit 1.7.0 auch Shelly und
 Tasmota über ein GateControl-Gateway.
 
+## 1.27.0
+
+„Gateway ersetzen“ löst die drei Aktionen rund ums neue Gateway direkt im Dialog aus – mit einem GateControl, das die
+Funk-Aktionen des Administrators an Plugins gibt (`gc.radio.pair` & Co., GateControl 1.354.0). Feature-Test
+(`replace.radioActions`): ohne sie bleibt alles wie in 1.26.0; `gatecontrol` bleibt `>=1.326.0`.
+
+- **Einbinden mit einem Klick (Schritt 1):** `GET /replace/candidates` nennt unter `connect` die GateControl-Gateways mit
+  deCONZ, die noch nicht im Smart Home sind (`gc.radio.gateways`, `smarthome.offer`). `POST /replace/connect { gateway }`
+  ruft `gc.radio.connectSmarthome` – dieselbe Logik wie „Im Smart Home einbinden“ (Route, Zugriffsziel, deCONZ frei, dann
+  der eigene Hook `connectFromGateway`). Antwort nach höchstens 20 s, sonst `{ state: 'running' }` und
+  `GET /replace/connect?gateway=` fragt nach; danach ist das neue Gateway in der Liste gewählt.
+- **Anlernen:** bei zigbee2mqtt jetzt auch aus dem Dialog (`gc.radio.pair`), deCONZ weiter über seine REST-API. Die Ansicht
+  hat `join.until` (Restzeit, bei zigbee2mqtt von GateControl `gc.radio.pairState`) und `found`: was seit dem Anlernen
+  aufgetaucht ist, über die IEEE den alten Einträgen zugeordnet – `moved` (mit altem Namen), `pairing` (GateControl hat es
+  gesehen, noch nicht eingerichtet) oder `new` (war nicht am alten Gateway).
+- **Touchlink** (nur mit der Capability `radio-touchlink` des Gateways; bei deCONZ über das GateControl-Gateway mit dem
+  Zugriffsziel des Plugin-Gateways): `POST /replace/:id/touchlink` sucht, `GET /replace/:id/touchlink` liefert die Lampen in
+  der Nähe (eine Lampe des alten Gateways mit Namen, `match`), `POST /replace/:id/touchlink/identify | reset { ieee }`.
+  Nach dem Zurücksetzen lernt das Gateway 60 s an – der Dialog zeigt das wie das Anlernen. Ersetzt das vorläufige
+  `gc.radio.touchlink` aus 1.26.0.
+- Jeder Aufruf nennt den Administrator der Anfrage (`actorId`); Absagen des Gateways (`busy`, `not_running`, …) kommen als
+  `reason` mit Text. Dialog DE/EN im Stil von 1.26.0 (`ui/replace.js`, `ui/admin.html`).
+- Testhost: `opts.radio.actions` (`tools/testing/mock-host.js`). Tests `test/replace.test.js`; Handbuch „Gateway ersetzen“,
+  „Neu in 1.27.0“.
+
 ## 1.26.0
 
 „Gateway ersetzen“ (freigegebener Entwurf „Gateway ersetzen“ mit allen Empfehlungen; abweichend davon schlägt die Seite den

@@ -1,4 +1,4 @@
-<!-- version: 1.26.0 -->
+<!-- version: 1.27.0 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -119,9 +119,9 @@ Ist ein Zigbee-Gateway defekt oder tauschst du es aus (z. B. ein altes Phoscon-G
 
 So geht es:
 
-1. **Neues Gateway wählen.** Angeboten werden alle anderen Zigbee-Gateways – mit Namen, deCONZ oder zigbee2mqtt und ob sie erreichbar sind. Ein GateControl-Gateway mit RaspBee oder ConBee bindest du vorher mit einem Klick ein: **Gateways › das Gateway › Funk › „Im Smart Home einbinden“** – Route und Schlüssel holt GateControl selbst. Ein anderes Phoscon-Gerät im Heimnetz verbindest du über „Anderes Phoscon-Gerät im Heimnetz …“.
+1. **Neues Gateway wählen.** Angeboten werden alle anderen Zigbee-Gateways – mit Namen, deCONZ oder zigbee2mqtt und ob sie erreichbar sind. Ein GateControl-Gateway mit RaspBee oder ConBee, das noch nicht im Smart Home ist, steht darunter mit **„Im Smart Home einbinden“** – ein Klick genügt, Route und Schlüssel holt GateControl selbst, danach ist es als neues Gateway gewählt (ab 1.27.0 mit GateControl 1.354.0; vorher: **Gateways › das Gateway › Funk › „Im Smart Home einbinden“**). Ein anderes Phoscon-Gerät im Heimnetz verbindest du über „Anderes Phoscon-Gerät im Heimnetz …“.
 2. **Übersicht.** Der Dialog zeigt, was mitzieht (Geräte, Logikketten, Heizung), was neu angelegt wird (Gruppen) und was nicht mitgeht: Szenen und Phoscons eigene Regeln lagen nur im alten Gerät.
-3. **Neu anlernen.** Die Geräte hängen noch im alten Zigbee-Netz und müssen am neuen Gateway neu angelernt werden – Schritt für Schritt, auch über Tage. Bei deCONZ startet **„Anlernen starten (3 min)“** das Anlernen; bei zigbee2mqtt startest du es in GateControl (Gateway › Funk). Lampen: aus- und einschalten (bei manchen 5- bis 6-mal) oder – wo das Gateway es kann – **„Lampe zurücksetzen (Touchlink) …“**. Sensoren: Knopf etwa 5 Sekunden drücken, während das Anlernen läuft. Jedes Gerät wird über seine feste Zigbee-Kennung (IEEE) erkannt und nimmt **seinen Eintrag** mit: Name, Besitzer, Bereich, Art und alle Verweise. Einen doppelten Eintrag gibt es nicht. Solange der Umzug offen ist, steht oben „Umzug läuft – 7 von 17“.
+3. **Neu anlernen.** Die Geräte hängen noch im alten Zigbee-Netz und müssen am neuen Gateway neu angelernt werden – Schritt für Schritt, auch über Tage. **„Anlernen starten (3 min)“** startet das Anlernen – bei deCONZ und (ab 1.27.0 mit GateControl 1.354.0) auch bei zigbee2mqtt; sonst startest du es bei zigbee2mqtt in GateControl (Gateway › Funk). Solange es läuft, zeigt der Dialog die Restzeit und unter **„Neu gefunden“** jedes Gerät, das auftaucht: welchem alten Eintrag es zugeordnet wurde, ob es noch eingerichtet wird oder ob es ein neues Gerät ist, das nicht am alten Gateway war. Lampen: aus- und einschalten (bei manchen 5- bis 6-mal) oder – wo das Gateway es kann (Gateway 1.62.0+) – **„Lampen in der Nähe suchen (Touchlink)“**: Lampe höchstens 50 cm neben das Gateway halten, suchen, erst **„Blinken lassen“**, dann **„Zurücksetzen“**; danach lernt das Gateway sie 60 Sekunden lang an. Eine Lampe des alten Gateways steht dabei mit ihrem Namen. Sensoren: Knopf etwa 5 Sekunden drücken, während das Anlernen läuft. Jedes Gerät wird über seine feste Zigbee-Kennung (IEEE) erkannt und nimmt **seinen Eintrag** mit: Name, Besitzer, Bereich, Art und alle Verweise. Einen doppelten Eintrag gibt es nicht. Solange der Umzug offen ist, steht oben „Umzug läuft – 7 von 17“.
 4. **Abschließen.** Geräte, die noch nicht aufgetaucht sind, **behältst** du als „nicht erreichbar“ (Standard – sie ziehen trotzdem noch um, sobald sie angelernt sind) oder du **entfernst** sie mit ihren Besitzern und aus den Logikketten. Ein altes deCONZ-Gateway verschwindet erst jetzt aus dem Plugin; ein altes zigbee2mqtt-Gateway entfernst du in GateControl.
 
 Bis zum Abschluss lässt sich alles **rückgängig machen** (falls das alte Gateway doch zurückkommt). Nur Administratoren des Plugins dürfen ersetzen; jeder Schritt steht im Protokoll des Plugins.
@@ -375,6 +375,10 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.27.0
+
+- **Gateway ersetzen ohne Seitenwechsel** (mit GateControl 1.354.0): Im Dialog bindest du ein neues GateControl-Gateway mit einem Klick ein, startest das Anlernen auch bei zigbee2mqtt und siehst die Restzeit und die neu gefundenen Geräte mit ihrem alten Eintrag. Wo das Gateway es kann, suchst du Lampen in der Nähe per Touchlink, lässt sie blinken und setzt sie zurück ([Gateway ersetzen](#gateway-ersetzen)).
 
 ## Neu in 1.26.0
 

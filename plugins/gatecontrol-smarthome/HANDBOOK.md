@@ -1,4 +1,4 @@
-<!-- version: 1.26.0 -->
+<!-- version: 1.27.0 -->
 # Smart Home
 
 ## What the plugin does
@@ -119,9 +119,9 @@ When a Zigbee gateway breaks or is exchanged (e.g. an old Phoscon device for a R
 
 How it goes:
 
-1. **Choose the new gateway.** Every other Zigbee gateway is offered – with its name, deCONZ or zigbee2mqtt and whether it is reachable. A GateControl gateway with a RaspBee or ConBee is added with one click first: **Gateways › the gateway › Radio › “Add to Smart Home”** – GateControl fetches the route and the key itself. Another Phoscon device in the home network is connected through “Another Phoscon device in the home network …”.
+1. **Choose the new gateway.** Every other Zigbee gateway is offered – with its name, deCONZ or zigbee2mqtt and whether it is reachable. A GateControl gateway with a RaspBee or ConBee that is not in Smart Home yet is listed below with **“Add to Smart Home”** – one click, GateControl fetches the route and the key itself, then it is chosen as the new gateway (from 1.27.0 with GateControl 1.354.0; before: **Gateways › the gateway › Radio › “Add to Smart Home”**). Another Phoscon device in the home network is connected through “Another Phoscon device in the home network …”.
 2. **Overview.** The dialog shows what moves along (devices, logic chains, heating), what is created anew (groups) and what does not move: scenes and Phoscon's own rules lived only in the old device.
-3. **Pair anew.** The devices still hang in the old Zigbee network and have to be paired with the new gateway – step by step, even over days. With deCONZ, **“Start pairing (3 min)”** starts pairing; with zigbee2mqtt you start it in GateControl (gateway › Radio). Lamps: switch off and on (some 5 to 6 times) or – where the gateway can – **“Reset lamp (Touchlink) …”**. Sensors: hold the button for about 5 seconds while pairing runs. Each device is recognised by its fixed Zigbee id (IEEE) and takes **its entry** along: name, owners, area, kind and every reference. There is no duplicate entry. While the move is open, the top of the page shows “Move in progress – 7 of 17”.
+3. **Pair anew.** The devices still hang in the old Zigbee network and have to be paired with the new gateway – step by step, even over days. **“Start pairing (3 min)”** starts pairing – with deCONZ and (from 1.27.0 with GateControl 1.354.0) with zigbee2mqtt too; otherwise you start it for zigbee2mqtt in GateControl (gateway › Radio). While it runs, the dialog shows the time left and, under **“Newly found”**, every device that shows up: which old entry it was matched to, whether it is still being set up or whether it is a new device that was not on the old gateway. Lamps: switch off and on (some 5 to 6 times) or – where the gateway can (gateway 1.62.0+) – **“Search lamps nearby (Touchlink)”**: hold the lamp at most 50 cm from the gateway, search, first **“Let it blink”**, then **“Reset”**; the gateway then pairs it for 60 seconds. A lamp of the old gateway shows up with its name. Sensors: hold the button for about 5 seconds while pairing runs. Each device is recognised by its fixed Zigbee id (IEEE) and takes **its entry** along: name, owners, area, kind and every reference. There is no duplicate entry. While the move is open, the top of the page shows “Move in progress – 7 of 17”.
 4. **Finish.** Devices that have not shown up yet are **kept** as “unreachable” (default – they still move as soon as they are paired) or **removed** with their owners and out of the logic chains. An old deCONZ gateway leaves the plugin only now; an old zigbee2mqtt gateway is removed in GateControl.
 
 Until it is finished everything can be **undone** (should the old gateway come back). Only administrators of the plugin may replace; every step is in the plugin's log.
@@ -375,6 +375,10 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.27.0
+
+- **Replace a gateway without leaving the dialog** (with GateControl 1.354.0): connect a new GateControl gateway with one click, start pairing for zigbee2mqtt too and see the time left and the newly found devices with their old entry. Where the gateway can, search lamps nearby over Touchlink, let them blink and reset them ([Replacing a gateway](#gateway-ersetzen)).
 
 ## New in 1.26.0
 

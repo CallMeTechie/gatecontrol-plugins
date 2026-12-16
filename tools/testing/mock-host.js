@@ -3520,6 +3520,27 @@ async function createHost(pluginDir, opts = {}) {
     if (typeof opts.radio.command !== 'function') return { accepted: true };
     try { return await opts.radio.command(a.id, a.set); } catch (e) { throw hostError((e && e.code) || 'ERR_RADIO_FAILED', (e && e.message) || 'failed'); }
   };
+  // GateControl ≥ 1.354.0: the administrator's actions of Gateway › Funk (gc.radio.gateways / pair / pairState /
+  // touchlinkScan / touchlinkResult / touchlinkIdentify / touchlinkReset / connectSmarthome). Opt-in: opts.radio.actions
+  // { <name>: (gatewayId?, …, o) => result (may throw { code, reason }) } — only the names given exist (like an older
+  // host, which has none). `o.actorId` must be an administrator of opts.users (GateControl also wants his request in flight).
+  const RADIO_ACTIONS = ['gateways', 'pair', 'pairState', 'touchlinkScan', 'touchlinkResult', 'touchlinkIdentify', 'touchlinkReset', 'connectSmarthome'];
+  const radioActions = radioOn && opts.radio.actions && typeof opts.radio.actions === 'object'
+    ? RADIO_ACTIONS.filter((k) => typeof opts.radio.actions[k] === 'function') : [];
+  for (const k of radioActions) {
+    api['radio.' + k] = async (args) => {
+      const a = args && typeof args === 'object' ? args : {};
+      const actor = (opts.users || [DEFAULT_USER]).find((u) => u.id === a.actorId);
+      if (!actor || actor.role !== 'admin') throw hostError('ERR_FORBIDDEN', 'only an administrator, in a request of his to this plugin');
+      const o = { actorId: a.actorId, ...(a.seconds !== undefined ? { seconds: a.seconds } : {}), ...(typeof a.name === 'string' ? { name: a.name } : {}) };
+      const rest = k === 'gateways' ? [o] : (k === 'touchlinkIdentify' || k === 'touchlinkReset' ? [a.gatewayId, a.ieee, o] : [a.gatewayId, o]);
+      try { return await opts.radio.actions[k](...rest); } catch (e) {
+        const err = hostError((e && e.code) || 'ERR_RADIO_FAILED', (e && e.message) || 'failed');
+        if (e && typeof e.reason === 'string') err.reason = e.reason;
+        throw err;
+      }
+    };
+  }
 
   // ─── Kameras im Heimnetz (GateControl with phase 3c step 4, src/services/homeCameras.js; tools/testing/mock-cameras.js) ───
   const cams = mockCameras.install({ opts, perms, hostError });
@@ -3825,7 +3846,10 @@ async function createHost(pluginDir, opts = {}) {
     ...(pl.on ? { places: pl.gcPart(call) } : {}),
     // GateControl ≥ 1.231.0: gc.homeCache only with permissions.homeCache (like the child bootstrap)
     ...(radioOn ? { radio: Object.freeze({ sensors: () => call('radio.sensors', {}),
-      ...(zigbeeOn ? { zigbee: () => call('radio.zigbee', {}), command: (id, set) => call('radio.command', { id, set }) } : {}) }) } : {}),
+      ...(zigbeeOn ? { zigbee: () => call('radio.zigbee', {}), command: (id, set) => call('radio.command', { id, set }) } : {}),
+      ...Object.fromEntries(radioActions.map((k) => [k, k === 'gateways' ? (o) => call('radio.gateways', { ...(o || {}) })
+        : (k === 'touchlinkIdentify' || k === 'touchlinkReset' ? (id, ieee, o) => call('radio.' + k, { ...(o || {}), gatewayId: id, ieee })
+          : (id, o) => call('radio.' + k, { ...(o || {}), gatewayId: id }))])) }) } : {}),
     // gc.cameras only with permissions.cameras and opts.cameras (like the child bootstrap)
     ...(cams.on ? { cameras: cams.gcPart(call) } : {}),
     // gc.transcode only with permissions.transcode and opts.transcode (like the child bootstrap)

@@ -458,3 +458,5 @@ button.ht-sg{cursor:pointer}
 .sh-t-ip,.sh-t-ver{font:600 13px var(--mono)}
 @media (max-width:640px){.sh-t-head{display:none}.sh-t-row{grid-template-columns:28px minmax(0,1fr)}.sh-t-kind,.sh-t-where,.sh-t-ver{grid-column:2}.sh-t-where:empty,.sh-t-ver:empty{display:none}}
 .sh-gw-acts{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+/* Gateway ersetzen (1.27.0): the time left of pairing */
+.sh-r-left{margin:0;font-size:13.5px;font-weight:700;color:var(--accent)}
