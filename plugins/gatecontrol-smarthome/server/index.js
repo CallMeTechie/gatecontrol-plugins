@@ -22,6 +22,11 @@
 //          since 1.24.0 ?server=1 also alarm { available (gc.homeAlarm, GateControl ≥ 1.339.0), gateways [{ id, name }] }
 //          and each Wi-Fi resource's family (shelly / tasmota / tuya) — the trigger "Hausalarm" and its warning
 //     GET  /rules/people               the people for "freigegeben für" / "Mitteilung an" ({ id, username, admin })
+//     since 1.29.0 (Zigbee-Diagnose, server/zigdiag.js): GET /rules… also what_happened (gc.radio.events there) and interval;
+//          a chain on the server with a deCONZ trigger carries deconz { gateway, movable, reason }
+//     POST /rules/:id/to-deconz          „Auf deCONZ verlegen": the chain becomes a deCONZ rule of its gateway
+//     GET  /rules/:id/timeline           „Was ist passiert?": the gateway's events of the chain's Zigbee devices + its protocol
+//   hook zigbeeDiag (GateControl's Zigbee-Diagnose): names and rooms of a gateway's devices, chains to move to deCONZ
 //     GET  /rules/location?gateway_id | ?server=1 · PUT /rules/location { gateway_id | server: true, lat, lon } | { …, location: null }
 //          where a place is (sunrise / sunset)
 //     PUT  /resources/:id { area }      the area ("Bereich") of any resource
@@ -95,6 +100,7 @@ const edgerules = require('./edgerules');
 const serverchains = require('./serverchains');
 const heating = require('./heating');
 const replace = require('./replace');
+const zigdiag = require('./zigdiag');
 /** 1.22.0: a household device (GateControl TV without a person, GateControl ≥ 1.329.0): the house's devices, all of them. */
 const isHousehold = heating.isHousehold;
 const { validApiKey } = require('./deconz');
@@ -912,6 +918,13 @@ async function heatingRoute(req, gc, seg, body) {
   throw fail('NOT_FOUND');
 }
 
+/** What the page of the chains needs of the Zigbee-Diagnose: whether GateControl hands out the gateway's events, the polling interval. */
+async function diagInfo(gc) {
+  let s = {};
+  try { s = (await gc.settings.all()) || {}; } catch { /* defaults */ }
+  return { what_happened: zigdiag.available(gc), interval: Math.max(30, Math.min(3600, Number(s.interval) || 30)) };
+}
+
 async function adminRoute(req, gc, seg) {
   const m = req.method;
   const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
@@ -1078,16 +1091,17 @@ async function adminRoute(req, gc, seg) {
     const serverPlace = (q) => q && (q.server === '1' || q.server === true || q.source === 'server');
     if (seg.length === 1 && m === 'GET') {
       if (req.query && req.query.source === 'server') {
-        const list = await rules.list(gc, 0, 'server');
-        return { json: { ok: true, rules: list, gc_rule_count: list.length, limit_warn: false, cancelSupported: true, location: await edgerules.locationOf(gc, 0) } };
+        // since 1.29.0: a chain with a trigger of deCONZ says so, and whether it can move there (server/zigdiag.js)
+        const list = await zigdiag.annotate(gc, await rules.list(gc, 0, 'server'));
+        return { json: { ok: true, rules: list, gc_rule_count: list.length, limit_warn: false, cancelSupported: true, location: await edgerules.locationOf(gc, 0), ...(await diagInfo(gc)) } };
       }
       if (req.query && req.query.source === 'edge') {
         const gid = gatewayIdQuery(req);
         const list = await rules.list(gc, gid, 'edge');
-        return { json: { ok: true, rules: list, gc_rule_count: list.length, limit_warn: false, cancelSupported: true, location: await edgerules.locationOf(gc, gid) } };
+        return { json: { ok: true, rules: list, gc_rule_count: list.length, limit_warn: false, cancelSupported: true, location: await edgerules.locationOf(gc, gid), ...(await diagInfo(gc)) } };
       }
       const list = await rules.list(gc, gatewayIdQuery(req));
-      return { json: { ok: true, rules: list, gc_rule_count: list.length, limit_warn: rules.limitWarn(list.length), cancelSupported: deconzCaps.cancelSupported } };
+      return { json: { ok: true, rules: list, gc_rule_count: list.length, limit_warn: rules.limitWarn(list.length), cancelSupported: deconzCaps.cancelSupported, ...(await diagInfo(gc)) } };
     }
     if (seg.length === 2 && b === 'gateway-count' && m === 'GET') return { json: { ok: true, ...(await rules.gatewayRuleCount(gc, gatewayIdQuery(req))) } };
     if (seg.length === 2 && b === 'people' && m === 'GET') {
@@ -1156,6 +1170,12 @@ async function adminRoute(req, gc, seg) {
       return { json: { ok: true, rule: await rules.update(gc, id, body.name, body.definition, { quickUsers: body.quick_users }) } };
     }
     if (seg.length === 2 && m === 'DELETE') { await rules.remove(gc, id); return { json: { ok: true } }; }
+    // since 1.29.0 (Zigbee-Diagnose): „Auf deCONZ verlegen" and „Was ist passiert?" (server/zigdiag.js)
+    if (seg.length === 3 && c === 'to-deconz' && m === 'POST') return { json: { ok: true, rule: await zigdiag.move(gc, id) } };
+    if (seg.length === 3 && c === 'timeline' && m === 'GET') {
+      const actorId = req.user && Number.isInteger(req.user.id) ? req.user.id : null;
+      return { json: { ok: true, timeline: await zigdiag.timeline(gc, id, { actorId, interval: (await diagInfo(gc)).interval }) } };
+    }
     if (seg.length === 3 && c === 'enabled' && m === 'POST') {
       if (typeof body.enabled !== 'boolean') throw fail('INVALID');
       return { json: { ok: true, rule: await rules.setEnabled(gc, id, body.enabled) } };
@@ -1246,6 +1266,19 @@ module.exports = {
    * { ok: true, gateway: { id, name, created }, counts } | { ok: false, code } (codes: the host turns them into its
    * messages — an exception would lose the code on the way).
    */
+  /**
+   * Hook zigbeeDiag (GateControl ≥ 1.359.0, tab "Funk" › "Zigbee-Diagnose", ≤ 3 s): names and rooms of a gateway's Zigbee
+   * devices and the chains on the server with a deCONZ trigger → { devices: [{ mac, name, room }], hints: [server_chain] }.
+   */
+  async zigbeeDiag(payload, gc) {
+    try {
+      return await zigdiag.hook(gc, payload);
+    } catch (e) {
+      gc.log.warn('zigbeeDiag failed', (e && (e.code || e.message)) || e);
+      return { devices: [], hints: [] };
+    }
+  },
+
   async connectFromGateway(payload, gc) {
     const p = payload && typeof payload === 'object' ? payload : {};
     if (p.target !== 'gateway' || !Number.isInteger(p.index)) return { ok: false, code: 'INVALID' };

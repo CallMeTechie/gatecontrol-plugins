@@ -12,7 +12,11 @@
    Since 1.24.0 the trigger "Hausalarm" (only at the place "Mehrere Gateways (über Server)", GateControl ≥ 1.339.0: greyed
    out before), the wait step "endet früher bei Entwarnung", the template "Bei Alarm nachts Licht an", the warning for
    Wi-Fi devices (Tuya, Shelly, Tasmota) in such chains, and the protocol entries "ausgelöst durch Hausalarm" /
-   "Entwarnung" / "verspätet, nicht geschaltet". */
+   "Entwarnung" / "verspätet, nicht geschaltet".
+   Since 1.29.0 (Zigbee-Diagnose): „Was ist passiert?" per chain with Zigbee devices (the gateway's events of the last 48 h,
+   GateControl ≥ 1.359.0 — what_happened of the list; without it the button is not there), the hint „läuft am Server mit
+   deCONZ-Auslöser" with „Auf deCONZ verlegen" (one click when all devices hang on the same deCONZ) in the list and the
+   editor, and the deep link ?focus=chain:<id> (the finding „Kette läuft am Server" of GateControl). */
 (function () {
   'use strict';
   var S = window.SH, T = S.T, $ = S.$, $$ = S.$$, el = S.el;
@@ -288,6 +292,8 @@
       src.cancelSupported = data.cancelSupported !== false;
       src.limitWarn = !!data.limit_warn;
       src.location = data.location || null;
+      src.whatHappened = data.what_happened === true;
+      src.interval = Number(data.interval) || 30;
       src.error = false;
     }, function () { src.rules = []; src.error = true; });
   }
@@ -342,6 +348,7 @@
       r.orphaned ? el('div', { class: 'rule-warn', text: T('rules.orphaned_warn') }) : null,
       r.z2m && !r.orphaned ? z2mWarn(r.z2m, src.name, r.z2m_link) : null,
       server && !stopped && !r.orphaned ? wlanListWarn(r.v2, src) : null,
+      server && r.deconz && !r.orphaned ? moveBox(r, src, 'rule-warn zd-move') : null,
       stopped ? el('div', { class: 'rule-crit', text: T('chain.stopped_why', { time: clockOf(r.stopped.at), n: stoppedCount(r.stopped.reason), max: 10 }) }) : null,
       stopped ? null : last,
     ]);
@@ -350,13 +357,14 @@
       btn('chain.log', function () { openLog(r.id, null); }),
       btn('chain.restart', function () { setEnabled(r, true); }),
     ] : [
+      !r.orphaned && hasZigbee(r, src) ? btn('zd.what_btn', function () { openWhat(r, src); }) : null,
       edge && !r.orphaned && r.enabled ? btn('chain.test_btn', function () { openLog(r.id, r); }) : null,
       r.orphaned ? null : btn('rules.edit', function () { if (edge) openEditor(src, r); else openBuilderFor(src, r); }),
       btn('rules.delete', function () { deleteRule(r); }),
     ]);
     var tog = el('button', { type: 'button', class: 'sh-switch' + (r.enabled ? ' on' : ''), role: 'switch', 'aria-checked': r.enabled ? 'true' : 'false', 'aria-label': r.name || '', disabled: r.orphaned }, [el('i')]);
     if (!r.orphaned) tog.addEventListener('click', function () { setEnabled(r, !r.enabled); });
-    return el('div', { class: 'sh-card rule-card' + (r.orphaned ? ' rule-orphaned' : '') + (stopped ? ' is-stopped' : (!r.enabled ? ' is-off' : '')) }, [ic, main, acts, tog]);
+    return el('div', { class: 'sh-card rule-card' + (r.orphaned ? ' rule-orphaned' : '') + (stopped ? ' is-stopped' : (!r.enabled ? ' is-off' : '')), 'data-rule': String(r.id) }, [ic, main, acts, tog]);
   }
   // ── Hausalarm: Wi-Fi devices ──
   /** The Wi-Fi devices (Tuya, Shelly, Tasmota — edge devices of a gateway) a chain with the home alarm switches. */
@@ -1148,6 +1156,7 @@
     if (server) {
       host.appendChild(el('b', { text: T('chain.where_server_title') }));
       host.appendChild(document.createTextNode(' ' + T('chain.where_server')));
+      if (ed.rule && ed.rule.deconz) host.appendChild(moveBox(ed.rule, ed.src, 'zd-move zd-move-ed'));
       return;
     }
     host.appendChild(el('b', { text: T('chain.where_title', { name: ed.src.name }) }));
@@ -1481,6 +1490,186 @@
     });
   }
 
+  // ── Zigbee-Diagnose (1.29.0): „Auf deCONZ verlegen" and „Was ist passiert?" ──
+  /** The resource ids a chain uses (version 1 or 2). */
+  function idsOfRule(r) {
+    var out = [];
+    var d = r.definition || {}; var v = r.v2 || d;
+    var trig = function (t) { if (!t) return; if (t.kind === 'all') (t.parts || []).forEach(trig); else if (t.resourceId != null) out.push(Number(t.resourceId)); };
+    (v.triggers || []).forEach(trig);
+    (d.actions || []).forEach(function (a) { if (a && a.resourceId != null) out.push(Number(a.resourceId)); });
+    (v.steps || []).forEach(function (x) { if (x && x.kind === 'action' && x.resourceId != null) out.push(Number(x.resourceId)); });
+    return out;
+  }
+  /** Does the chain have Zigbee devices (deCONZ or zigbee2mqtt) — and does GateControl hand out the gateway's events? */
+  function hasZigbee(r, src) {
+    if (!src.whatHappened) return false;
+    if (src.type === 'd') return true;
+    return idsOfRule(r).some(function (id) { var x = src.resById && src.resById[id]; return !!x && (x.source === 'deconz' || x.source === 'z2m'); });
+  }
+  /** „Läuft am Server mit deCONZ-Auslöser" + „Auf deCONZ verlegen" (or why not). */
+  function moveBox(r, src, cls) {
+    var d = r.deconz;
+    var box = el('div', { class: cls }, [T('zd.server_hint', { s: src.interval || 30 }) + ' ']);
+    if (d.movable) {
+      box.appendChild(document.createTextNode(T('zd.server_hint_move') + ' '));
+      box.appendChild(el('button', { type: 'button', class: 'btn btn-sm', text: T('zd.move_btn'), on: { click: function () { moveToDeconz(r); } } }));
+    } else box.appendChild(el('span', { class: 'zd-why', text: T('zd.move_no') + ' ' + T('zd.move_no.' + (d.reason || 'none')) }));
+    return box;
+  }
+  function shortName(n) { n = String(n || '').replace(/\s+/g, ' ').trim(); return n.length <= 20 ? n : n.slice(0, 19).trim() + '…'; }
+  function moveToDeconz(r) {
+    var gw = r.deconz && r.deconz.gateway ? r.deconz.gateway.name : '';
+    S.confirm(T('zd.move_confirm', { name: r.name, gw: gw, short: shortName(r.name) }), T('zd.move_btn')).then(function (ok) {
+      if (!ok) return;
+      S.api('POST', 'rules/' + r.id + '/to-deconz', {}).then(function () {
+        S.closeModal('shr-edit-modal'); S.closeModal('shr-what-modal');
+        S.toast(T('zd.moved', { name: r.name }), 'good');
+        return reload();
+      }, function (e) {
+        var d = (e && e.data) || {};
+        var m = /^move_([a-z]+)$/.exec(d.detail || '');
+        if (m) { fail(T('zd.move_no') + ' ' + T('zd.move_no.' + m[1])); return; }
+        if (e && e.status === 409) { showLimit(e.message); return; }
+        fail(e);
+      });
+    });
+  }
+
+  var what = { rule: null, src: null, seq: 0 };
+  function pad(n, w) { return String(n).padStart(w || 2, '0'); }
+  /** "18:02:11,2" (today) or "16.12. 18:02:11,2". */
+  function stamp(iso, tenth) {
+    var d = new Date(iso);
+    if (!isFinite(d)) return '';
+    var t = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + (tenth ? T('chain.decimal') + Math.floor(d.getMilliseconds() / 100) : '');
+    return new Date().toDateString() === d.toDateString() ? t : pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '. ' + t;
+  }
+  function hm(iso) { var d = new Date(iso); return isFinite(d) ? (new Date().toDateString() === d.toDateString() ? '' : pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '. ') + pad(d.getHours()) + ':' + pad(d.getMinutes()) : '?'; }
+  function dur(ms) {
+    if (ms < 10000) return num((Math.round(ms / 100) / 10).toFixed(1)) + ' s';
+    if (ms < 120000) return Math.round(ms / 1000) + ' s';
+    if (ms < 7200000) return Math.round(ms / 60000) + ' min';
+    var h = Math.floor(ms / 3600000); var m = Math.round((ms % 3600000) / 60000);
+    return h + ' h' + (m ? ' ' + m + ' min' : '');
+  }
+  function devLabel(tl, mac) { var d = (tl.devices || []).filter(function (x) { return x.mac === mac; })[0]; return d ? d.name : (mac || '?'); }
+  /** A trigger's or a lamp's report in words. */
+  function valueWords(v) {
+    if (!v || typeof v !== 'object') return T('zd.v.report');
+    var out = [];
+    [['presence', 'motion'], ['open', 'open'], ['water', 'water']].forEach(function (p) { if (typeof v[p[0]] === 'boolean') out.push(T('zd.v.' + p[1] + (v[p[0]] ? '_on' : '_off'))); });
+    if (typeof v.buttonevent === 'number') out.push(T('zd.v.button', { n: Math.floor(v.buttonevent / 1000) || v.buttonevent }) + ' (' + v.buttonevent + ')');
+    if (typeof v.on === 'boolean') out.push(T(v.on ? 'zd.v.on' : 'zd.v.off'));
+    if (typeof v.bri === 'number') out.push(T('zd.v.bri', { n: Math.round(v.bri / 2.54) }));
+    return out.length ? out.join(', ') : T('zd.v.report');
+  }
+  var VERDICT = { ok: 'is-good', late: 'is-warn', noack: 'is-crit', unreach: 'is-crit', norule: 'is-warn', norun: 'is-crit', cond: '', pending: 'is-info', sent: 'is-info' };
+  function itemLine(tl, x, ep) {
+    var dev = devLabel(tl, x.mac);
+    var delta = x.ms != null && x.k !== 'run' ? ' ' : '';
+    var txt; var w = false;
+    if (x.k === 'trigger') txt = T('zd.i.trigger', { dev: dev, what: valueWords(x.value) });
+    else if (x.k === 'rule') txt = T('zd.i.rule');
+    else if (x.k === 'run') {
+      if (x.ms != null && x.ms > 5000 && tl.place === 'server') { txt = T('zd.i.run_late', { d: dur(x.ms) }); w = true; }
+      else txt = T(x.result === 'skip' || x.result === 'cancel' || x.result === 'stopped' || x.result === 'error' || x.result === 'partial' ? 'zd.i.run_' + x.result : 'zd.i.run');
+    } else if (x.k === 'state') txt = T('zd.i.state', { dev: dev, what: valueWords(x.value) });
+    else if (x.k === 'cmd') txt = T('zd.i.cmd', { dev: dev });
+    else if (x.k === 'noack') { w = true; txt = x.group ? T('zd.i.noack_group', { time: x.last ? hm(x.last) : '?' }) : (x.last ? T('zd.i.noack', { dev: dev, time: hm(x.last) }) : T('zd.i.noack_never', { dev: dev })); }
+    else if (x.k === 'unreach') { w = true; txt = T('zd.i.unreach', { dev: dev }); }
+    else if (x.k === 'pending') { w = true; txt = T('zd.i.pending', { time: stamp(x.t) }); }
+    else txt = x.k;
+    var kids = [el('span', { class: 'ms', text: stamp(x.t, true) }), txt];
+    if (x.ms != null && (x.k === 'state' || x.k === 'cmd')) kids.push(el('span', { class: 'zd-delta', text: delta + dur(x.ms) }));
+    return el('li', { class: w ? 'w' : '' }, kids);
+  }
+  function sayOf(tl, ep) {
+    if (ep.verdict === 'norun' && tl.place === 'server') return T('zd.say.norun_server', { s: tl.interval || 30 });
+    if (['late', 'noack', 'unreach', 'norule', 'norun', 'cond', 'sent'].indexOf(ep.verdict) >= 0) return T('zd.say.' + ep.verdict);
+    return '';
+  }
+  function renderWhat(tl) {
+    var list = S.clear($('#shr-w-list'));
+    var errs = S.clear($('#shr-w-errors'));
+    var devs = S.clear($('#shr-w-dev-list'));
+    $('#shr-w-devs').hidden = true;
+    if (!tl.available) { errs.appendChild(el('div', { class: 'banner banner-warn', text: T('zd.unavailable') })); return; }
+    if (!tl.zigbee) { emptyMsg(list, T('zd.no_zigbee')); return; }
+    (tl.gateways || []).forEach(function (g) {
+      if (!g.error) return;
+      var gw = g.name || T('zd.gw_unnamed', { id: g.id });
+      var txt = g.error === 'unknown' ? T('zd.gw_err.unknown', { list: (g.devices || []).map(function (m) { return T('chain.quote', { n: devLabel(tl, m) }); }).join(', ') }) : T('zd.gw_err.' + g.error, { gw: gw });
+      errs.appendChild(el('div', { class: 'banner banner-warn', text: txt }));
+    });
+    (tl.devices || []).forEach(function (d) {
+      var gap = (tl.gaps || []).filter(function (g) { return g.mac === d.mac && !g.to; })[0];
+      devs.appendChild(el('li', { class: gap ? 'is-gap' : '' }, [
+        el('span', { class: 'sh-pill' + (d.role === 'trigger' ? ' is-info' : ''), text: T(d.role === 'trigger' ? 'zd.role_trigger' : 'zd.role_action') }),
+        el('b', { text: d.name }),
+        el('span', { class: 'sh-sub', text: d.last ? T('zd.last_heard', { time: stamp(d.last) }) : T('zd.never_heard') }),
+      ]));
+    });
+    $('#shr-w-devs').hidden = !(tl.devices || []).length;
+    // the runs and the long silences of the triggering devices, newest first
+    var rows = (tl.episodes || []).map(function (ep) { return { at: Date.parse(ep.at), ep: ep }; });
+    (tl.gaps || []).forEach(function (g) { rows.push({ at: Date.parse(g.to || new Date().toISOString()), gap: g }); });
+    rows.sort(function (a, b) { return b.at - a.at; });
+    if (!(tl.episodes || []).length) emptyMsg(list, T('zd.empty'));
+    rows.forEach(function (row) {
+      if (row.gap) {
+        var g = row.gap; var dev = devLabel(tl, g.mac);
+        list.appendChild(el('div', { class: 'zd-gap' }, [g.to ? T('zd.gap', { dev: dev, d: dur(Date.parse(g.to) - Date.parse(g.from)), from: hm(g.from), to: hm(g.to) }) : T('zd.gap_open', { dev: dev, from: hm(g.from) })]));
+        return;
+      }
+      var ep = row.ep;
+      var ol = el('ol', { class: 'timeline zd-tl' }, ep.items.map(function (x) { return itemLine(tl, x, ep); }));
+      var say = sayOf(tl, ep);
+      list.appendChild(el('div', { class: 'sh-card zd-ep' }, [
+        el('div', { class: 'zd-ep-head' }, [el('span', { class: 'zd-ep-time', text: stamp(ep.at) }), el('span', { class: 'sh-pill ' + (VERDICT[ep.verdict] || ''), text: T('zd.p.' + ep.verdict) })]),
+        ep.notrigger ? el('div', { class: 'rule-note', text: T('zd.say.notrigger') }) : null,
+        ol,
+        say ? el('div', { class: 'zd-say' + (VERDICT[ep.verdict] === 'is-crit' ? ' is-crit' : ''), text: say }) : null,
+      ]));
+    });
+    if (tl.more) list.appendChild(el('div', { class: 'rule-note', text: T('zd.more') }));
+  }
+  function loadWhat() {
+    var r = what.rule; if (!r) return;
+    var seq = ++what.seq;
+    S.clear($('#shr-w-errors')); $('#shr-w-devs').hidden = true;
+    emptyMsg(S.clear($('#shr-w-list')), T('zd.loading'));
+    S.api('GET', 'rules/' + r.id + '/timeline').then(function (res) {
+      if (seq === what.seq) renderWhat(res.timeline || {});
+    }, function (e) {
+      if (seq !== what.seq) return;
+      S.clear($('#shr-w-list'));
+      $('#shr-w-errors').appendChild(el('div', { class: 'banner banner-warn', text: (e && e.message) || T('common.error') }));
+    });
+  }
+  function openWhat(r, src) {
+    what.rule = r; what.src = src;
+    $('#shr-w-title').textContent = T('zd.title', { name: r.name || '' });
+    $('#shr-w-log').hidden = !isChainSrc(src);
+    var mv = $('#shr-w-move');
+    var host = S.clear($('#shr-w-move-text'));
+    mv.hidden = !(src.type === 's' && r.deconz);
+    if (!mv.hidden) host.appendChild(moveBox(r, src, 'zd-move'));
+    S.openModal('shr-what-modal', '#shr-w-reload');
+    loadWhat();
+  }
+  /** GateControl's „Kette öffnen" (finding „Kette läuft am Server"): ?focus=chain:<id> — the card, highlighted. */
+  var focusChain = (function () { try { var f = new URLSearchParams(location.search).get('focus'); var m = /^chain:(\d{1,10})$/.exec(f || ''); return m ? Number(m[1]) : null; } catch (e) { return null; } }());
+  function showFocus() {
+    if (!focusChain) return;
+    var id = focusChain; focusChain = null;
+    var card = $('#shr-list .rule-card[data-rule="' + id + '"]');
+    if (!card) { S.toast(T('zd.focus_missing'), 'warn'); return; }
+    card.classList.add('is-focus');
+    try { card.scrollIntoView({ block: 'center' }); } catch (e) { /* old browser */ }
+    setTimeout(function () { card.classList.remove('is-focus'); }, 4000);
+  }
+
   // ── Wiring ──
   $('#shr-new').addEventListener('click', function () {
     var src = sources[current];
@@ -1540,6 +1729,8 @@
   });
   $('#shr-e-save').addEventListener('click', saveChain);
   $('#shr-e-test-btn').addEventListener('click', testDraft);
+  $('#shr-w-reload').addEventListener('click', loadWhat);
+  $('#shr-w-log').addEventListener('click', function () { var r = what.rule; S.closeModal('shr-what-modal'); if (r) openLog(r.id, null); });
 
-  loadGateways().then(reload, function () { emptyMsg(S.clear($('#shr-list')), T('load_error')); });
+  loadGateways().then(reload, function () { emptyMsg(S.clear($('#shr-list')), T('load_error')); }).then(showFocus);
 }());

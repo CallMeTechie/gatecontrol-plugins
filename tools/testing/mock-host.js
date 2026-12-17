@@ -3524,7 +3524,8 @@ async function createHost(pluginDir, opts = {}) {
   // touchlinkScan / touchlinkResult / touchlinkIdentify / touchlinkReset / connectSmarthome). Opt-in: opts.radio.actions
   // { <name>: (gatewayId?, …, o) => result (may throw { code, reason }) } — only the names given exist (like an older
   // host, which has none). `o.actorId` must be an administrator of opts.users (GateControl also wants his request in flight).
-  const RADIO_ACTIONS = ['gateways', 'pair', 'pairState', 'touchlinkScan', 'touchlinkResult', 'touchlinkIdentify', 'touchlinkReset', 'connectSmarthome'];
+  // GateControl ≥ 1.359.0 (Zigbee-Diagnose): events (gatewayId, { actorId, since?, ieee?, limit? }) → { gateway, events }.
+  const RADIO_ACTIONS = ['gateways', 'pair', 'pairState', 'touchlinkScan', 'touchlinkResult', 'touchlinkIdentify', 'touchlinkReset', 'connectSmarthome', 'events'];
   const radioActions = radioOn && opts.radio.actions && typeof opts.radio.actions === 'object'
     ? RADIO_ACTIONS.filter((k) => typeof opts.radio.actions[k] === 'function') : [];
   for (const k of radioActions) {
@@ -3532,7 +3533,8 @@ async function createHost(pluginDir, opts = {}) {
       const a = args && typeof args === 'object' ? args : {};
       const actor = (opts.users || [DEFAULT_USER]).find((u) => u.id === a.actorId);
       if (!actor || actor.role !== 'admin') throw hostError('ERR_FORBIDDEN', 'only an administrator, in a request of his to this plugin');
-      const o = { actorId: a.actorId, ...(a.seconds !== undefined ? { seconds: a.seconds } : {}), ...(typeof a.name === 'string' ? { name: a.name } : {}) };
+      const o = { actorId: a.actorId, ...(a.seconds !== undefined ? { seconds: a.seconds } : {}), ...(typeof a.name === 'string' ? { name: a.name } : {}),
+        ...(k === 'events' ? Object.fromEntries(['since', 'ieee', 'limit'].filter((x) => a[x] !== undefined).map((x) => [x, a[x]])) : {}) };
       const rest = k === 'gateways' ? [o] : (k === 'touchlinkIdentify' || k === 'touchlinkReset' ? [a.gatewayId, a.ieee, o] : [a.gatewayId, o]);
       try { return await opts.radio.actions[k](...rest); } catch (e) {
         const err = hostError((e && e.code) || 'ERR_RADIO_FAILED', (e && e.message) || 'failed');
@@ -4607,6 +4609,11 @@ async function createHost(pluginDir, opts = {}) {
       const out = await hook('connectFromGateway', payload);
       return Object.assign({}, out && typeof out === 'object' ? out : { ok: false }, { supported: true });
     },
+    /**
+     * zigbeeDiag hook (GateControl ≥ 1.359.0, tab "Funk" › "Zigbee-Diagnose"): { gatewayId, devices: [{ mac, name }] }
+     * → the plugin's answer, or null without the hook (GateControl then shows deCONZ's names and no rooms)
+     */
+    zigbeeDiag: async (payload) => (typeof plugin.zigbeeDiag === 'function' ? hook('zigbeeDiag', payload) : null),
     /** keys stored with gc.settings.setSecret */
     secrets,
     /** req = { method, path, query, body, user, lang } (defaults filled in); returns { status, json | html … } */
