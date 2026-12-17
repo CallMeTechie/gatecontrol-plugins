@@ -3,6 +3,37 @@
 Phoscon/deCONZ-Integration als GateControl-Plugin – bisher fest in GateControl eingebaut; seit 1.7.0 auch Shelly und
 Tasmota über ein GateControl-Gateway.
 
+## 1.29.0
+
+Zigbee-Diagnose: das Smart-Home-Teil zum Bereich „Zigbee-Diagnose“ im Reiter „Funk“ von GateControl (GateControl 1.359.0,
+Gateway 1.67.0 mit `radio-diag`). Feature-Erkennung (`gc.radio.events`, Hook optional): `gatecontrol` bleibt `>=1.326.0`,
+`edge.minGateway` bleibt 1.49.0.
+
+- **Hook `zigbeeDiag({ gatewayId, devices })`** (`server/zigdiag.js`) → `{ devices: [{ mac, name, room }], hints }`: Geräte
+  über die IEEE (deCONZ `uniqueid`, zigbee2mqtt-Ressourcen genau dieses GateControl-Gateways); Raum = Bereich der Ressourcen
+  des Geräts, bei einer Lampe ohne Bereich die einzige deCONZ-Gruppe, in der sie steht. `hints`: eingeschaltete Ketten am
+  Server mit einem Auslöser des deCONZ-Gateways dieser Geräte → `{ code: 'server_chain', chain: { id, name }, path:
+  '#chain:<id>' }` (Befund „Kette läuft am Server“). Fehler → leere Antwort.
+- **„Auf deCONZ verlegen“:** `GET /rules?source=server` trägt je Kette mit deCONZ-Auslöser `deconz { gateway, movable,
+  reason }`; `POST /rules/:id/to-deconz` macht daraus eine deCONZ-Regel des Gateways (`rules.create`, wie der Builder:
+  ein Auslöser Bewegung/Kontakt/Wasser/Temperatur ohne „seit“, höchstens ein festes Zeitfenster, Schalten/Dimmen von
+  Lampe, Steckdose, Gruppe, Szene, höchstens eine Wartezeit in ganzen Minuten vor einem einzigen Schritt → `delay`,
+  `retrigger` restart/ignore/cancel → reset/ignore/cancel; Name auf 20 Zeichen gekürzt; ausgeschaltet bleibt
+  ausgeschaltet) und entfernt die Kette am Server. Sonst `SMARTHOME_RULE_INVALID` mit `detail` `move_devices|trigger|
+  triggers|conditions|steps|quick|used`. Liste und Editor zeigen den Hinweis „deCONZ-Geräte nur alle n s“ mit Knopf oder
+  Grund.
+- **„Was ist passiert?“:** `GET /rules/:id/timeline` (nur Admins, mit der anfragenden Person als `actorId`) holt
+  `gc.radio.events` der Zigbee-Geräte der Kette (Auslöser, geschaltete Geräte, Lampen einer Gruppe/Szene; ≤ 32 je
+  Gateway; deCONZ-Gateway → GateControl-Gateway über `gc.radio.gateways` `smarthome.index`), bei deCONZ-Regeln zusätzlich
+  die Regel-Ereignisse (`rule` = `deconz_rule_id`), und verbindet sie mit `rule_runs`: Abläufe mit Auslöser → Regel/Lauf
+  (Δ, „am Server x s später“) → Rückmeldung (`state` in 5 s nach Wartezeit; Gruppe: erste Lampe) bzw. `noack` mit
+  „zuletzt gesehen“, `unreach`; Läufe/Regeln ohne Auslöser; Lücken > 2 h der Auslöser; zigbee2mqtt nur `cmd` (keine
+  Bestätigung → „Befehl gesendet“). `what_happened` und `interval` in `GET /rules…`; ohne `gc.radio.events` kein Knopf.
+- Seite „Logikketten“: Knopf „Was ist passiert?“ bei Ketten mit Zigbee-Geräten, Dialog mit Geräten („zuletzt gehört“),
+  Abläufen (Pille je Ergebnis, Erklärung), Lücken, „Grenzen der Zeitleiste“, „Protokoll der Kette“; Deep-Link
+  `?focus=chain:<id>` hebt die Kette hervor. Texte DE/EN, Handbuch „Was ist passiert? und Zigbee-Diagnose“, „Neu in 1.29.0“.
+- Mock-Host: `gc.radio.events` (Opt-in `opts.radio.actions.events`), `host.zigbeeDiag()`. Tests `test/zigbee_diag.test.js`.
+
 ## 1.28.0
 
 Shelly und Tasmota, die sich am MQTT-Broker des Gateways melden, übernimmt das Plugin von selbst – auch mit einem Konto,

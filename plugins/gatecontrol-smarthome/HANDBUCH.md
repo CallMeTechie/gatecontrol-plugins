@@ -1,4 +1,4 @@
-<!-- version: 1.28.0 -->
+<!-- version: 1.29.0 -->
 # Smart Home
 
 ## Was das Plugin kann
@@ -25,6 +25,7 @@
 - Für Tuya: die bestätigten zusätzlichen Rechte des Gateways und einmal einen Tuya-IoT-Zugang oder eine devices.json von tinytuya ([Tuya](#tuya)).
 - Für zigbee2mqtt in Logikketten am Gateway (ab 1.15.0): ab Gateway 1.46.0 und die Bestätigung unter **Gateways › Gateway › Edge-Plugins** ([zigbee2mqtt am Gateway](#logikketten-z2m)).
 - Für den Auslöser „Hausalarm“ (ab 1.24.0): GateControl **1.339.0** oder neuer mit eingerichtetem WLAN-Wächter ([Hausalarm](#logikketten-hausalarm)). Mit einem älteren GateControl läuft alles andere wie bisher, der Knopf ist dann ausgegraut.
+- Für „Was ist passiert?“ (ab 1.29.0): GateControl **1.359.0** oder neuer und ein Gateway **1.67.0** oder neuer ([Zigbee-Diagnose](#zigbee-diagnose)). Mit einem älteren GateControl fehlt nur dieser Knopf.
 
 ## Einrichten
 
@@ -203,7 +204,7 @@ Auch Geräte von zigbee2mqtt am selben Gateway – Lichter, Steckdosen, Schalter
 
 ### Ketten über mehrere Gateways (läuft am Server) {#logikketten-server}
 
-Wählst du im Editor als Ort **„Mehrere Gateways (über Server)“**, kannst du Geräte aller Gateways verbinden – auch deCONZ und Geräte von zigbee2mqtt (Lichter, Steckdosen, Rollläden, Sensoren) sowie Bluetooth-Sensoren. Geräte von zigbee2mqtt eines Gateways gehen seit 1.15.0 auch in Ketten an diesem Gateway ([zigbee2mqtt am Gateway](#logikketten-z2m)); hier verbindest du sie mit Geräten anderer Gateways. Die Box oben wird gelb, die Kette trägt die gelbe Pille **„läuft am Server“**. Solche Ketten laufen nicht offline: Ohne Server oder mit einem getrennten Gateway passiert nichts. Sie reagieren mit 2–3 Sekunden Verzögerung, deCONZ-Geräte mit dem Abfrageintervall – der [Hausalarm](#logikketten-hausalarm) ohne Verzögerung. Taster gehen nur in Ketten an ihrem Gateway. Testlauf, Protokoll, Bremse und Schleifenprüfung gelten wie am Gateway. Für die Sonne nimmt der Server den eigenen Standort oder den eines Gateways.
+Wählst du im Editor als Ort **„Mehrere Gateways (über Server)“**, kannst du Geräte aller Gateways verbinden – auch deCONZ und Geräte von zigbee2mqtt (Lichter, Steckdosen, Rollläden, Sensoren) sowie Bluetooth-Sensoren. Geräte von zigbee2mqtt eines Gateways gehen seit 1.15.0 auch in Ketten an diesem Gateway ([zigbee2mqtt am Gateway](#logikketten-z2m)); hier verbindest du sie mit Geräten anderer Gateways. Die Box oben wird gelb, die Kette trägt die gelbe Pille **„läuft am Server“**. Solche Ketten laufen nicht offline: Ohne Server oder mit einem getrennten Gateway passiert nichts. Sie reagieren mit 2–3 Sekunden Verzögerung, deCONZ-Geräte mit dem Abfrageintervall – der [Hausalarm](#logikketten-hausalarm) ohne Verzögerung. Taster gehen nur in Ketten an ihrem Gateway. Testlauf, Protokoll, Bremse und Schleifenprüfung gelten wie am Gateway. Für die Sonne nimmt der Server den eigenen Standort oder den eines Gateways. Eine solche Kette mit deCONZ-Auslöser lässt sich oft mit einem Klick **auf deCONZ verlegen** ([Zigbee-Diagnose](#zigbee-diagnose)).
 
 ### Hausalarm als Auslöser (ab 1.24.0) {#logikketten-hausalarm}
 
@@ -226,6 +227,23 @@ Erkennt der **WLAN-Wächter** von GateControl einen Angriff oder Ausfall, kann e
 ### Von Hand (App): Ketten als Schnellaktion {#logikketten-app}
 
 Der Auslöser **„+ Von Hand (App)“** macht eine Kette zur Schnellaktion „Starten“ in den GateControl-Apps (z. B. „Gute Nacht“). Administratoren dürfen sie immer starten; Personen aus dem Portal nur, wenn du sie im Editor dafür **freigibst**. „Nur wenn“ gilt auch beim Start aus der App. Im Protokoll steht der Lauf als „aus der App“.
+
+### Was ist passiert? und Zigbee-Diagnose (ab 1.29.0) {#zigbee-diagnose}
+
+GateControl prüft im Reiter **Gateways › Gateway › Funk › „Zigbee-Diagnose“**, wie gut das Zigbee-Netz läuft (GateControl 1.359.0, Gateway 1.67.0). Smart Home liefert dafür die **Namen und Räume** der Geräte – der Raum ist der **Bereich** eines Geräts, bei einer Lampe ohne Bereich die deCONZ-Gruppe, in der sie als einzige steht. Daraus erkennt die Diagnose etwa „Kein fester Router im Wintergarten“. Trag darum bei Bewegungsmeldern, Schaltern und Kontakten einen Bereich ein.
+
+**„Was ist passiert?“** Bei jeder Kette mit Zigbee-Geräten (deCONZ, zigbee2mqtt) steht dieser Knopf in **Logikketten**. Er zeigt die letzten 48 Stunden als Zeitleiste, neueste zuerst:
+
+- **Auslöser empfangen** – z. B. „Schalter Küche: Taste 1 gedrückt (am Gateway empfangen)“ mit der Uhrzeit auf die Zehntelsekunde.
+- **Regel / Kette ausgelöst** – bei deCONZ „Regel ausgelöst“ (deCONZ meldet das auf die Sekunde), bei Ketten am Gateway und am Server der Lauf aus dem Protokoll. Sieht eine Kette am Server die Bewegung erst Sekunden später, steht das dabei („Kette am Server sieht es 28 s später“).
+- **Gerät hat reagiert** – „Küchenlicht meldet „an“ 0,4 s“. Kommt in 5 Sekunden nichts, steht dort „keine Rückmeldung in 5 s. Zuletzt gesehen …“ und darunter, was das heißt: Der Auslöser kam an, der Befehl ging raus, die Lampe hat ihn nicht bestätigt – der Weg zur Lampe ist gestört. „nicht erreichbar“ heißt meist: ohne Strom (Wandschalter?).
+- **Lange Lücken:** Hat ein auslösendes Gerät über 2 Stunden nichts gesendet, markiert die Zeitleiste die Lücke; oben steht bei jedem Gerät, wann es zuletzt etwas gesendet hat.
+
+Die Einträge speichert nur das Gateway (48 Stunden, im Arbeitsspeicher); GateControl holt sie nur, wenn du sie ansiehst. Die Zeitleiste sehen nur Administratoren. Ohne GateControl 1.359.0 gibt es den Knopf nicht; ein Gateway vor 1.67.0 meldet „zu alt“.
+
+**Grenzen – ehrlich:** Ein Tastendruck, der nie ankam, hinterlässt keine Spur. „Regel ausgelöst“ kennt deCONZ nur auf die Sekunde; sehr schnelle Wiederholungen fasst die Zeitleiste zusammen. „Meldet an“ gibt es nur von Lampen, die ihren Zustand zurückmelden (fast alle von Hue, IKEA, Ledvance); bei Gruppen zählt die erste Lampe, die antwortet. Ein direkt an Lampen gekoppelter Schalter funkt an deCONZ vorbei – dann sieht man nur die Lampe. Mit zigbee2mqtt zeigt die Zeitleiste nur die Befehle, die das Gateway schickt.
+
+**„Auf deCONZ verlegen“:** Eine Kette am Server mit einem Auslöser von deCONZ sieht deCONZ-Geräte nur im Abfrageintervall (Standard 30 s): Eine kurze Bewegung kann zu spät kommen oder ganz durchrutschen. Die Liste und der Editor sagen das bei solchen Ketten. Hängen alle Geräte der Kette am selben deCONZ-Gateway und kann deCONZ, was sie tut, wird sie mit **einem Klick** zur deCONZ-Regel – dann schaltet deCONZ direkt, ohne Server und ohne Wartezeit. deCONZ kann: **einen** Auslöser (Bewegung, Kontakt, Wasser, Temperatur – ohne „seit X min“), als „Nur wenn“ höchstens **ein festes Zeitfenster**, als „Dann“ Schalten und Dimmen von Lampen, Steckdosen, Gruppen und Szenen, davor höchstens **eine Wartezeit in ganzen Minuten** vor einem einzigen Schritt. Der Name wird auf 20 Zeichen gekürzt; die Kette am Server und ihr Protokoll entfallen. Geht es nicht, steht der Grund daneben (z. B. „eine andere Kette startet sie“). GateControl zeigt solche Ketten in der Diagnose als Befund „Kette läuft am Server“.
 
 ## Heizung {#heizung}
 
@@ -325,6 +343,9 @@ Jeder Raum ist eine Karte: Ist-Temperatur, Ventil, Fenster, Feuchte und Batterie
 
 ## Häufige Fragen / Fehlersuche
 
+**Ein Schalter oder Bewegungsmelder schaltet manchmal nicht.**
+In **Logikketten** bei der Kette auf **„Was ist passiert?“** gehen ([Zigbee-Diagnose](#zigbee-diagnose)): Fehlt der Auslöser, kam der Funk nie an; fehlt „Regel ausgelöst“, lag es an der Regel; meldet die Lampe nichts, ist der Weg zur Lampe gestört. Steht bei der Kette „läuft am Server“ mit deCONZ-Auslöser: „Auf deCONZ verlegen“.
+
 **Das alte Phoscon-Gateway ist kaputt, das neue ist da – wie ziehen die Geräte um?**
 Mit „Gateway ersetzen“ ([Gateway ersetzen](#gateway-ersetzen)). Ist das alte seit über 2 Tagen nicht erreichbar, schlägt die Seite es selbst vor.
 
@@ -381,6 +402,12 @@ Es wurde in der Tuya-App neu gekoppelt: „Key neu holen“ ([Tuya](#tuya)).
 
 **„Access ID oder Access Secret passt nicht“ / „Das Tuya-Projekt darf das nicht“.**
 Werte aus der Projektübersicht kopieren und das Rechenzentrum deines App-Kontos wählen; im Projekt „IoT Core“ und „Authorization“ abonnieren bzw. verlängern und das App-Konto verknüpfen. Die Fehlernummer der Tuya-Cloud steht in Klammern dahinter.
+
+## Neu in 1.29.0
+
+- **„Was ist passiert?“ je Kette** (GateControl 1.359.0, Gateway 1.67.0): Zeitleiste der letzten 48 Stunden – Auslöser empfangen, Regel oder Kette ausgelöst, Gerät hat reagiert, mit Zeiten, fehlenden Rückmeldungen und langen Lücken ([Zigbee-Diagnose](#zigbee-diagnose)).
+- **„Auf deCONZ verlegen“:** Ketten am Server mit deCONZ-Auslöser sagen, dass sie deCONZ-Geräte nur im Abfrageintervall sehen, und werden mit einem Klick zur deCONZ-Regel, wenn alle Geräte am selben deCONZ hängen.
+- **Räume für die Zigbee-Diagnose** von GateControl: Namen und Bereiche der Geräte, Hinweis auf Ketten am Server.
 
 ## Neu in 1.28.0
 

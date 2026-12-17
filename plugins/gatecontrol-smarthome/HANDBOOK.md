@@ -1,4 +1,4 @@
-<!-- version: 1.28.0 -->
+<!-- version: 1.29.0 -->
 # Smart Home
 
 ## What the plugin does
@@ -25,6 +25,7 @@
 - For Tuya: the confirmed additional rights of the gateway and, once, a Tuya IoT access or a devices.json of tinytuya ([Tuya](#tuya)).
 - For zigbee2mqtt in logic chains on the gateway (since 1.15.0): from gateway 1.46.0, and the confirmation under **Gateways › gateway › Edge plugins** ([zigbee2mqtt on the gateway](#logikketten-z2m)).
 - For the trigger “Home alarm” (from 1.24.0): GateControl **1.339.0** or newer with the Wi-Fi watcher set up ([Home alarm](#logikketten-hausalarm)). With an older GateControl everything else works as before; the button is greyed out.
+- For “What happened?” (since 1.29.0): GateControl **1.359.0** or newer and a gateway **1.67.0** or newer ([Zigbee diagnosis](#zigbee-diagnose)). With an older GateControl only this button is missing.
 
 ## Setting up
 
@@ -203,7 +204,7 @@ zigbee2mqtt devices behind the same gateway – lights, plugs, switches with sev
 
 ### Chains across several gateways (runs on the server) {#logikketten-server}
 
-Choose **“Several gateways (through the server)”** as the place in the editor to connect devices of all gateways – deCONZ and devices of zigbee2mqtt (lights, plugs, shutters, sensors) and Bluetooth sensors too. Since 1.15.0 the zigbee2mqtt devices of a gateway also go into chains on that gateway ([zigbee2mqtt on the gateway](#logikketten-z2m)); here you connect them with devices of other gateways. The box at the top turns yellow, the chain carries the yellow pill **“runs on the server”**. Such chains do not run offline: without the server or with a gateway disconnected nothing happens. They react with a delay of 2–3 seconds, deCONZ devices with the polling interval – the [home alarm](#logikketten-hausalarm) without delay. Buttons only work in chains on their gateway. Test run, protocol, brake and loop check work as on a gateway. For the sun the server takes its own location or a gateway's.
+Choose **“Several gateways (through the server)”** as the place in the editor to connect devices of all gateways – deCONZ and devices of zigbee2mqtt (lights, plugs, shutters, sensors) and Bluetooth sensors too. Since 1.15.0 the zigbee2mqtt devices of a gateway also go into chains on that gateway ([zigbee2mqtt on the gateway](#logikketten-z2m)); here you connect them with devices of other gateways. The box at the top turns yellow, the chain carries the yellow pill **“runs on the server”**. Such chains do not run offline: without the server or with a gateway disconnected nothing happens. They react with a delay of 2–3 seconds, deCONZ devices with the polling interval – the [home alarm](#logikketten-hausalarm) without delay. Buttons only work in chains on their gateway. Test run, protocol, brake and loop check work as on a gateway. For the sun the server takes its own location or a gateway's. Such a chain with a deCONZ trigger can often be **moved to deCONZ** with one click ([Zigbee diagnosis](#zigbee-diagnose)).
 
 ### Home alarm as a trigger (from 1.24.0) {#logikketten-hausalarm}
 
@@ -226,6 +227,23 @@ When GateControl's **WLAN-Wächter** (Wi-Fi watcher) detects an attack or an out
 ### By hand (app): chains as quick actions {#logikketten-app}
 
 The trigger **“+ By hand (app)”** makes a chain a quick action “Start” in the GateControl apps (e.g. “Good night”). Administrators may always start it; people of the portal only when you **release** it for them in the editor. “Only if” applies when started from the app too. The protocol shows the run as “from the app”.
+
+### What happened? and Zigbee diagnosis (since 1.29.0) {#zigbee-diagnose}
+
+GateControl checks in the tab **Gateways › gateway › Radio › “Zigbee diagnosis”** how well the Zigbee network runs (GateControl 1.359.0, gateway 1.67.0). Smart Home gives it the **names and rooms** of the devices – the room is a device's **area**, for a lamp without one the deCONZ group it is the only member of. From that the diagnosis finds e.g. “No fixed router in the conservatory”. So give motion sensors, switches and contacts an area.
+
+**“What happened?”** Every chain with Zigbee devices (deCONZ, zigbee2mqtt) has this button in **Logic chains**. It shows the last 48 hours as a timeline, newest first:
+
+- **Trigger received** – e.g. “Kitchen switch: button 1 pressed (received at the gateway)” with the time to a tenth of a second.
+- **Rule / chain triggered** – with deCONZ “Rule triggered” (deCONZ reports it to the second), with chains on the gateway and on the server the run from the log. If a chain on the server sees the motion only seconds later, it says so (“Chain on the server sees it 28 s later”).
+- **Device reacted** – “Kitchen light reports “on” 0.4 s”. If nothing comes within 5 seconds it says “no answer within 5 s. Last seen …” and below what that means: the trigger arrived, the command went out, the lamp did not confirm it – the way to the lamp is disturbed. “not reachable” mostly means: without power (wall switch?).
+- **Long silences:** if a triggering device sent nothing for over 2 hours, the timeline marks the gap; at the top each device says when it last sent anything.
+
+Only the gateway stores the entries (48 hours, in memory); GateControl fetches them only when you look. Only administrators see the timeline. Without GateControl 1.359.0 the button is not there; a gateway before 1.67.0 says “too old”.
+
+**Limits – honestly:** a button press that never arrived leaves no trace. deCONZ knows “Rule triggered” only to the second; very fast repetitions are merged. “Reports on” only comes from lamps that report their state back (almost all of Hue, IKEA, Ledvance); for groups the first lamp that answers counts. A switch bound directly to lamps bypasses deCONZ – then you only see the lamp. With zigbee2mqtt the timeline only shows the commands the gateway sends.
+
+**“Move to deCONZ”:** a chain on the server with a trigger of deCONZ sees deCONZ devices only at the polling interval (default 30 s): a short motion may come too late or slip through entirely. The list and the editor say so for such chains. If all devices of the chain are on the same deCONZ gateway and deCONZ can do what it does, **one click** makes it a deCONZ rule – then deCONZ switches directly, without the server and without waiting. deCONZ can do: **one** trigger (motion, contact, water, temperature – without “for X min”), as “Only if” at most **one fixed time window**, as “Then” switching and dimming lamps, plugs, groups and scenes, before them at most **one wait in whole minutes** before a single step. The name is shortened to 20 characters; the chain on the server and its log go away. If it is not possible, the reason is shown next to it (e.g. “another chain starts it”). GateControl shows such chains in the diagnosis as the finding “Chain runs on the server”.
 
 ## Heating {#heizung}
 
@@ -325,6 +343,9 @@ Every room is a card: temperature, valve, window, humidity and battery, below th
 
 ## FAQ / troubleshooting
 
+**A switch or motion sensor sometimes does not switch.**
+In **Logic chains** open **“What happened?”** at the chain ([Zigbee diagnosis](#zigbee-diagnose)): if the trigger is missing, the radio never got there; if “Rule triggered” is missing, the rule was the cause; if the lamp reports nothing, the way to the lamp is disturbed. If the chain says “runs on the server” with a deCONZ trigger: “Move to deCONZ”.
+
 **The old Phoscon gateway is broken and the new one is there – how do the devices move?**
 With “Replace gateway” ([Replacing a gateway](#gateway-ersetzen)). When the old one has been unreachable for over 2 days, the page proposes it itself.
 
@@ -381,6 +402,12 @@ It was paired anew in the Tuya app: “Fetch key again” ([Tuya](#tuya)).
 
 **“Access ID or access secret does not fit” / “The Tuya project may not do that”.**
 Copy the values from the project overview and choose the data center of your app account; subscribe to (or extend) “IoT Core” and “Authorization” in the project and link the app account. The Tuya cloud's error number is shown in brackets.
+
+## New in 1.29.0
+
+- **“What happened?” per chain** (GateControl 1.359.0, gateway 1.67.0): timeline of the last 48 hours – trigger received, rule or chain triggered, device reacted, with times, missing answers and long silences ([Zigbee diagnosis](#zigbee-diagnose)).
+- **“Move to deCONZ”:** chains on the server with a deCONZ trigger say that they see deCONZ devices only at the polling interval, and become a deCONZ rule with one click when all devices are on the same deCONZ.
+- **Rooms for GateControl's Zigbee diagnosis:** names and areas of the devices, a hint on chains on the server.
 
 ## New in 1.28.0
 

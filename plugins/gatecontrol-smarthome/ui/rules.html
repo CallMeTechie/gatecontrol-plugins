@@ -174,6 +174,44 @@
     </div>
   </div>
 
+  <!-- „Was ist passiert?" (1.29.0, Zigbee-Diagnose): the gateway's events of a chain's Zigbee devices + its protocol -->
+  <div class="modal-overlay" id="shr-what-modal" role="dialog" aria-modal="true" aria-labelledby="shr-w-title" hidden>
+    <div class="modal modal-chain">
+      <div class="modal-head">
+        <div class="modal-title" id="shr-w-title">{{t:zd.what_btn}}</div>
+        <button class="btn modal-close" type="button" data-close="shr-what-modal" aria-label="{{t:common.close}}">×</button>
+      </div>
+      <div class="modal-body chain-body">
+        <div class="panel-sub" id="shr-w-sub">{{t:zd.sub}}</div>
+        <div class="where is-server" id="shr-w-move" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><circle cx="12" cy="12" r="10"/></svg>
+          <div id="shr-w-move-text"></div>
+        </div>
+        <div id="shr-w-errors" class="zd-errors" role="status"></div>
+        <div class="zd-devs" id="shr-w-devs" hidden>
+          <div class="panel-title">{{t:zd.devices}}</div>
+          <ul class="zd-dev-list" id="shr-w-dev-list"></ul>
+        </div>
+        <div id="shr-w-list" class="zd-list" aria-live="polite"></div>
+        <details class="sh-details">
+          <summary>{{t:zd.limits_title}}</summary>
+          <p>{{t:zd.limit.lost}}</p>
+          <p>{{t:zd.limit.rule}}</p>
+          <p>{{t:zd.limit.state}}</p>
+          <p>{{t:zd.limit.bound}}</p>
+          <p>{{t:zd.limit.z2m}}</p>
+          <p>{{t:zd.limit.store}}</p>
+        </details>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" id="shr-w-log" hidden>{{t:zd.open_log}}</button>
+        <span class="sh-spacer"></span>
+        <button class="btn" type="button" id="shr-w-reload">{{t:zd.reload}}</button>
+        <button class="btn" type="button" data-close="shr-what-modal">{{t:common.close}}</button>
+      </div>
+    </div>
+  </div>
+
   <!-- deCONZ rules: the builder as before (they run on the deCONZ gateway) -->
   <div class="modal-overlay" id="shr-modal" role="dialog" aria-modal="true" aria-labelledby="shr-title" hidden>
     <div class="modal modal-wide">
