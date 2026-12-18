@@ -571,6 +571,8 @@
       if (ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey) && selCount() > 0) { toggleSel(i, !!ev.shiftKey); return; }
       openMessage(m.id);
     } } }, [
+      // since 1.20.0: the dot in front only on unread mail (its place kept on read mail), said to screen readers
+      h('span', { class: 'mp-u', attrs: m.unread ? { role: 'img', 'aria-label': T('p.unread') } : { 'aria-hidden': 'true' } }),
       h('span', { class: 'mp-av' }, [initials(who), h('span', { class: 'mp-dot', attrs: { style: 'background:' + (a ? a.color : 'var(--muted)') } })]),
       h('span', { class: 'mp-it' }, [
         h('span', { class: 'mp-l1' }, [h('span', { class: 'mp-from', text: who }), m.threadCount > 1 ? h('span', { class: 'mp-count-n', text: String(m.threadCount) }) : null,
