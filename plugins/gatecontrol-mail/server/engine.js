@@ -195,7 +195,8 @@ function responseCodeOf(e) {
   }
   const t = typeof e.serverText === 'string' ? e.serverText.slice(0, 200) : '';
   if (!t) return null;
-  const bracket = /^\s*(?:[A-Z0-9.]+\s+)?(?:NO|BAD)?\s*\[([A-Za-z][A-Za-z0-9-]{0,29})[\] ]/i.exec(t);
+  // a response code stands right at the start ("[UNAVAILABLE] …", "NO [LIMIT] …", "a1 NO [INUSE] …")
+  const bracket = /\[([A-Za-z][A-Za-z0-9-]{0,29})[\] ]/.exec(t.slice(0, 40));
   if (bracket) return bracket[1].toUpperCase();
   if (/\bTHROTTLED\b/i.test(t)) return 'THROTTLED';
   const smtp = /^\s*([2-5]\d\d)[\s-]/.exec(t);
