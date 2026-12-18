@@ -145,7 +145,9 @@ already_decided { state, decidedBy: { userId, name } | null, decidedAt } | not_s
 | `GET accounts/<id>/avatar` | `{ mediaId, mime, size, url }` — the account's picture (`url`: signed for the portal's frame, 24 h); none: 404 `not_found` |
 
 `Account` = `{ id, provider: 'gmx'|'webde'|'tonline'|'gmail'|'outlook'|'m365'|'imap', email, name, color ('#RRGGBB'), kind:
-'personal'|'business', state: 'ok'|'syncing'|'auth_failed'|'unreachable', error: { code, at } | null, push:
+'personal'|'business', state: 'ok'|'syncing'|'auth_failed'|'unreachable', error: { code, at } | null (`code` e.g. `auth`,
+`auth.<server response code>`, `temporary`, `storage`, `network` — since 1.19.2 an IMAP account is `auth_failed` only after
+a second refusal ≥ 5 minutes after the first, and is tried again after 15 minutes, 1 hour, then every 6 hours), push:
 'off'|'relevant'|'all', ai, attachments: 'off'|'suggest'|'auto', signature, avatar: { mediaId, mime } | null }`. A Microsoft sign-in of an address the
 person has already signs that account in anew (also at the account limit).
 

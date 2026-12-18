@@ -1,4 +1,4 @@
-<!-- version: 1.19.1 -->
+<!-- version: 1.19.2 -->
 # Mail
 
 ## Was das Plugin kann
@@ -110,6 +110,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.19.2
+
+- **Kein ständiges Neu-Anmelden mehr:** Lehnt dein Mail-Anbieter die Anmeldung einmal ab (Wartung, zu viele Verbindungen, kurze Störung), versucht Mail es nach 10 Minuten erneut, statt sofort das Passwort zu verlangen. Erst wenn die Anmeldung wiederholt scheitert, zeigt Mail „Anmeldung abgelehnt“ – und probiert es danach selbst weiter (nach 15 Minuten, nach 1 Stunde, dann alle 6 Stunden). Klappt es wieder, geht es ohne neues Passwort weiter. Ein abgelehnter Versand ändert am Abruf deines Postfachs nichts mehr.
 
 ## Neu in 1.19.1
 
