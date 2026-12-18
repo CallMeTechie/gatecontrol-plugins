@@ -115,6 +115,10 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 
 - **Unread mail easier to spot:** in the portal tab "Mail" an unread mail now has a green dot in front of the row, a light green tint, the sender in bold, the subject semibold and the time in green. Read mail is quieter in grey. The small dot on the picture still shows the account's colour. An open or ticked mail has a stronger tint and a frame. Screen readers announce "Unread".
 
+## New in 1.19.2
+
+- **No more signing in again and again:** When your mail provider refuses the sign-in once (maintenance, too many connections, a short outage), Mail tries again after 10 minutes instead of asking for the password at once. Only when the sign-in fails again does Mail show “sign-in refused” – and it keeps trying by itself (after 15 minutes, after 1 hour, then every 6 hours). Once it works, Mail goes on without a new password. A send that was refused no longer changes the fetching of your mailbox.
+
 ## New in 1.19.1
 
 - **Tasks from advertising cleaned up:** tasks made automatically before 1.19.0 from advertising mails or newsletters (deadlines of discounts or coupons, for example) leave „Notizen & Aufgaben“ once on the update. What you took over yourself with „Als Aufgabe übernehmen“ and automatic ones from other mails stay.

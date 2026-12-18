@@ -103,6 +103,9 @@ class FakeMail {
       },
       imap: async (o, ctx) => {
         const l = world.logins.get(o.auth.user);
+        // 1.19.2: every IMAP sign-in counted; l.refuse { serverText, responseCode, … }: the server refuses it with these
+        world.imapLogins = (world.imapLogins || 0) + 1;
+        if (l && l.refuse) throw Object.assign(hostError('ERR_MAIL_AUTH', 'refused'), l.refuse);
         if (!l || (o.auth.pass != null ? o.auth.pass !== l.pass : o.auth.accessToken !== l.token)) throw Object.assign(hostError('ERR_MAIL_AUTH', 'authentication failed'), { serverText: 'authentication failed' });
         if (l.imapDisabled) throw Object.assign(hostError('ERR_MAIL_AUTH', 'IMAP is disabled, enable IMAP in web mail'), { serverText: 'IMAP is disabled, enable IMAP in web mail' });
         const s = { user: o.auth.user, open: true, ctx, cur: null, idling: false };

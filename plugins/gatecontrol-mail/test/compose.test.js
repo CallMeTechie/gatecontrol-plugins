@@ -112,7 +112,8 @@ test('a refused send: failed with a push (mail_failed); invalid drafts; another 
   assert.deepEqual([o.id, o.state, o.error], [s.outboxId, 'failed', 'auth_failed']);
   const p = host.notifications.find((n) => n.topic === 'mail_failed');
   assert.deepEqual(p.data.mail, { outboxId: s.outboxId });
-  assert.equal((await c.as(ANNA)('GET', 'me')).json.accounts[0].state, 'auth_failed');
+  // 1.19.2: a refused SMTP sign-in fails the send only — the account (IMAP) keeps its state
+  assert.notEqual((await c.as(ANNA)('GET', 'me')).json.accounts[0].state, 'auth_failed');
   // edit and send again: the failed entry is replaced
   assert.equal((await c.as(ANNA)('POST', `outbox/${s.outboxId}/cancel`)).json.draftId, d.id);
   assert.deepEqual((await c.as(ANNA)('DELETE', `drafts/${d.id}`)).json, { ok: true });

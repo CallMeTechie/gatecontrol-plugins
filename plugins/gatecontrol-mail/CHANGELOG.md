@@ -16,7 +16,47 @@ deutlicher“, gleich in Android und Windows).
   ungelesenen Zeilen bleibt sichtbar.
 - **Screenreader:** der Punkt einer ungelesenen Mail ist ein Bild mit der Beschriftung „Ungelesen“ (`p.unread`).
 - Keine neue Berechtigung, keine Einstellung, keine Migration.
-- **Tests:** `test/portal.test.js` (Punkt und Beschriftung nur bei ungelesenen Zeilen).
+- **Tests:** `test/portal-bulk.test.js` (Punkt und Beschriftung nur bei ungelesenen Zeilen, Kontopunkt am Avatar,
+  nach dem Öffnen gelesen ohne Beschriftung, Platz bleibt).
+
+## 1.19.2
+
+Fehlerbehebung: IMAP-Konten mussten fast täglich neu angemeldet werden (Passwort erneut eingeben – dasselbe Passwort
+klappte dann wieder). Eine einzige Absage des Servers, ein Speicher von GateControl, der nicht rechtzeitig antwortete,
+oder eine abgelehnte SMTP-Anmeldung beim Senden setzten das Konto dauerhaft auf `auth_failed`; der Hintergrundlauf,
+Kalender/Kontakte, Bilder und die Dienste ließen es danach für immer aus.
+
+- **Erste Absage = Wiederholung** (`server/engine.js` `mailError`): Die erste abgelehnte IMAP-Anmeldung lässt den Zustand
+  des Kontos stehen und versucht es nach `AUTH_RECHECK_MS` = **10 Minuten** erneut. Erst eine zweite Absage, frühestens
+  `AUTH_CONFIRM_MS` = **5 Minuten** nach der ersten (ohne erfolgreiche Anmeldung dazwischen), setzt `auth_failed`.
+  Microsoft-Konten wie bisher (Graph wiederholt 401 schon selbst, `invalid_grant` ist endgültig).
+- **Automatische Wiederaufnahme** (`tick`, `turn`): `auth_failed`-Konten nimmt der Hintergrundlauf wieder auf – nach
+  `AUTH_RETRY_MS` = **15 Minuten, 1 Stunde, danach alle 6 Stunden** ein Versuch (nur der Posteingang). Klappt die
+  Anmeldung, ist das Konto von selbst wieder `ok` (auch wenn eine Person es zwischendurch öffnet). Nach einem Neustart
+  ergibt sich der nächste Versuch aus `error_at` – Konten, die 1.19.1 schon dauerhaft gesperrt hatte, kommen mit dem
+  Update im nächsten Lauf zurück. Höchstens ~6 Fehlversuche am ersten Tag, danach 4 am Tag: so sperren Anbieter das
+  Konto nicht wegen vieler Fehlanmeldungen.
+- **Vorübergehende Absagen** (`responseCodeOf`, `temporaryAuth`): Antwortet der Server mit `[UNAVAILABLE]`, `[LIMIT]`,
+  `[INUSE]`, `[SERVERBUG]`, `THROTTLED` oder SMTP 4xx, ist das Konto `unreachable` (Code `temporary`), nie `auth_failed`.
+  Der Response-Code kommt aus dem Feld eines neueren GateControl (`responseCode`, `serverCode`, `serverResponseCode`)
+  oder sonst aus dem Anfang der Server-Antwort – das funktioniert auch mit dem bisherigen Server.
+- **Speicher-Fehler ≠ falsches Passwort** (`server/secrets.js`): `get` gibt nur bei einem fehlenden Schlüssel `null`;
+  schlägt das Lesen fehl (Storage-Worker- oder hostCall-Zeitlimit), wirft es `unreachable { reason: 'storage' }` – das
+  Konto ist vorübergehend `unreachable` (Code `storage`) und wird wie gewohnt wieder versucht. Auch Passwort- und
+  DAV-Änderungen überschreiben bei einem Lesefehler keine gespeicherten Zugangsdaten mehr.
+- **SMTP beim Senden** (`server/compose.js`, `engine.smtpError`): Eine abgelehnte SMTP-Anmeldung lässt den Versand
+  scheitern (`auth_failed`, Push `mail_failed` wie bisher), der Zustand des IMAP-Kontos bleibt.
+- **Log:** Beim Übergang nach `auth_failed` einmal `account sign-in refused` mit Konto-ID, Anbieter, Fehlercode und dem
+  Response-Code des Servers – nie Adresse, Passwort oder der Text des Servers; die erste Absage als Info („trying
+  again“), die Rückkehr als `account signed in again`. `error.code` ist `auth` oder `auth.<RESPONSE-CODE>` (z. B.
+  `auth.AUTHENTICATIONFAILED`; Punkt statt Doppelpunkt, weil die Windows-App Codes nach `^[A-Za-z0-9_.-]{1,60}$` prüft).
+- **Apps und Portal:** keine neuen Zustände – weiter `ok | syncing | auth_failed | unreachable`; Android, Windows und das
+  Portal lesen nur `state` (und `error` als Ganzes), neue `error.code`-Werte ändern dort nichts.
+- Keine neue Berechtigung, keine Einstellung, keine Migration, `gatecontrol.ref` unverändert.
+- **Tests:** `test/auth.test.js` (erste Absage wartet, zweite nach 5 Minuten → `auth_failed` und ein Log-Eintrag;
+  Versuche nach 15 Minuten / 1 Stunde / 6 Stunden und zurück auf `ok`; Konten aus 1.19.1 nach Neustart; Response-Code
+  im Fehlercode; vorübergehende Absagen; Speicher-Fehler; `responseCodeOf`, `smtpError`), `test/compose.test.js`
+  (abgelehnte SMTP-Anmeldung lässt das Konto stehen).
 
 ## 1.19.1
 

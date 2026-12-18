@@ -115,6 +115,10 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 
 - **Ungelesene Mails besser erkennbar:** Im Portal-Tab „Mail“ hat eine ungelesene Mail jetzt einen grünen Punkt vor der Zeile, einen leicht grün getönten Hintergrund, den Absender fett, den Betreff halbfett und die Uhrzeit grün. Gelesene Mails stehen ruhiger in Grau. Der kleine Punkt am Bild zeigt weiter die Farbe des Kontos. Eine geöffnete oder angehakte Mail ist kräftiger hinterlegt und umrandet. Screenreader sagen „Ungelesen“ an.
 
+## Neu in 1.19.2
+
+- **Kein ständiges Neu-Anmelden mehr:** Lehnt dein Mail-Anbieter die Anmeldung einmal ab (Wartung, zu viele Verbindungen, kurze Störung), versucht Mail es nach 10 Minuten erneut, statt sofort das Passwort zu verlangen. Erst wenn die Anmeldung wiederholt scheitert, zeigt Mail „Anmeldung abgelehnt“ – und probiert es danach selbst weiter (nach 15 Minuten, nach 1 Stunde, dann alle 6 Stunden). Klappt es wieder, geht es ohne neues Passwort weiter. Ein abgelehnter Versand ändert am Abruf deines Postfachs nichts mehr.
+
 ## Neu in 1.19.1
 
 - **Aufgaben aus Werbung aufgeräumt:** Aufgaben, die vor 1.19.0 automatisch aus Werbe-Mails oder Newslettern angelegt wurden (z. B. Rabatt- oder Gutschein-Fristen), verschwinden beim Update einmalig aus „Notizen & Aufgaben“. Was du selbst mit „Als Aufgabe übernehmen“ eingetragen hast, und automatisch angelegte Punkte aus anderen Mails bleiben.
