@@ -1,4 +1,4 @@
-<!-- version: 1.19.2 -->
+<!-- version: 1.20.0 -->
 # Mail
 
 ## What the plugin does
@@ -110,6 +110,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.20.0
+
+- **Unread mail easier to spot:** in the portal tab "Mail" an unread mail now has a green dot in front of the row, a light green tint, the sender in bold, the subject semibold and the time in green. Read mail is quieter in grey. The small dot on the picture still shows the account's colour. An open or ticked mail has a stronger tint and a frame. Screen readers announce "Unread".
 
 ## New in 1.19.2
 

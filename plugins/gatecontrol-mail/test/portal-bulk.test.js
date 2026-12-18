@@ -269,3 +269,27 @@ test('portal settings: „Wischen / Schnellaktionen“ with seven actions per si
     assert.deepEqual([s.swipe.left, s.swipeLeft, s.confirmDelete], ['flag', 'none', true]);
   } finally { p.stop(); }
 }));
+
+test('portal 1.20.0: unread mail with the dot in front („Ungelesen“ for screen readers), read without it but its place kept', () => withMail({}, async (host, c) => {
+  await setup(c);
+  const p = portal(host, ANNA);
+  try {
+    await until('the list', () => p.rows().length === 5);
+    const dot = (subject) => p.row(subject).all().find((x) => x.className === 'mp-u');
+    for (const s of SUBJECTS) {
+      assert.ok(p.row(s).className.split(' ').includes('is-unread'), 'unread ' + s);
+      assert.equal(dot(s).getAttribute('role'), 'img');
+      assert.equal(dot(s).getAttribute('aria-label'), 'Ungelesen');
+    }
+    // the account's colour stays the small dot on the picture
+    assert.ok(p.row(SUBJECTS[0]).all().some((x) => x.className === 'mp-dot' && x.parentNode.className === 'mp-av'));
+    // opened: read, open, the dot's place kept without a label
+    click(p.row(SUBJECTS[1]).all().find((x) => x.className === 'mp-item-open'), 'open');
+    await until('read', () => !p.row(SUBJECTS[1]).className.split(' ').includes('is-unread'));
+    assert.ok(p.row(SUBJECTS[1]).className.split(' ').includes('is-open'));
+    assert.ok(dot(SUBJECTS[1]), 'the place kept');
+    assert.equal(dot(SUBJECTS[1]).getAttribute('aria-label'), null);
+    assert.equal(dot(SUBJECTS[1]).getAttribute('aria-hidden'), 'true');
+    assert.equal(dot(SUBJECTS[0]).getAttribute('aria-label'), 'Ungelesen');
+  } finally { p.stop(); }
+}));

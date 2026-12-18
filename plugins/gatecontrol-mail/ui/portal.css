@@ -47,7 +47,6 @@
 .mp-item{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;padding:10px 12px;border-top:1px solid var(--line);cursor:pointer;background:transparent;text-align:left;color:var(--text);font:inherit;border-left:0;border-right:0;border-bottom:0;width:100%}
 .mp-item:first-child{border-top:0}
 .mp-item:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
-.mp-item.is-open{background:var(--accent-soft)}
 .mp-av{position:relative;width:36px;height:36px;border-radius:999px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
 .mp-av .mp-dot{position:absolute;right:-1px;bottom:-1px;border:2px solid var(--surface)}
 .mp-it{min-width:0;display:flex;flex-direction:column;gap:2px}
@@ -55,8 +54,16 @@
 .mp-from{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mp-time{font-size:12px;color:var(--muted);white-space:nowrap}
 .mp-subj{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}
+/* 1.20.0 (mockup „Ungelesen deutlicher“): unread tinted, a dot in the accent in front, sender bold, subject semibold,
+   the time in the accent; read quiet in muted. No bar on the left; an open or ticked row keeps the upper hand. */
+.mp-item.has-cb .mp-from,.mp-item.has-cb .mp-subj{font-weight:400;color:var(--muted)}
+.mp-item.is-unread{background:var(--accent-soft)}
+.mp-item.is-unread .mp-from{font-weight:700;color:var(--text)}
+.mp-item.is-unread .mp-subj{font-weight:600;color:var(--text)}
+.mp-item.is-unread .mp-time{color:var(--accent);font-weight:600}
+.mp-u{width:8px;height:8px;border-radius:999px;margin-top:14px}
+.mp-item.is-unread .mp-u{background:var(--accent)}
 .mp-snip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted)}
-.mp-item.is-unread .mp-from,.mp-item.is-unread .mp-subj{font-weight:700}
 .mp-marks{display:flex;gap:6px;align-items:center;color:var(--muted)}
 .mp-marks .is-flag{color:var(--warn)}
 .mp-count-n{font:700 11px var(--font);color:var(--muted)}
@@ -353,8 +360,9 @@
 @media (max-width:520px){.mr-row{grid-template-columns:84px minmax(0,1fr)}}
 /* 1.13.0: several mails at once (mockup Mehrfachauswahl, frame 6): a box per row, the bar, the folder picker */
 .mp-item.has-cb{grid-template-columns:20px minmax(0,1fr);align-items:center;padding:0 12px;cursor:default}
-.mp-item.is-sel{background:var(--accent-soft)}
-.mp-item-open{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:start;min-width:0;width:100%;padding:10px 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.mp-item.is-sel,.mp-item.is-open{background:color-mix(in srgb,var(--accent) 22%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,transparent)}
+.mp-item.is-unread:not(.is-sel):not(.is-open):hover{background:linear-gradient(color-mix(in srgb,var(--text) 4%,transparent),color-mix(in srgb,var(--text) 4%,transparent)),var(--accent-soft)}
+.mp-item-open{display:grid;grid-template-columns:8px 36px minmax(0,1fr);gap:10px;align-items:start;min-width:0;width:100%;padding:10px 0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .mp-item-open:focus-visible,.mp-cb:focus-visible,.mp-bib:focus-visible,.mp-link:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 55%,transparent);outline-offset:2px;border-radius:6px}
 .mp-cb{width:18px;height:18px;min-height:0;min-width:0;padding:0;border-radius:5px;border:2px solid var(--line-2);background:transparent;color:var(--btn-text);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
 .mp-cb svg{stroke-width:3}

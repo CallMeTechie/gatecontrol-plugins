@@ -2,6 +2,23 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.20.0
+
+Darstellung: ungelesene Mails in der Liste des Portal-Tabs deutlicher markieren (freigegebener Entwurf „Ungelesen
+deutlicher“, gleich in Android und Windows).
+
+- **Ungelesen** (`ui/portal.css`, `ui/portal.js` `rowOpen`): eigener 8-px-Punkt in `--accent` vor dem Avatar (bei
+  gelesenen bleibt der Platz frei), Hintergrund `--accent-soft`, Absender 700 / Betreff 600 in `--text`, Uhrzeit
+  `--accent` 600. Kein linker Balken.
+- **Gelesen:** Absender und Betreff 400 in `--muted`, Uhrzeit wie bisher `--muted` (das Plugin-Fenster kennt kein `--faint`).
+- **Kontofarbe** bleibt der kleine Punkt am Avatar.
+- **Geöffnet / angehakt** (`.is-open`, `.is-sel`) haben Vorrang: `--accent` 22 % und ein feiner Rahmen; Hover auf
+  ungelesenen Zeilen bleibt sichtbar.
+- **Screenreader:** der Punkt einer ungelesenen Mail ist ein Bild mit der Beschriftung „Ungelesen“ (`p.unread`).
+- Keine neue Berechtigung, keine Einstellung, keine Migration.
+- **Tests:** `test/portal-bulk.test.js` (Punkt und Beschriftung nur bei ungelesenen Zeilen, Kontopunkt am Avatar,
+  nach dem Öffnen gelesen ohne Beschriftung, Platz bleibt).
+
 ## 1.19.2
 
 Fehlerbehebung: IMAP-Konten mussten fast täglich neu angemeldet werden (Passwort erneut eingeben – dasselbe Passwort

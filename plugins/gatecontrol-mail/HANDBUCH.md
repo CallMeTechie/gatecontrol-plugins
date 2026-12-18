@@ -1,4 +1,4 @@
-<!-- version: 1.19.2 -->
+<!-- version: 1.20.0 -->
 # Mail
 
 ## Was das Plugin kann
@@ -110,6 +110,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.20.0
+
+- **Ungelesene Mails besser erkennbar:** Im Portal-Tab „Mail“ hat eine ungelesene Mail jetzt einen grünen Punkt vor der Zeile, einen leicht grün getönten Hintergrund, den Absender fett, den Betreff halbfett und die Uhrzeit grün. Gelesene Mails stehen ruhiger in Grau. Der kleine Punkt am Bild zeigt weiter die Farbe des Kontos. Eine geöffnete oder angehakte Mail ist kräftiger hinterlegt und umrandet. Screenreader sagen „Ungelesen“ an.
 
 ## Neu in 1.19.2
 
