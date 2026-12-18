@@ -479,7 +479,8 @@ async function sendOne(gc, id) {
         // since 1.5.0 (media.areas): GateControl refuses the copy for „Gesendet“ (no room for a new file) only after the
         // server took the mail — it is out, only that copy is missing; sending again would send it twice
         const full = storage.refusal(e);
-        if (!full) throw await engine.mailError(gc, a, e);
+        // 1.19.2: the send failed — the account's state (IMAP) stays as it is
+        if (!full) throw engine.smtpError(e);
         gc.log.warn('copy to sent failed', a.id, full);
         res = null;
       }

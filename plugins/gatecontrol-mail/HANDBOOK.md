@@ -1,4 +1,4 @@
-<!-- version: 1.19.1 -->
+<!-- version: 1.19.2 -->
 # Mail
 
 ## What the plugin does
@@ -110,6 +110,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.19.2
+
+- **No more signing in again and again:** When your mail provider refuses the sign-in once (maintenance, too many connections, a short outage), Mail tries again after 10 minutes instead of asking for the password at once. Only when the sign-in fails again does Mail show “sign-in refused” – and it keeps trying by itself (after 15 minutes, after 1 hour, then every 6 hours). Once it works, Mail goes on without a new password. A send that was refused no longer changes the fetching of your mailbox.
 
 ## New in 1.19.1
 

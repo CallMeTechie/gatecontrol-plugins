@@ -3,8 +3,12 @@
 // The sync engine: one worker per account, the work of an account in order (its line of steps). IMAP accounts keep
 // a session with IDLE on the posteingang (new mail → a sync of the posteingang at once), the other folders every 15
 // minutes and when a list of them is opened; Microsoft accounts are asked every minute (posteingang) and every 15
-// minutes (the rest). A session that breaks is opened again in the next background run (with a growing pause); a
-// refused sign-in marks the account auth_failed until the person enters the password again or signs in anew.
+// minutes (the rest). A session that breaks is opened again in the next background run (with a growing pause).
+// A refused sign-in (1.19.2): the first refusal of an IMAP account only waits (AUTH_RECHECK_MS) and tries again — a
+// second one at least AUTH_CONFIRM_MS later marks it auth_failed; a refusal with a temporary answer of the server
+// ([UNAVAILABLE], [LIMIT], [INUSE], [SERVERBUG], THROTTLED, SMTP 4xx) only marks it unreachable. An auth_failed account
+// is tried again by the background run after AUTH_RETRY_MS (15 minutes, 1 hour, then every 6 hours) and is ok again
+// as soon as the sign-in works — or when the person enters the password again or signs in anew.
 // GateControl allows the plugin MAX_SESSIONS IMAP sessions at once — beyond them an account works with a session per run.
 //
 // Syncing goes in short steps (a folder listing, a Graph delta page, an IMAP folder run with a budget, a body), each a
@@ -71,6 +75,12 @@ const limits = {
   roundMaxMs: 60 * 60000,  // a round through the folders that never ends starts over
   writeMs: 60 * 60000,     // „synced“ of a folder / an account is written at most this often when nothing else changed
 };
+// 1.19.2: refused sign-ins. Not more often: providers lock an account after many failed sign-ins in a row.
+const AUTH_CONFIRM_MS = 5 * 60000;    // a second refusal counts only this long after the first (an IMAP account)
+const AUTH_RECHECK_MS = 10 * 60000;   // after the first refusal the background run tries again after this
+const AUTH_RETRY_MS = [15 * 60000, 60 * 60000, 6 * 60 * 60000]; // auth_failed: tried again after these, then every 6 h
+// the server's answer says "not now" (RFC 5530 and the providers' own words), not "wrong password"
+const AUTH_TEMPORARY = new Set(['UNAVAILABLE', 'LIMIT', 'INUSE', 'SERVERBUG', 'THROTTLED']);
 const DATA_OPS = new Set(['message', 'download', 'append']);
 const TIMED_OPS = ['list', 'status', 'open', 'search', 'fetch', 'flags', 'move', 'copy', 'expunge', 'idle', 'noop', 'message', 'download', 'append'];
 
@@ -95,6 +105,8 @@ function stateOf(id) {
       // 1.13.1: the turn of a background run that goes on (null: none), when it began, when the account had its last
       // turn, the round through the folders under way (the folder ids still to do) and when the folders were listed
       turn: null, turnSince: 0, turnAt: 0, slow: false, round: null, roundAt: 0, listedAt: 0, syncedAt: 0, all: null,
+      // 1.19.2: refused sign-ins in a row (first at authFirstAt); auth_failed: the next try (authNextAt) and how many failed
+      authFails: 0, authFirstAt: 0, authNextAt: 0, authTry: 0,
     };
     st.set(id, s);
   }
@@ -163,17 +175,116 @@ async function setState(gc, a, state, code) {
 
 const openSessions = () => [...st.values()].filter((x) => x.s).length;
 
+const isAuthError = (e) => !!(e && (e.code === 'ERR_MAIL_AUTH' || e.auth || e.code === 'auth_failed'));
+
+/**
+ * 1.19.2: the server's response code of a refusal (IMAP "[UNAVAILABLE]", "THROTTLED", SMTP "454") — the field
+ * GateControl hands over when it has one, else read from the start of the server's words — or null. Only letters,
+ * digits, "_" and "-" (it goes into the account's error code and the log, never the server's words themselves).
+ */
+function responseCodeOf(e) {
+  if (!e) return null;
+  const clean = (v) => {
+    if (typeof v !== 'string' && typeof v !== 'number') return null;
+    const c = String(v).toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30);
+    return c || null;
+  };
+  for (const k of ['responseCode', 'serverCode', 'serverResponseCode']) {
+    const v = clean(e[k]) || (e.extra && typeof e.extra === 'object' ? clean(e.extra[k]) : null);
+    if (v) return v;
+  }
+  const t = typeof e.serverText === 'string' ? e.serverText.slice(0, 200) : '';
+  if (!t) return null;
+  // a response code stands right at the start ("[UNAVAILABLE] …", "NO [LIMIT] …", "a1 NO [INUSE] …")
+  const bracket = /\[([A-Za-z][A-Za-z0-9-]{0,29})[\] ]/.exec(t.slice(0, 40));
+  if (bracket) return bracket[1].toUpperCase();
+  if (/\bTHROTTLED\b/i.test(t)) return 'THROTTLED';
+  const smtp = /^\s*([2-5]\d\d)[\s-]/.exec(t);
+  return smtp ? smtp[1] : null;
+}
+
+/** A refusal of the sign-in that only says "not now" (the server is busy, in maintenance, the session limit). */
+const temporaryAuth = (rc) => !!rc && (AUTH_TEMPORARY.has(rc) || /^4\d\d$/.test(rc));
+
+/** auth_failed: the next try of the background run (AUTH_RETRY_MS — known after a restart from error_at). */
+function authRetryDue(a, x, now) {
+  if (!x.authNextAt) {
+    const since = Number(a.error_at) || now;
+    const age = Math.max(0, now - since);
+    x.authTry = age >= AUTH_RETRY_MS[0] + AUTH_RETRY_MS[1] ? 2 : age >= AUTH_RETRY_MS[0] ? 1 : 0;
+    x.authNextAt = x.authTry ? now : since + AUTH_RETRY_MS[0];
+  }
+  return now >= x.authNextAt;
+}
+
+function authNext(x, now) {
+  x.authNextAt = now + AUTH_RETRY_MS[Math.min(x.authTry, AUTH_RETRY_MS.length - 1)];
+}
+
+/** The sign-in worked (a session opened, a sync went through): no refusal in a row any more. */
+function authWorked(x) {
+  x.authFails = 0;
+  x.authFirstAt = 0;
+  x.authNextAt = 0;
+  x.authTry = 0;
+}
+
 /** gc.mail's refusals → the account's state; throws the API code. */
 async function mailError(gc, a, e) {
   const code = e && e.code;
-  if (code === 'ERR_MAIL_AUTH' || (e && e.auth) || code === 'auth_failed') { await setState(gc, a, 'auth_failed', 'auth'); return fail('auth_failed'); }
+  const x = stateOf(a.id);
+  if (isAuthError(e)) {
+    const rc = responseCodeOf(e);
+    if (temporaryAuth(rc)) {
+      // the server says "not now": like an unreachable server, the password is not in question
+      if (a.state === 'auth_failed') return fail('unreachable', { net: true });
+      if (a.state !== 'unreachable') gc.log.warn('account unreachable', logName(a), `sign-in refused for now (${rc})`);
+      await setState(gc, a, 'unreachable', 'temporary');
+      return fail('unreachable', { net: true });
+    }
+    if (a.state === 'auth_failed') return fail('auth_failed');
+    const now = clock.now();
+    if (!isGraph(a) && !(x.authFails && now - x.authFirstAt >= AUTH_CONFIRM_MS)) {
+      // the first refusal (or one right after it): IMAP servers refuse a good password now and then — tried again later
+      if (!x.authFails) {
+        x.authFails = 1;
+        x.authFirstAt = now;
+        gc.log.info('account sign-in refused, trying again', logName(a), `${code || 'auth'}${rc ? ` (${rc})` : ''}`);
+      }
+      x.retryAt = Math.max(x.retryAt || 0, Date.now() + AUTH_RECHECK_MS - Math.min(AUTH_RECHECK_MS, now - x.authFirstAt));
+      return fail('auth_failed');
+    }
+    // refused again: auth_failed (once in the log: the account, the code and the server's response code — never its
+    // words, the address or the password)
+    gc.log.warn('account sign-in refused', logName(a), `${code || 'auth'}${rc ? ` (${rc})` : ''}`);
+    await setState(gc, a, 'auth_failed', rc ? `auth.${rc}` : 'auth');
+    x.authFails = 0;
+    x.authTry = 0;
+    authNext(x, now);
+    return fail('auth_failed');
+  }
   if (code === 'ERR_MAIL_NET' || code === 'ERR_NETWORK_DENIED' || code === 'unreachable' || code === 'ERR_MAIL_PROTOCOL') {
+    // 1.19.2: an auth_failed account stays so while its server does not answer (the next try tells)
+    if (a.state === 'auth_failed') return fail('unreachable');
     // 1.13.1: once in the log when the account stops answering — which account and why (not at every attempt)
     if (a.state !== 'unreachable') gc.log.warn('account unreachable', logName(a), reasonOf(e));
-    await setState(gc, a, 'unreachable', code === 'ERR_NETWORK_DENIED' ? 'network_denied' : code === 'ERR_MAIL_PROTOCOL' ? 'protocol' : 'network');
+    const storageFailed = code === 'unreachable' && e.extra && e.extra.reason === 'storage';
+    await setState(gc, a, 'unreachable', code === 'ERR_NETWORK_DENIED' ? 'network_denied' : code === 'ERR_MAIL_PROTOCOL' ? 'protocol' : storageFailed ? 'storage' : 'network');
     return fail('unreachable');
   }
   if (code === 'busy') return e;
+  if (code === 'ERR_MAIL_LIMIT') return fail('busy');
+  return e;
+}
+
+/**
+ * 1.19.2: gc.mail.smtp's refusals of a send → the API code — the account's state stays as it is (the mail is not
+ * sent, the IMAP account still works; before, a refused SMTP sign-in marked the whole account auth_failed).
+ */
+function smtpError(e) {
+  const code = e && e.code;
+  if (isAuthError(e)) return temporaryAuth(responseCodeOf(e)) ? fail('unreachable', { server: 'smtp' }) : fail('auth_failed', { server: 'smtp' });
+  if (code === 'ERR_MAIL_NET' || code === 'ERR_NETWORK_DENIED' || code === 'ERR_MAIL_PROTOCOL') return fail('unreachable', { server: 'smtp' });
   if (code === 'ERR_MAIL_LIMIT') return fail('busy');
   return e;
 }
@@ -221,6 +332,12 @@ async function session(gc, a, x) {
   x.s = s;
   x.openPath = null;
   x.pause = 0;
+  authWorked(x);
+  // 1.19.2: the sign-in works again (a try of the background run, or a person who opened the account meanwhile)
+  if (a.state === 'auth_failed') {
+    gc.log.info('account signed in again', logName(a));
+    await setState(gc, a, 'ok', null);
+  }
   const drop = () => { if (x.s === s) { x.s = null; x.openPath = null; } };
   s.on('close', drop);
   s.on('error', drop);
@@ -482,8 +599,10 @@ async function inboxRun(gc, a, x, o) {
   }
   if (a.state !== 'ok') {
     if (a.state === 'unreachable') gc.log.info('account reachable again', logName(a));
+    if (a.state === 'auth_failed') gc.log.info('account signed in again', logName(a));
     await setState(gc, a, 'ok', null);
   }
+  authWorked(x);
   if (r.changed) await push.changed(gc, a.user_id, a.id, f.id);
   if (arrival && r.created.length) await push.newMail(gc, a);
   return { created: r.created };
@@ -1080,8 +1199,15 @@ async function retention(gc, cfg, now) {
 /** One account's turn in a background run: the posteingang when due, then the round through the folders or a few bodies. */
 async function turn(gc, cfg, a, now, until) {
   const x = stateOf(a.id);
-  const due = isGraph(a) ? now - x.lastInbox >= INBOX_GRAPH_MS : (!x.s || x.dirty || now - x.lastInbox >= INBOX_IMAP_MS);
+  // 1.19.2: an auth_failed account's try (tick): the posteingang only — it is ok again when its sync goes through
+  const retrying = a.state === 'auth_failed';
+  const due = retrying || (isGraph(a) ? now - x.lastInbox >= INBOX_GRAPH_MS : (!x.s || x.dirty || now - x.lastInbox >= INBOX_IMAP_MS));
   try {
+    if (retrying) {
+      await syncInbox(gc, a, { until });
+      if (a.state === 'auth_failed') { x.authTry++; authNext(x, clock.now()); }
+      return;
+    }
     if (due || a.first_done !== 1) await syncInbox(gc, a, { until });
     if (a.first_done === 1 && (x.round || now - x.lastAll >= FOLDERS_MS)) { if (!over(until)) await syncAll(gc, a, until); }
     else if (a.first_done === 1 && !over(until)) await backfill(gc, a, config.quotaBytes(cfg), until);
@@ -1091,6 +1217,7 @@ async function turn(gc, cfg, a, now, until) {
     if (e && e.code === 'busy' && e.extra && e.extra.retryAfter) x.retryAt = Date.now() + Math.min(Number(e.extra.retryAfter) || 30, 1800) * 1000;
     else if (!x.retryAt || x.retryAt <= now) x.retryAt = Date.now() + backoff(x);
     if (e && e.code !== 'auth_failed' && e.code !== 'unreachable' && e.code !== 'busy') gc.log.warn('sync failed', logName(a), reasonOf(e));
+    if (retrying && a.state === 'auth_failed') { x.authTry++; authNext(x, clock.now()); }
   }
 }
 
@@ -1105,12 +1232,14 @@ async function tick(gc, now, budgetMs = limits.runMs, skipUsers = new Set()) {
   gcRef = gc;
   const until = deadline(budgetMs);
   const cfg = await config.get(gc);
-  const accounts = await store.all(gc, "SELECT * FROM accounts WHERE state <> 'auth_failed' ORDER BY COALESCE(synced_at, 0)");
+  // 1.19.2: auth_failed accounts too — tried again after AUTH_RETRY_MS (authRetryDue)
+  const accounts = await store.all(gc, 'SELECT * FROM accounts ORDER BY COALESCE(synced_at, 0)');
   const list = [];
   for (const a of accounts) {
     // a person an administrator switched off (seats.js): their accounts rest
     if (skipUsers.has(a.user_id)) continue;
     const x = stateOf(a.id);
+    if (a.state === 'auth_failed' && !authRetryDue(a, x, clock.now())) continue;
     if (x.turn) {
       if (!x.slow && Date.now() - x.turnSince > 120000) { x.slow = true; gc.log.warn('account sync takes long', logName(a), `${Math.round((Date.now() - x.turnSince) / 1000)} s`); }
       continue;
@@ -1186,6 +1315,6 @@ function adopt(gc, a, s0) {
 
 module.exports = {
   clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, loadBody, loading, attachment, filesLater, setFlags, move, destroy, appendSent, remoteSearch,
-  retention, tick, start, stop, forget, probe, adopt, setState, isGraph, mailError, stateOf, backfill, MONTH, copy, moveBack, dropCopies,
-  limits, deadline, folderSynced,
+  retention, tick, start, stop, forget, probe, adopt, setState, isGraph, mailError, smtpError, stateOf, backfill, MONTH, copy, moveBack, dropCopies,
+  limits, deadline, folderSynced, responseCodeOf, AUTH_CONFIRM_MS, AUTH_RECHECK_MS, AUTH_RETRY_MS,
 };
