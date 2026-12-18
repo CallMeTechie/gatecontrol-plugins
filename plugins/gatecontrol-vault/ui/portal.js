@@ -14,6 +14,10 @@
  * 1.7.0: tags — chips with suggestions in the form, a row in the detail, up to two in a list row, a filter bar over
  * the list (one tag or „Ohne Tag“, AND with the vault, favourites and the search; also in the emergency view), „Tags
  * verwalten“ (rename / remove across the vaults one may write, the trash included), tags from an import's folders.
+ * 1.8.0: backup codes — a section on a login / 2FA entry (masked until shown, copy, „Als verbraucht“, the warning at
+ * 2 or fewer left, the filter „Wenige Backup-Codes“), the import of a text file, a PDF (its text layer, ui/pdftext.js),
+ * a drop or a paste with a preview to correct and the entry they belong to, codes in a note taken over, a conflict that
+ * differs only in used marks merged.
  *
  * Keys and decrypted data live only in this script's memory: nothing is stored (the frame has no storage), the tab
  * locks after 5 minutes without input and on "Jetzt sperren" — keys are zeroed, every decrypted value and the DOM
@@ -333,7 +337,7 @@
     S.views = views.sort(function (a, b) { return a.vault.kind === b.vault.kind ? coll(a.name, b.name) : a.vault.kind === 'personal' ? -1 : 1; });
     S.entries = out.sort(function (a, b) { return coll(a.data.title, b.data.title); });
     S.unreadable = unreadable;
-    if (S.filter.vaultId && ['all', 'favorites', 'trash'].indexOf(S.filter.vaultId) < 0 && !byId.has(S.filter.vaultId)) S.filter.vaultId = 'all';
+    if (S.filter.vaultId && ['all', 'favorites', 'trash', 'expiring', 'backup_low'].indexOf(S.filter.vaultId) < 0 && !byId.has(S.filter.vaultId)) S.filter.vaultId = 'all';
   }
 
   // ── session: lock, activity ──────────────────────────────
@@ -359,6 +363,8 @@
     S.filter = { vaultId: 'all', query: '', tag: null, untagged: false };
     S.shares = null;
     S.hideNoteHint = false;
+    S.hideBackupHint = false;
+    S.backupAsk = null;
     S.epoch++;
   }
 
@@ -367,6 +373,7 @@
     var had = !!(S.keys || S.setup);
     stopTicker();
     stopQr();
+    stopBackup();
     wipeAll();
     ['vp-nav', 'vp-rows', 'vp-detail', 'vp-screen', 'vp-dialog', 'vp-tagbar', 'vp-filterline'].forEach(function (id) { clear($(id)); });
     $('vp-dialog').hidden = true;
@@ -1181,7 +1188,7 @@
   }
 
   function counts() {
-    var c = { all: 0, favorites: 0, trash: 0, byVault: {}, apikeys: 0, expiring: 0 };
+    var c = { all: 0, favorites: 0, trash: 0, byVault: {}, apikeys: 0, expiring: 0, backups: 0, backupLow: 0 };
     S.entries.forEach(function (e) {
       if (e.trashed) { c.trash++; return; }
       c.all++;
@@ -1189,7 +1196,11 @@
       if (e.data.type === 'apikey') c.apikeys++;
       c.byVault[e.vaultId] = (c.byVault[e.vaultId] || 0) + 1;
     });
-    c.expiring = L.dueSummaries(S.entries.map(summaryOf), Date.now()).length;
+    var sums = S.entries.map(summaryOf);
+    c.expiring = L.dueSummaries(sums, Date.now()).length;
+    // 1.8.0: entries with backup codes, and those with 2 or fewer left
+    c.backups = sums.filter(function (e) { return !e.trashed && e.backupTotal != null; }).length;
+    c.backupLow = L.backupLowSummaries(sums).length;
     return c;
   }
 
@@ -1224,10 +1235,15 @@
       nav.appendChild(navItem(vaultName(x.vault.id), c.byVault[x.vault.id] || 0, f === x.vault.id, function () { pickFilter(x.vault.id); }));
     });
     nav.appendChild(navItem(T('p.trash'), c.trash, f === 'trash', function () { pickFilter('trash'); }, 'trash'));
-    // 1.6.0: "Läuft bald ab" — API keys whose reminder is due (worked out here after the unlock; the server knows no date)
-    if (c.apikeys || f === 'expiring') {
+    // 1.6.0: "Läuft bald ab" — API keys whose reminder is due (worked out here after the unlock; the server knows no date);
+    // 1.8.0: under „Fällig“ with „Wenige Backup-Codes“ (2 or fewer left)
+    var due = c.apikeys || f === 'expiring';
+    var low = c.backups || f === 'backup_low';
+    if (due || low) {
       nav.appendChild(h('div', { class: 'vp-nav-sep' }));
-      nav.appendChild(navItem(T('exp.nav'), c.expiring, f === 'expiring', function () { pickFilter('expiring'); }, 'clock'));
+      nav.appendChild(h('div', { class: 'vp-nav-h', text: T('bk.nav_due') }));
+      if (due) nav.appendChild(navItem(T('exp.nav'), c.expiring, f === 'expiring', function () { pickFilter('expiring'); }, 'clock'));
+      if (low) nav.appendChild(navItem(T('bk.nav'), c.backupLow, f === 'backup_low', function () { pickFilter('backup_low'); }, 'shield'));
     }
     nav.appendChild(h('div', { class: 'vp-nav-sep' }));
     var k = S.pane.kind;
@@ -1271,6 +1287,13 @@
     if (x.state === 'expired') return [line, ['crit', T('exp.tag_expired')]];
     if (x.days === 0) return [line, ['warn', expiringList ? T('exp.today') : T('exp.tag_today')]];
     return [line, ['warn', expiringList ? P('exp.in_days', x.days) : P('exp.tag_soon', x.days)]];
+  }
+
+  /** 1.8.0: the badge of a row with backup codes: „7/10“ (yellow at 2 or fewer left, red at none). */
+  function rowBackup(e) {
+    if (e.backupTotal == null) return null;
+    var st = L.backupState(e.backupTotal, e.backupLeft);
+    return h('span', { class: 'vp-tag vp-bk-badge' + (st === 'empty' ? ' is-crit' : st === 'low' ? ' is-warn' : ''), attrs: { title: T('bk.badge_title', { left: e.backupLeft, total: e.backupTotal }) }, text: e.backupLeft + '/' + e.backupTotal });
   }
 
   /** "1 API-Key ist abgelaufen, 2 laufen bald ab." — the notice above the list, or ''. */
@@ -1367,6 +1390,7 @@
     if (vid === 'favorites') return T('p.favorites');
     if (vid === 'trash') return T('p.trash');
     if (vid === 'expiring') return T('exp.nav');
+    if (vid === 'backup_low') return T('bk.nav');
     if (S.emergency) {
       var v = S.emergency.vaults.filter(function (x) { return x.id === vid; })[0];
       return v ? v.name || (v.kind === 'personal' ? T('p.personal') : '…') : '…';
@@ -1380,7 +1404,7 @@
     clear(line);
     if (!(S.filter.tag && L.cleanTag(S.filter.tag)) && !S.filter.untagged) { line.hidden = true; return; }
     var name = scopeName(vid);
-    var isVault = name && ['favorites', 'trash', 'expiring'].indexOf(vid) < 0;
+    var isVault = name && ['favorites', 'trash', 'expiring', 'backup_low'].indexOf(vid) < 0;
     var parts = [isVault ? T('tags.line_vault') + ' ' : null, h('b', { text: name || T('tags.line_all') }), ' · '];
     if (S.filter.untagged) parts.push(h('b', { text: T('tags.none') }));
     else parts.push(T('tags.line_tag') + ' ', h('b', { text: L.cleanTag(S.filter.tag) }));
@@ -1403,7 +1427,7 @@
     clear(rows);
     var q = $('vp-q');
     var f = S.filter.vaultId;
-    var placeholder = f === 'all' || f === 'favorites' || S.emergency ? T('p.search') : f === 'trash' ? T('p.search_in', { name: T('p.trash') }) : f === 'expiring' ? T('p.search_in', { name: T('exp.nav') }) : T('p.search_in', { name: vaultName(f) });
+    var placeholder = f === 'all' || f === 'favorites' || S.emergency ? T('p.search') : f === 'trash' ? T('p.search_in', { name: T('p.trash') }) : f === 'expiring' ? T('p.search_in', { name: T('exp.nav') }) : f === 'backup_low' ? T('p.search_in', { name: T('bk.nav') }) : T('p.search_in', { name: vaultName(f) });
     q.placeholder = placeholder;
     q.setAttribute('aria-label', placeholder);
     var writable = S.views.some(function (x) { return L.canWrite(x.vault); });
@@ -1422,6 +1446,14 @@
       if (expText) {
         banner.appendChild(notice('warn', expText, f === 'expiring' ? null : h('div', { class: 'vp-actions vp-actions-left' }, [
           h('button', { type: 'button', class: 'vp-link', text: T('exp.show'), on: { click: function () { pickFilter('expiring'); } } }),
+        ])));
+      }
+      // 1.8.0: entries whose backup codes run out („Bei 2 Diensten fast keine Backup-Codes mehr“)
+      var lowList = S.hideBackupHint ? [] : L.backupLowSummaries(all);
+      if (lowList.length && f !== 'trash') {
+        banner.appendChild(notice('warn', P('bk.banner', lowList.length), h('div', { class: 'vp-actions vp-actions-left' }, [
+          f === 'backup_low' ? null : h('button', { type: 'button', class: 'vp-link', text: T('exp.show'), on: { click: function () { pickFilter('backup_low'); } } }),
+          h('button', { type: 'button', class: 'vp-link', text: T('conv.hide'), on: { click: function () { S.hideBackupHint = true; renderList(); } } }),
         ])));
       }
       // notes that seem to hold API keys ("In API-Key umwandeln"), in vaults one may write
@@ -1450,12 +1482,12 @@
         rows.appendChild(h('div', { class: 'vp-empty' }, [h('p', { text: emptyTagText(vid) }), h('button', { type: 'button', class: 'vp-link', text: T('tags.reset'), on: { click: function () { pickTag(null); } } })]));
         return;
       }
-      rows.appendChild(h('p', { class: 'vp-empty', text: S.filter.query ? T('p.no_results') : f === 'trash' ? T('trash.empty') : f === 'expiring' ? T('exp.empty') : T('p.empty') }));
+      rows.appendChild(h('p', { class: 'vp-empty', text: S.filter.query ? T('p.no_results') : f === 'trash' ? T('trash.empty') : f === 'expiring' ? T('exp.empty') : f === 'backup_low' ? T('bk.empty') : T('p.empty') }));
       return;
     }
     var hitKey = S.filter.tag ? L.tagKey(L.cleanTag(S.filter.tag)) : null;
     sections.forEach(function (s) {
-      if (sections.length > 1 || s.key === 'favorites' || s.key === 'expiring') rows.appendChild(h('div', { class: 'vp-rows-h', text: T('p.section_' + s.key) }));
+      if (sections.length > 1 || s.key === 'favorites' || s.key === 'expiring' || s.key === 'backup_low') rows.appendChild(h('div', { class: 'vp-rows-h', text: T('p.section_' + s.key) }));
       var box = h('div', { class: 'vp-rows-box' });
       s.items.forEach(function (e) {
         var line = rowLine(e, s.key === 'expiring');
@@ -1467,6 +1499,7 @@
           h('span', { class: 'vp-row-tx' }, [h('span', { class: 'vp-row-t', text: e.title || T('p.untitled') }), h('span', { class: 'vp-row-s', text: line[0] })]),
           rowTags(e.tags, hitKey),
           line[1] ? h('span', { class: 'vp-tag is-' + line[1][0], text: line[1][1] }) : null,
+          rowBackup(e),
           e.fav ? h('span', { class: 'vp-row-fav', attrs: { 'aria-label': T('fav.on') } }, [icon('star', 14)]) : null,
         ]));
       });
@@ -1607,6 +1640,11 @@
       var label = c.name || T('custom.unnamed');
       rows.push(c.secret ? secretRow(prefix + ':custom:' + i, label, c.value) : plainRow(label, c.value, c.value.indexOf('\n') >= 0));
     });
+    // 1.8.0: backup codes in a read view without their section (history, another type): the counts only
+    if (x.backupCount && data.backup !== undefined) {
+      var bi = L.backupInfo(data);
+      rows.push(fieldRow(T('bk.title'), h('span', { text: bi ? bkCountText(bi) : T('bk.foreign_short') }), []));
+    }
     var tags = L.entryTags(data);
     if (tags.length) {
       rows.push(fieldRow(T('field.tags'), h('span', { class: 'vp-chips' }, tags.map(function (t) {
@@ -1822,6 +1860,10 @@
       var ex = L.expiryInfo(d, Date.now());
       if (ex && ex.state !== 'ok') kids.push(expiryNotice(e, ex, editable));
     }
+    // 1.8.0: backup codes — the warning, and codes in the note / a custom field to take over
+    var bkInfo = known && L.backupPlace(d) ? L.backupInfo(d) : null;
+    if (bkInfo) { var bn = bkNotice(e, bkInfo, editable); if (bn) kids.push(bn); }
+    if (editable && !e.trashed && L.backupPlace(d)) { var bo = bkOfferNotice(e); if (bo) kids.push(bo); }
     if (d.type === 'note' && editable && !e.trashed) {
       var keys = L.noteSecrets(d.notes).items;
       if (keys.length) {
@@ -1844,9 +1886,11 @@
       // 1.7.0: a tag filters the list (the entry stays open; at phone width the list shows)
       onTag: function (t) { S.filter.tag = t; S.filter.untagged = false; $('vp-cols').setAttribute('data-pane', 'list'); renderList(); },
       onEdit: editable && !e.trashed && L.tagsEditable(d) ? function () { startEdit(e); } : null,
+      backupCount: !L.backupPlace(d),
     }));
     var body = h('div', { class: 'vp-ebody' }, [grid, d.type === 'wifi' ? wifiQr(d) : null]);
     kids.push(body);
+    if (known && L.backupPlace(d)) kids.push(backupSection(e, { writable: editable, readOnlyRole: !S.emergency && !!v && v.role === 'read' }));
     if (d.type === 'wifi' && !S.emergency) kids.push(sharePanel(e, writable));
     var primaryKey = PRIMARY[d.type];
     var primaryVal = primaryKey ? (d.fields || {})[primaryKey] : '';
@@ -1948,7 +1992,10 @@
     var back = $('vp-dialog');
     clear(back);
     var onKey = function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); close(); } };
-    var close = function () { back.hidden = true; back.onclick = null; clear(back); document.removeEventListener('keydown', onKey, true); };
+    var close = function () {
+      back.hidden = true; back.onclick = null; clear(back); document.removeEventListener('keydown', onKey, true);
+      if (x.onClose) x.onClose();
+    };
     back.appendChild(h('div', { class: 'vp-dialog' + (x.wide ? ' is-wide' : ''), attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': x.label || null } }, kids(close)));
     back.hidden = false;
     back.onclick = function (ev) { if (ev.target === back) close(); };
@@ -2274,6 +2321,473 @@
         h('div', { class: 'vp-actions' }, [btn(T('p.back'), function () { close(); newMenu(); })]),
       ];
     }, { label: T('tpl.title') });
+  }
+
+  // ── backup codes (1.8.0) ─────────────────────────────────
+  //
+  // The section „Backup-Codes“ of a login / 2FA entry (open codes masked until „Anzeigen“, a click copies, the box
+  // marks a code used — copying asks „Als verbraucht?“, it never ticks by itself), the warning at 2 or fewer codes
+  // left, codes in the note or a custom field taken over, and the import: a text file, a PDF (its text layer, read in
+  // this tab by ui/pdftext.js — window.VaultPdf), a drop or a paste → L.parseBackupCodes → a preview to correct → the
+  // entry it belongs to (L.backupTarget) or a new login without a password. Nothing leaves the tab: the file is read
+  // here and dropped; a result that arrives after a lock (S.epoch) or after the dialog was closed is dropped. The
+  // frame can neither delete the original file nor clear the clipboard — it says so.
+
+  var MAX_BK_TEXT_BYTES = 64 * 1024;
+  var bkRun = null; // the open import dialog: { stop() }
+
+  function stopBackup() {
+    var r = bkRun;
+    bkRun = null;
+    if (r) r.stop();
+  }
+
+  /** A code masked with its groups kept ("•••• ••••"). */
+  var bkMask = function (c) { return String(c).replace(/[^ -]/g, '•'); };
+  function bkCountText(info) { return T('bk.count', { left: info.left, total: info.total }); }
+  function bkSourceText(src) { return src && CTX.texts['bk.source_' + src] ? T('bk.source_' + src) : ''; }
+  var isPdfFile = function (f) { return !!f && (/\.pdf$/i.test(f.name || '') || f.type === 'application/pdf'); };
+
+  /** The entries codes can go to: login / 2FA entries of vaults one may write, not in the trash. */
+  function bkTargets() {
+    return S.entries.filter(function (e) { return !e.trashed && L.backupPlace(e.data) && L.backupEditable(e.data) && L.canWrite(vaultOf(e.vaultId)); });
+  }
+
+  /** Marks one code used (day) or open (null); a conflict that differs only in marks is merged and saved again. */
+  function bkSetUsed(e, key, day) {
+    var data = L.backupSetUsed(e.data, key, day);
+    if (!data) return Promise.reject(codeErr('not_found'));
+    return saveEntry(e.id, e.vaultId, data, e.rev).catch(function (err) {
+      if (err.code !== 'conflict') throw err;
+      var cur = entryOf(e.id);
+      var merged = cur ? L.backupMerge(data, cur.data, e.data) || L.backupSetUsed(cur.data, key, day) : null;
+      if (!merged) throw err;
+      return saveEntry(e.id, e.vaultId, merged, cur.rev);
+    });
+  }
+
+  function bkToggle(e, key, on) {
+    S.backupAsk = null;
+    act(bkSetUsed(e, key, on ? L.localDay() : null), on ? T('bk.marked') : T('bk.unmarked'));
+  }
+
+  /** Copies a code; an open one in an entry one may change asks „Als verbraucht?“ (never ticked by itself). */
+  function bkCopy(e, code, writable) {
+    copyText(code.c, T('bk.code_label'));
+    if (!isUsedCode(code) && writable) { S.backupAsk = { id: e.id, key: L.backupKey(code.c) }; renderDetail(); }
+  }
+  var isUsedCode = function (x) { return !!x && x.used !== undefined && x.used !== null && x.used !== false && x.used !== ''; };
+
+  /** The warning at the top of the detail: 2 or fewer left (yellow), none (red). */
+  function bkNotice(e, info, writable) {
+    if (!info || info.state === 'ok' || e.trashed) return null;
+    var empty = info.state === 'empty';
+    return notice(empty ? 'error' : 'warn', empty ? T('bk.notice_empty') : P('bk.notice_low', info.left), [
+      h('span', { class: 'vp-hint', text: T('bk.notice_hint') }),
+      writable ? h('div', { class: 'vp-actions vp-actions-left' }, [btn(T('bk.import'), function () { backupImport({ targetId: e.id }); }, { small: true })]) : null,
+    ]);
+  }
+
+  /** The section under the 2FA code. o: { writable, readOnlyRole } */
+  function backupSection(e, o) {
+    var x = o || {};
+    var d = e.data;
+    if (d.backup === undefined) {
+      // a login / 2FA entry without codes: a quiet line to add them (only where they make sense: 2FA is set up)
+      if (!x.writable || e.trashed || !(d.type === 'totp' || L.field(d, 'totp'))) return null;
+      return h('div', { class: 'vp-bk is-none' }, [
+        h('span', { class: 'vp-flabel', text: T('bk.title') }),
+        h('span', { class: 'vp-hint', text: T('bk.none') }),
+        btn(T('bk.import'), function () { backupImport({ targetId: e.id }); }, { small: true, ghost: true }),
+      ]);
+    }
+    if (!L.backupEditable(d)) return h('div', { class: 'vp-bk' }, [h('span', { class: 'vp-flabel', text: T('bk.title') }), h('span', { class: 'vp-hint', text: T('bk.foreign') })]);
+    var info = L.backupInfo(d);
+    if (!info) return null;
+    var codes = L.normalizeBackup(d.backup).codes;
+    var writable = !!x.writable && !e.trashed;
+    var shown = !!S.reveal.backup;
+    var grid = h('div', { class: 'vp-bk-grid', attrs: { role: 'list' } }, codes.map(function (c) {
+      var used = isUsedCode(c);
+      var key = L.backupKey(c.c);
+      var box = h('input', { type: 'checkbox', checked: used, disabled: !writable, attrs: { 'aria-label': used ? T('bk.mark_open') : T('bk.mark_used') }, on: { change: function () { bkToggle(e, key, box.checked); } } });
+      return h('div', { class: 'vp-bk-code' + (used ? ' is-used' : ''), attrs: { role: 'listitem' } }, [
+        box,
+        h('button', { type: 'button', class: 'vp-bk-c vp-mono', attrs: { title: T('bk.copy_code'), 'aria-label': T('bk.copy_code') + (used || shown ? ' ' + c.c : '') }, text: used || shown ? c.c : bkMask(c.c), on: { click: function () { bkCopy(e, c, writable); } } }),
+      ]);
+    }));
+    var next = codes.filter(function (c) { return !isUsedCode(c); })[0];
+    var acts = [
+      btn(shown ? T('p.conceal') : T('p.reveal'), function () { S.reveal.backup = !shown; renderDetail(); }, { small: true, icon: shown ? 'eyeOff' : 'eye' }),
+      next ? btn(T('bk.copy_next'), function () { bkCopy(e, next, writable); }, { small: true, icon: 'copy' }) : null,
+      writable ? btn(T('bk.import'), function () { backupImport({ targetId: e.id }); }, { small: true }) : null,
+    ];
+    var kids = [
+      h('div', { class: 'vp-bk-head' }, [
+        h('span', { class: 'vp-flabel', text: T('bk.title') }),
+        h('span', { class: 'vp-tag' + (info.state === 'empty' ? ' is-crit' : info.state === 'low' ? ' is-warn' : ''), text: info.single ? T('bk.single_count', { left: info.left }) : bkCountText(info) }),
+        h('span', { class: 'vp-actions vp-actions-left vp-bk-acts' }, acts),
+      ]),
+      grid,
+    ];
+    var asked = S.backupAsk && S.backupAsk.id === e.id ? codes.filter(function (c) { return L.backupKey(c.c) === S.backupAsk.key && !isUsedCode(c); })[0] : null;
+    if (asked && writable) {
+      kids.push(notice('info', T('bk.ask_used', { code: shown ? asked.c : bkMask(asked.c) }), h('div', { class: 'vp-actions vp-actions-left' }, [
+        btn(T('bk.as_used'), function () { bkToggle(e, L.backupKey(asked.c), true); }, { small: true, primary: true }),
+        btn(T('bk.not_used'), function () { S.backupAsk = null; renderDetail(); }, { small: true }),
+      ])));
+    }
+    if (info.single) kids.push(h('p', { class: 'vp-hint', text: T('bk.single_hint') }));
+    var meta = [];
+    if (info.added) meta.push(bkSourceText(info.source) ? T('bk.added_from', { date: fmtDay(info.added), source: bkSourceText(info.source) }) : T('bk.added', { date: fmtDay(info.added) }));
+    if (info.lastUsed) meta.push(T('bk.last_used', { date: fmtDay(info.lastUsed) }));
+    if (meta.length) kids.push(h('p', { class: 'vp-hint', text: meta.join(' · ') }));
+    if (x.readOnlyRole) kids.push(h('p', { class: 'vp-hint', text: T('bk.read_only') }));
+    kids.push(h('p', { class: 'vp-hint', text: T('bk.clip_note') }));
+    if (writable) {
+      kids.push(h('div', { class: 'vp-actions vp-actions-left' }, [h('button', { type: 'button', class: 'vp-link is-danger', text: T('bk.remove_all'), on: { click: function () {
+        ask(T('bk.remove_confirm', { count: info.total }), T('bk.remove'), { danger: true }).then(function (yes) {
+          if (!yes) return;
+          var cur = entryOf(e.id) || e;
+          var data = L.backupApply(cur.data, [], {});
+          act(saveEntry(e.id, e.vaultId, data, cur.rev), T('bk.removed'));
+        });
+      } } })]));
+    }
+    return h('div', { class: 'vp-bk' }, kids);
+  }
+
+  /** „In der Notiz stehen 10 Backup-Codes – übernehmen?“ */
+  function bkOfferNotice(e) {
+    var offer = L.backupOffer(e.data);
+    if (!offer) return null;
+    var text = offer.from === 'note' ? P('bk.offer_note', offer.codes.length) : P('bk.offer_custom', offer.codes.length, { name: offer.name });
+    return notice('info', text, h('div', { class: 'vp-actions vp-actions-left' }, [btn(T('bk.offer_take'), function () { bkOfferDialog(e, offer); }, { small: true })]));
+  }
+
+  function bkOfferDialog(e, offer) {
+    var remove = true;
+    var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
+    var info = L.backupInfo(e.data);
+    var rm = h('input', { type: 'checkbox', checked: true, on: { change: function () { remove = rm.checked; } } });
+    var go;
+    openDialog(function (close) {
+      go = btn(P('bk.save_n', offer.codes.length), function () {
+        var cur = entryOf(e.id) || e;
+        var data = L.backupTakeOver(cur.data, offer, { remove: remove, today: L.localDay(), source: 'note' });
+        if (!data) { err.textContent = T('err.invalid'); return; }
+        go.disabled = true;
+        saveEntry(e.id, e.vaultId, data, cur.rev).then(function () {
+          close();
+          toast(P('bk.saved', offer.codes.length));
+          setPane('entry', { id: e.id });
+          refresh();
+        }, function (ex) { go.disabled = false; err.textContent = errText(ex); });
+      }, { primary: true });
+      return [
+        h('h3', { text: T('bk.offer_title') }),
+        h('p', { class: 'vp-hint', text: offer.from === 'note' ? T('bk.offer_from_note') : T('bk.offer_from_custom', { name: offer.name }) }),
+        h('div', { class: 'vp-bk-grid is-preview' }, offer.codes.map(function (c) { return h('span', { class: 'vp-bk-c vp-mono' + (c.used ? ' is-used' : ''), text: c.c }); })),
+        info ? notice('warn', P('bk.replace', info.total, { used: info.used })) : null,
+        h('label', { class: 'vp-check' }, [rm, h('span', null, [offer.from === 'note' ? T('bk.offer_remove_note') : T('bk.offer_remove_custom'), h('span', { class: 'vp-hint', text: ' · ' + T('conv.remove_hint') })])]),
+        err,
+        h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), close), go]),
+      ];
+    }, { wide: true, label: T('bk.offer_title') });
+  }
+
+  /** How the parser saw the codes: "4+4 Ziffern". */
+  function bkShapeText(shape) {
+    if (!shape) return '';
+    return shape.layout + ' ' + T('bk.cls_' + shape.cls.replace(/-/g, '_'));
+  }
+
+  /**
+   * The import dialog. o: { targetId (an entry: the target is set), files: [File] (dropped / chosen), text + source
+   * (pasted or handed over by the import of other managers), fileName }. Several files are shown one after another.
+   */
+  function backupImport(o) {
+    var x = o || {};
+    stopBackup();
+    if (!bkTargets().length && !S.views.some(function (v) { return L.canWrite(v.vault); })) { toast(T('err.read_only'), 'error'); return; }
+    var epoch = S.epoch;
+    var run = { stop: null };
+    var alive = function () { return bkRun === run && epoch === S.epoch; };
+    var queue = (x.files || []).slice();
+    var body = h('div', { class: 'vp-form' });
+    var status = h('p', { class: 'vp-hint', attrs: { role: 'status', 'aria-live': 'polite' } });
+    var file = h('input', { type: 'file', hidden: true, attrs: { accept: '.txt,.text,.csv,.md,.pdf,text/plain,text/csv,text/markdown,application/pdf', multiple: true, 'aria-hidden': 'true', tabindex: '-1' } });
+    var busy = false;
+    var closeDialog;
+
+    function say(text, bad) { status.textContent = text || ''; status.className = 'vp-hint' + (bad ? ' is-bad' : ''); }
+    function close() { stopBackup(); if (closeDialog) closeDialog(); }
+
+    /** A file → its text (a PDF's lines through VaultPdf) → the preview. */
+    function readFile(f) {
+      if (!f || busy || !alive()) return;
+      file.value = '';
+      var pdf = isPdfFile(f);
+      if (!pdf && /^(?:image|audio|video)\//i.test(f.type || '')) { say(T('bk.unreadable_type'), true); return; }
+      if (pdf ? f.size > window.VaultPdf.MAX_BYTES : f.size > MAX_BK_TEXT_BYTES) { say(pdf ? T('bk.pdf_too_large') : T('bk.too_large'), true); return; }
+      busy = true;
+      say(pdf ? T('bk.reading_pdf') : T('bk.reading'));
+      f.arrayBuffer().then(function (buf) {
+        var bytes = new Uint8Array(buf);
+        if (!pdf) {
+          var text = L.decodeText(bytes);
+          bytes.fill(0);
+          return { text: text };
+        }
+        return window.VaultPdf.textItems(bytes).then(function (r) {
+          bytes.fill(0);
+          if (r.error) return { error: r.error };
+          if (!r.items.length) return { error: 'no_text' };
+          return { text: L.pdfText(r.items) };
+        });
+      }).then(function (r) {
+        busy = false;
+        if (!alive()) return;
+        if (r.error) { say(T('bk.pdf_' + r.error), true); return; }
+        preview({ text: r.text, fileName: f.name || '', source: pdf ? 'pdf' : 'file' });
+      }, function () {
+        busy = false;
+        if (alive()) say(T('bk.unreadable'), true);
+      });
+    }
+
+    function hasFiles(dt) {
+      var t = dt && dt.types;
+      for (var i = 0; t && i < t.length; i++) if (t[i] === 'Files') return true;
+      return false;
+    }
+    function onDragOver(e) { if (!alive() || !hasFiles(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
+    function onDrop(e) {
+      var dt = e.dataTransfer;
+      if (!alive() || !hasFiles(dt)) return;
+      e.preventDefault();
+      var list = Array.prototype.slice.call(dt.files || []);
+      if (!list.length) return;
+      queue = queue.concat(list.slice(1));
+      readFile(list[0]);
+    }
+    function onPaste(e) {
+      if (!alive()) return;
+      var t = e.target;
+      if (t && (t.localName === 'textarea' || t.localName === 'input')) return; // typing into the editor or a field
+      var cd = e.clipboardData;
+      var f = cd && cd.files && cd.files.length ? cd.files[0] : null;
+      if (f) { e.preventDefault(); readFile(f); return; }
+      var text = cd && typeof cd.getData === 'function' ? cd.getData('text/plain') : '';
+      if (!text) return;
+      e.preventDefault();
+      preview({ text: text, fileName: '', source: 'paste' });
+    }
+
+    /** Step 1: choose, drop, paste or type. */
+    function start() {
+      clear(body);
+      body.appendChild(h('div', { class: 'vp-bk-drop' }, [
+        icon('swap', 22),
+        h('b', { text: T('bk.drop_title') }),
+        h('div', { class: 'vp-actions' }, [
+          btn(T('bk.pick'), function () { if (!busy) { file.value = ''; file.click(); } }, { small: true, primary: true }),
+          btn(T('bk.type'), function () { preview({ text: '', fileName: '', source: 'manual', edit: true }); }, { small: true }),
+        ]),
+        h('span', { class: 'vp-hint', text: T('bk.drop_hint') }),
+      ]));
+      body.appendChild(status);
+      body.appendChild(h('p', { class: 'vp-hint', text: T('bk.privacy') }));
+      body.appendChild(file);
+    }
+
+    /** Step 2: what was read, corrected, and where it goes. */
+    function preview(src) {
+      say('');
+      var r = L.parseBackupCodes(src.text, { fileName: src.fileName });
+      if (r.error === 'too_large') { say(T('bk.too_large'), true); return; }
+      var picks = r.codes.map(function (c) { return { c: c.c, used: !!c.used, sure: c.sure, on: c.sure }; });
+      var editing = !!src.edit;
+      var manual = src.source === 'manual';
+      var targets = bkTargets();
+      var summaries = targets.map(summaryOf);
+      var t = L.backupTarget(summaries, { service: r.service, account: r.account });
+      var target = x.targetId && targets.some(function (e) { return e.id === x.targetId; }) ? x.targetId : t.best || 'new';
+      var writableVaults = S.views.filter(function (v) { return L.canWrite(v.vault); });
+      var newVault = vaultOf(S.filter.vaultId) && L.canWrite(vaultOf(S.filter.vaultId)) ? S.filter.vaultId : writableVaults[0] ? writableVaults[0].vault.id : null;
+      var newTitle = r.service || '';
+      clear(body);
+      var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
+      var info = h('div', { class: 'vp-bk-found' });
+      var list = h('div', { class: 'vp-bk-grid is-preview' });
+      var editor = h('textarea', { class: 'vp-input vp-mono', rows: 8, attrs: { 'aria-label': T('bk.edit_label'), spellcheck: 'false', autocomplete: 'off' } });
+      var targetBox = h('div', { class: 'vp-field' });
+      var replaceBox = h('div');
+      var go = btn('', function () { save(); }, { primary: true });
+      clear(go);
+      go.appendChild(document.createTextNode(''));
+      var editBtn = btn(T('bk.edit'), function () { editing = !editing; if (editing) editor.value = picks.filter(function (p) { return p.on; }).map(function (p) { return p.c + (p.used ? ' ✓' : ''); }).join('\n'); draw(); }, { small: true });
+
+      function fromEditor() {
+        picks = editor.value.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+          var used = l.charAt(l.length - 1) === '✓' || l.charAt(l.length - 1) === '✔';
+          return { c: used ? l.slice(0, -1).trim() : l, used: used, sure: true, on: true };
+        }).filter(function (p) { return L.cleanBackupCode(p.c); });
+      }
+      function chosen() { return picks.filter(function (p) { return p.on && L.cleanBackupCode(p.c); }); }
+      function draw() {
+        clear(info);
+        clear(list);
+        var n = chosen().length;
+        var unsure = picks.filter(function (p) { return !p.sure; }).length;
+        if (!manual) {
+          var parts = [P('bk.found', r.codes.length)];
+          if (r.single) parts.push(T('bk.found_single'));
+          else if (r.shape) parts.push(T('bk.found_shape', { shape: bkShapeText(r.shape) }) + (unsure ? '' : ' · ' + T('bk.found_same')));
+          if (r.expected && r.expected !== r.codes.length && !r.single) parts.push(T('bk.expected', { count: r.expected }));
+          info.appendChild(h('p', null, [h('b', { text: parts.join(' · ') })]));
+          if (r.service) info.appendChild(h('p', { class: 'vp-hint', text: T(r.serviceFrom === 'head' ? 'bk.service_head' : 'bk.service_file', { service: r.service }) }));
+          if (unsure) info.appendChild(notice('warn', P('bk.unsure', unsure)));
+          if (r.single) info.appendChild(h('p', { class: 'vp-hint', text: T('bk.single_hint') }));
+          if (!r.codes.length) info.appendChild(notice('warn', src.source === 'pdf' ? T('bk.none_found_pdf') : T('bk.none_found')));
+        }
+        editor.hidden = !editing;
+        list.hidden = editing;
+        editBtn.lastChild.textContent = editing ? T('bk.edit_done') : T('bk.edit');
+        picks.forEach(function (p) {
+          var box = h('input', { type: 'checkbox', checked: p.on, attrs: { 'aria-label': p.c }, on: { change: function () { p.on = box.checked; draw(); } } });
+          list.appendChild(h('label', { class: 'vp-bk-code' + (p.sure ? '' : ' is-unsure') + (p.used ? ' is-used' : ''), attrs: { title: p.sure ? null : T('bk.unsure_one') } }, [
+            box, h('span', { class: 'vp-bk-c vp-mono', text: p.c }), p.used ? h('span', { class: 'vp-hint', text: T('bk.used_short') }) : null,
+          ]));
+        });
+        drawTarget();
+        go.lastChild.textContent = P('bk.save_n', n);
+        go.disabled = !n || busy;
+      }
+      function drawTarget() {
+        clear(targetBox);
+        clear(replaceBox);
+        var sel = h('select', { class: 'vp-input', attrs: { 'aria-label': T('bk.target') }, on: { change: function () { target = sel.value; drawTarget(); } } });
+        var ranked = t.ranked.map(function (x2) { return x2.id; });
+        var addOpt = function (e, why) {
+          var sub = [vaultName(e.vaultId), L.entryUsername(e.data)].filter(Boolean).join(' · ');
+          sel.appendChild(h('option', { value: e.id, selected: target === e.id, text: (e.data.title || T('p.untitled')) + (sub ? ' · ' + sub : '') + (why ? ' · ' + why : '') }));
+        };
+        var whyText = function (w) { return T('bk.fits', { what: w.map(function (k) { return T('bk.why_' + k); }).join(' + ') }); };
+        t.ranked.forEach(function (rk) { var e = targets.filter(function (y) { return y.id === rk.id; })[0]; if (e) addOpt(e, whyText(rk.why)); });
+        sel.appendChild(h('option', { value: 'new', selected: target === 'new', text: T('bk.new_entry', { title: newTitle || T('bk.new_untitled') }) }));
+        targets.filter(function (e) { return ranked.indexOf(e.id) < 0; }).forEach(function (e) { addOpt(e, ''); });
+        targetBox.appendChild(h('span', { class: 'vp-label', text: T('bk.target') }));
+        targetBox.appendChild(sel);
+        if (target === 'new') {
+          var title = h('input', { type: 'text', class: 'vp-input', value: newTitle, attrs: { 'aria-label': T('field.title'), maxlength: '300' }, on: { input: function () { newTitle = title.value; } } });
+          var vsel = h('select', { class: 'vp-input', attrs: { 'aria-label': T('field.vault') }, on: { change: function () { newVault = vsel.value; } } },
+            writableVaults.map(function (v) { return h('option', { value: v.vault.id, text: vaultName(v.vault.id), selected: v.vault.id === newVault }); }));
+          targetBox.appendChild(h('div', { class: 'vp-grid2' }, [inputRow(T('field.title'), title), inputRow(T('field.vault'), vsel)]));
+          targetBox.appendChild(h('span', { class: 'vp-hint', text: T('bk.new_hint') }));
+        } else {
+          var cur = entryOf(target);
+          var have = cur ? L.backupInfo(cur.data) : null;
+          if (have) replaceBox.appendChild(notice('warn', P('bk.replace', have.total, { used: have.used })));
+        }
+      }
+      function save() {
+        if (editing) fromEditor();
+        var codes = chosen().map(function (p) { return { c: p.c, used: p.used }; });
+        if (!codes.length) { err.textContent = T('bk.none_chosen'); return; }
+        var source = src.source;
+        var done = function (id) {
+          if (!alive()) return;
+          toast(P('bk.saved', codes.length));
+          S.selected = id;
+          setPane('entry', { id: id });
+          refresh();
+          after(src);
+        };
+        busy = true;
+        go.disabled = true;
+        err.textContent = '';
+        var p;
+        if (target === 'new') {
+          if (!newTitle.trim()) { busy = false; go.disabled = false; err.textContent = T('edit.title_required'); return; }
+          var id = VC.newId();
+          p = saveEntry(id, newVault, L.backupNewEntry(newTitle, codes, { source: source }), 0).then(function () { return id; });
+        } else {
+          var cur = entryOf(target);
+          if (!cur) { busy = false; err.textContent = T('err.not_found'); return; }
+          p = saveEntry(cur.id, cur.vaultId, L.backupApply(cur.data, codes, { source: source }), cur.rev).then(function () { return cur.id; });
+        }
+        p.then(function (id) { busy = false; done(id); }, function (ex) {
+          busy = false;
+          if (!alive()) return;
+          go.disabled = false;
+          err.textContent = errText(ex);
+        });
+      }
+      editor.addEventListener('input', function () { fromEditor(); go.lastChild.textContent = P('bk.save_n', chosen().length); go.disabled = !chosen().length; });
+      if (editing) editor.value = picks.map(function (p) { return p.c; }).join('\n');
+      var shownText = r.lines.slice(0, 80);
+      var srcBox = src.text ? h('div', { class: 'vp-bk-src' }, [
+        src.fileName ? h('b', { class: 'vp-bk-file', text: src.fileName }) : null,
+        h('div', { class: 'vp-bk-lines vp-mono' }, shownText.map(function (l) { return h('div', { class: 'vp-bk-line is-' + l.k, text: l.t || ' ' }); })),
+        h('span', { class: 'vp-bk-legend' }, [h('span', { class: 'is-code', text: T('bk.legend_code') }), h('span', { class: 'is-unsure', text: T('bk.legend_unsure') }), h('span', { class: 'is-ignored', text: T('bk.legend_ignored') })]),
+      ]) : null;
+      body.appendChild(srcBox);
+      body.appendChild(info);
+      body.appendChild(list);
+      body.appendChild(editor);
+      body.appendChild(targetBox);
+      body.appendChild(replaceBox);
+      body.appendChild(err);
+      body.appendChild(h('div', { class: 'vp-actions' }, [editBtn, h('span', { class: 'vp-bk-gap' }), btn(T('p.cancel'), function () { next(); }), go]));
+      draw();
+    }
+
+    /** Step 3: the original — the frame can delete no file and clear no clipboard; then the next file, if any. */
+    function after(src) {
+      clear(body);
+      if (src.source === 'file' || src.source === 'pdf') {
+        body.appendChild(notice('info', T('bk.delete_title'), [h('span', { class: 'vp-hint', text: T('bk.delete_text', { name: src.fileName || T('bk.the_file') }) })]));
+      } else if (src.source === 'paste') {
+        body.appendChild(notice('info', T('bk.clip_title'), [h('span', { class: 'vp-hint', text: T('bk.clip_text') })]));
+      }
+      body.appendChild(h('div', { class: 'vp-actions' }, [queue.length ? btn(P('bk.next_file', queue.length), function () { next(); }, { primary: true }) : btn(T('bk.done'), close, { primary: true })]));
+      if (!body.querySelector('.vp-note')) close();
+    }
+    function next() {
+      if (queue.length) { var f = queue.shift(); start(); readFile(f); return; }
+      close();
+    }
+
+    run.stop = function () {
+      document.removeEventListener('paste', onPaste);
+      document.removeEventListener('dragover', onDragOver);
+      document.removeEventListener('drop', onDrop);
+      file.value = '';
+      file.onchange = null;
+      queue = [];
+      clear(body);
+    };
+    bkRun = run;
+    document.addEventListener('paste', onPaste);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('drop', onDrop);
+    file.onchange = function () {
+      var list = Array.prototype.slice.call(file.files || []);
+      if (!list.length) return;
+      queue = queue.concat(list.slice(1));
+      readFile(list[0]);
+    };
+    var tgt = x.targetId ? entryOf(x.targetId) : null;
+    closeDialog = openDialog(function () {
+      return [
+        h('h3', { text: tgt ? T('bk.import_for', { title: tgt.data.title || T('p.untitled') }) : T('bk.import_title') }),
+        body,
+      ];
+    }, { wide: true, label: T('bk.import_title'), onClose: function () { stopBackup(); } });
+    if (typeof x.text === 'string') preview({ text: x.text, fileName: x.fileName || '', source: x.source || 'file' });
+    else if (queue.length) { start(); readFile(queue.shift()); }
+    else start();
   }
 
   // ── edit ─────────────────────────────────────────────────
@@ -2872,6 +3386,20 @@
         refresh();
       }, function (e) {
         saveBtn.disabled = false;
+        // 1.8.0: the newer version differs only in used backup codes → merged and saved again, once
+        var cur = e.code === 'conflict' && !asCopy && id === dr.id ? entryOf(id) : null;
+        var merged = cur && !p.merged ? L.backupMerge(data, cur.data, L.draftToData(p.orig)) : null;
+        if (merged) {
+          p.merged = true;
+          saveBtn.disabled = true;
+          saveEntry(id, dr.vaultId, merged, cur.rev).then(function () {
+            toast(T('edit.saved'));
+            S.selected = id;
+            setPane('entry', { id: id });
+            refresh();
+          }, function (e2) { saveBtn.disabled = false; err.textContent = errText(e2); });
+          return;
+        }
         if (e.code === 'conflict' && e.extra && e.extra.current) {
           p.baseRev = e.extra.current.rev;
           clear(conflictBox);
@@ -2913,7 +3441,7 @@
       if (!list.length) { box.appendChild(h('p', { class: 'vp-muted', text: T('history.empty') })); return; }
       list.forEach(function (x) {
         var meta = [fmtWhen(x.updatedAt), x.device].filter(Boolean).join(' · ');
-        var detail = h('div', { class: 'vp-fields', hidden: true }, entryRows(x.data, 'h' + x.rev));
+        var detail = h('div', { class: 'vp-fields', hidden: true }, entryRows(x.data, 'h' + x.rev, { backupCount: true }));
         var toggle = btn(T('history.show'), function () { detail.hidden = !detail.hidden; toggle.lastChild.textContent = detail.hidden ? T('history.show') : T('history.hide'); }, { small: true, ghost: true });
         box.appendChild(h('div', { class: 'vp-hist-it' }, [
           h('div', { class: 'vp-hist-head' }, [
@@ -3431,6 +3959,8 @@
         var file = input.files && input.files[0];
         input.onchange = null;
         if (!file) return;
+        // 1.8.0: a PDF can only be a file of backup codes
+        if (isPdfFile(file)) { input.value = ''; err.textContent = ''; backupImport({ files: [file] }); return; }
         if (file.size > MAX_IMPORT_BYTES) { err.textContent = T('import.too_large'); return; }
         err.textContent = T('import.reading');
         var epoch = S.epoch;
@@ -3438,6 +3968,8 @@
           input.value = '';
           if (epoch !== S.epoch) return;
           var r = L.parseImport(text);
+          // 1.8.0: no export, but backup codes → the backup code import with this text
+          if (!r.ok && r.code === 'backup_codes') { err.textContent = ''; backupImport({ text: text, fileName: file.name || '', source: 'file' }); text = ''; return; }
           text = '';
           if (!r.ok) { err.textContent = T(r.code === 'encrypted' ? 'import.encrypted' : 'import.unknown'); return; }
           if (!r.entries.length) { err.textContent = T('import.nothing'); return; }
@@ -3458,6 +3990,8 @@
     var keepTags = true;
     var extraTag = '';
     var takeRecycled = false;
+    // 1.8.0: backup codes in notes / custom fields → `backup` (on)
+    var takeBackup = true;
     var flagsOf = r.recycledFlags || [];
     var kinds = r.tagsFrom || [];
     var flags;
@@ -3483,7 +4017,7 @@
       tagMap.hidden = !keepTags;
     }
     function update() {
-      list = L.importWithTags(source(), { keep: keepTags, extra: extraTag });
+      list = L.importWithBackup(L.importWithTags(source(), { keep: keepTags, extra: extraTag }), { take: takeBackup, today: L.localDay() });
       flags = L.duplicateFlags(list, existingIn(target));
       var counts = L.importCounts(list);
       var dups = flags.filter(Boolean).length;
@@ -3546,6 +4080,11 @@
     if (r.recycled) {
       var binBox = h('input', { type: 'checkbox', checked: false, attrs: { 'data-option': 'recycled' }, on: { change: function () { takeRecycled = binBox.checked; update(); } } });
       box.appendChild(h('label', { class: 'vp-check' }, [binBox, h('span', null, [T('import.recycled'), h('span', { class: 'vp-hint', text: ' · ' + P('import.recycled_n', r.recycled) })])]));
+    }
+    var bkCount = L.importBackupCount(r.entries);
+    if (bkCount) {
+      var bkBox = h('input', { type: 'checkbox', checked: true, attrs: { 'data-option': 'backup' }, on: { change: function () { takeBackup = bkBox.checked; update(); } } });
+      box.appendChild(h('label', { class: 'vp-check' }, [bkBox, h('span', null, [h('b', { text: T('import.take_backup') }), h('span', { class: 'vp-hint', text: ' · ' + P('import.backup_n', bkCount) })])]));
     }
     if (kinds.length) {
       var tagBox = h('input', { type: 'checkbox', checked: true, attrs: { 'data-option': 'tags' }, on: { change: function () { keepTags = tagBox.checked; update(); } } });
@@ -3700,7 +4239,8 @@
         // 1.6.0: "API-Key / Secret" asks for the template first
         return h('button', { type: 'button', class: 'vp-type', on: { click: function () { close(); if (t === 'apikey') templateDialog(); else startNew(t); } } }, [avatar(T('type.' + t), false, t === 'apikey' ? 'apikey' : null), h('span', { text: T('type.' + t) })]);
       })),
-      h('div', { class: 'vp-actions' }, [btn(T('p.cancel'), close)]),
+      // 1.8.0: „Backup-Codes importieren“ — into an existing entry or a new login without a password
+      h('div', { class: 'vp-actions' }, [btn(T('bk.new_menu'), function () { close(); backupImport({}); }, { icon: 'shield', ghost: true }), h('span', { class: 'vp-bk-gap' }), btn(T('p.cancel'), close)]),
     ]));
     back.hidden = false;
     back.onclick = function (e) { if (e.target === back) close(); };

@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # Vault
 
 ## Was das Plugin kann
@@ -11,6 +11,7 @@
 - **Tags** wie „Bank“ oder „Arbeit“ zum Ordnen und Filtern – Ordner aus Bitwarden und Gruppen aus KeePass werden beim Import zu Tags.
 - **Papierkorb** (30 Tage) und die letzten 10 Fassungen jedes Eintrags.
 - **2FA aus einem QR-Code** – aus einem Bild, einem Screenshot oder mit der Kamera.
+- **Backup-Codes** am Login- oder 2FA-Eintrag: abhaken, was verbraucht ist, und eine Warnung, wenn nur noch wenige übrig sind – importiert aus der Textdatei oder PDF des Dienstes.
 - **WLAN freigeben** auf dem Wandtablet und der Portal-Startseite, für eine Zeit, die du wählst.
 
 ## Voraussetzungen
@@ -52,6 +53,24 @@ Für Administratoren gibt es nichts einzurichten. Die Admin-Seite **„Übersich
 - **Export:** Die CSV-Datei enthält die Tags als Zeile `tags: Bank, Finanzen` in der Spalte `fields`. Ältere Versionen lesen sie als weiteres Feld „tags“.
 
 > **Ältere Apps** zeigen Tags noch nicht an, lassen sie beim Speichern aber unverändert. Die Apps ziehen nach.
+
+### Backup-Codes {#backup-codes}
+
+Beim Einrichten von 2FA gibt fast jeder Dienst eine Liste mit **Backup-Codes** aus – für den Fall, dass das Handy mit der 2FA-App fehlt. Jeder Code gilt nur einmal. Vault legt sie direkt am **Login- oder 2FA-Eintrag** ab:
+
+- **Importieren:** Am Eintrag unter dem 2FA-Code **„Importieren …“**, oder **„Neu“ › „Backup-Codes importieren“**. Dann die Datei **hineinziehen**, **„Datei wählen …“** oder den Text mit **Strg+V** einfügen. Gelesen werden **.txt, .csv, .md** (bis 64 KB) und **PDF-Dateien** (bis 5 MB). Auch **„Importieren / Exportieren“** erkennt eine Datei mit Backup-Codes und leitet sie hierher.
+- **PDF:** Vault liest die Textebene der PDF direkt im Browser-Tab – auch zweispaltige Listen. Eine **gescannte** PDF (nur ein Bild) hat keinen Text; das sagt der Dialog, eine Texterkennung gibt es nicht. Eine **geschützte** PDF lässt sich nicht lesen – markiere dann die Codes in der PDF, kopiere sie und füge sie ein.
+- **Vorschau:** Vault zeigt den gelesenen Text mit Markierungen (Code, unsicher, ignoriert), zählt die Codes und nennt ihre Form, z. B. „4+4 Ziffern“. Codes, die **anders aussehen** als die übrigen (z. B. mit einem „?“), sind gelb und nicht vorgewählt. **„Codes bearbeiten“** öffnet die Liste als Textfeld – ein Code pro Zeile, ein verbrauchter mit ✓ am Ende. Kopf- und Fußzeilen, Datum, Uhrzeit und Telefonnummern werden ignoriert; durchgestrichene oder mit „[x]“ / „✓“ markierte Codes werden als verbraucht übernommen.
+- **Speichern in:** Vault schlägt den passenden Eintrag vor (Name, Adresse oder App des Dienstes, dazu der Benutzername). Gibt es keinen eindeutigen, ist **„Neuer Eintrag“** vorgewählt – ein Login ohne Passwort, nur mit den Codes. Hat der Eintrag schon Codes, **ersetzt** der neue Satz sie (der Dienst macht die alten meist ungültig); die alten bleiben im **Verlauf**.
+- **Am Eintrag:** Offene Codes sind verdeckt, bis du **„Anzeigen“** klickst; verbrauchte bleiben durchgestrichen sichtbar, damit du sie mit dem Ausdruck abgleichen kannst. Ein Klick auf einen Code **kopiert** ihn, **„Nächsten kopieren“** nimmt den ersten offenen. Abgehakt wird **nie von selbst**: Nach dem Kopieren fragt Vault **„Als verbraucht markieren?“**, oder du setzt das Häkchen selbst. Jedes Häkchen ist eine neue Fassung im Verlauf.
+- **Warnung:** Bei **2 oder weniger** übrigen Codes wird das Abzeichen in der Liste gelb („2/10“), bei **0** rot, und der Eintrag erscheint unter **„Fällig“ › „Wenige Backup-Codes“**. Ein einzelner langer **Wiederherstellungscode** wird als „1/1“ geführt und löst keine Warnung aus.
+- **Codes in der Notiz:** Stehen Backup-Codes heute unter einer Überschrift wie „Backup-Codes“ in der Notiz oder in einem Zusatzfeld „Recovery Codes“, bietet der Eintrag **„In der Notiz stehen 10 Backup-Codes – übernehmen?“** an; die Zeilen verlassen auf Wunsch die Notiz. Beim **Import** aus Bitwarden, KeePass oder 1Password passiert dasselbe mit **„Backup-Codes übernehmen“**.
+- **Geteilte Tresore:** Haken zwei Personen gleichzeitig verschiedene Codes ab, führt Vault beide Stände **automatisch zusammen** – es entsteht keine Konfliktkopie. Mit dem Recht **„Sehen“** und im Notfallzugriff siehst du die Codes und kannst sie kopieren, aber nicht abhaken.
+- **Danach:** Die Codes stehen verschlüsselt im Vault. Lösche die **Originaldatei** – das Portal kann Dateien auf deinem Gerät nicht löschen und sagt das. Auch die Zwischenablage kann der Portal-Tab nicht leeren; die Apps tun das nach 30 Sekunden.
+- **Datenschutz:** Die Datei verlässt den Browser-Tab nicht. Der Server sieht weder Codes noch ihre Anzahl noch den Dienst; die Suche durchsucht keine Codes.
+- **Export:** Die CSV-Datei enthält die Codes als Zeile `backup: 1047 2291 ✓, 3385 6102` in der Spalte `fields` (✓ = verbraucht).
+
+> **Ältere Apps** zeigen Backup-Codes noch nicht an, lassen sie beim Speichern aber unverändert. Die Apps ziehen nach.
 
 ### API-Keys und Secrets {#api-keys}
 
@@ -122,11 +141,24 @@ Die App ist älter als Android 1.175.0, Windows Pro 1.132.0 bzw. Windows Communi
 **Warum erinnert mich der Server nicht an ablaufende Schlüssel?**
 Das Ablaufdatum ist Ende-zu-Ende verschlüsselt – der Server kennt es nicht. Erinnert wird in der App und im Portal-Tab, sobald Vault entsperrt ist.
 
+**Die PDF mit meinen Backup-Codes wird nicht gelesen.**
+Ist sie gescannt (nur ein Bild), hat sie keinen Text – tippe die Codes mit „Von Hand eingeben“ ab. Ist sie geschützt, öffne sie, markiere die Codes, kopiere sie und füge sie im Dialog mit Strg+V ein.
+
+**Ein Backup-Code lässt sich nicht abhaken.**
+Dafür brauchst du im Tresor mindestens das Recht „Bearbeiten“. Im Notfallzugriff sind die Codes nur lesbar.
+
 **Ein Tag lässt sich nicht umbenennen.**
 Tags in Tresoren, die du nur sehen darfst, bleiben, wie sie sind – der Dialog nennt sie. Wer im Tresor bearbeiten darf, kann sie ändern.
 
 **Die WLAN-Karte auf dem Tablet zeigt ein altes Passwort.**
 Eine Freigabe ist eine Kopie. Nach einer Änderung am Eintrag bietet der Eintrag „Aktualisieren“ an.
+
+## Neu in 1.8.0
+
+- **Backup-Codes** am Login- und 2FA-Eintrag: verdeckt bis „Anzeigen“, kopieren, abhaken mit Nachfrage „Als verbraucht“, Warnung bei 2 oder weniger übrigen und Filter **„Wenige Backup-Codes“** unter „Fällig“. Siehe [Backup-Codes](#backup-codes).
+- **Import** aus Textdatei, **PDF** (Textebene, auch zweispaltig), Einfügen und Ziehen – mit Vorschau, Korrektur und Vorschlag des passenden Eintrags; ein neuer Satz ersetzt den alten (der bleibt im Verlauf).
+- Codes aus der **Notiz** oder einem Zusatzfeld übernehmen; beim Import aus Bitwarden, KeePass und 1Password ebenso.
+- Gleichzeitiges Abhaken in geteilten Tresoren wird **automatisch zusammengeführt**.
 
 ## Neu in 1.7.0
 
