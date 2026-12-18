@@ -851,3 +851,192 @@ test('tags: a note\'s new API keys take its tags; the note keeps its own', () =>
   const none = L.noteConversion(L.normalizeEntry({ type: 'note', title: 'S', notes }), [{ index: 0 }], { mode: 'new', today: '2026-12-06' });
   assert.ok(!('tags' in none.entries[0]));
 });
+
+// ── 1.8.0: backup codes ──────────────────────────────────
+// test/fixtures/backup-code-vectors.json is the shared file: client-core and the Android app check the same cases.
+// ui/pdftext.js (window.VaultPdf) reads the PDFs in fixtures/backup-pdf (a browser's print, an office suite's
+// export, a scan, a protected file) and the small PDFs test/pdf-sample.js writes.
+
+const BV = require('./fixtures/backup-code-vectors.json');
+const fs = require('node:fs');
+const path = require('node:path');
+const { PDF } = loadUi();
+const samples = require('./pdf-sample');
+const PDFDIR = path.join(__dirname, 'fixtures', 'backup-pdf');
+const parsed = (r) => plainObj({
+  codes: r.codes.map((c) => ({ c: c.c, used: c.used, sure: c.sure })), shape: r.shape ? r.shape.key : null, expected: r.expected,
+  service: r.service, serviceFrom: r.serviceFrom, account: r.account, single: r.single, lines: r.lines.map((l) => l.k),
+});
+const pick = (c) => ({ codes: c.codes, shape: c.shape, expected: c.expected, service: c.service, serviceFrom: c.serviceFrom, account: c.account, single: c.single, lines: c.lines });
+
+test('backup codes: the shared vectors (codes, entry JSON, counts, marks, a new set, reading text, files, notes, merge, CSV, target)', () => {
+  assert.deepEqual([BV.limits.maxCodes, BV.limits.maxChars, BV.limits.maxText, BV.limits.low], [L.MAX_BACKUP_CODES, L.MAX_BACKUP_CHARS, L.MAX_BACKUP_TEXT, L.BACKUP_LOW]);
+  for (const c of BV.cleanCode) assert.equal(L.cleanBackupCode(c.in), c.out, JSON.stringify(c.in));
+  for (const c of BV.sameCode) assert.equal(L.backupKey(c.a) === L.backupKey(c.b), c.same, `${c.a} / ${c.b}`);
+  for (const c of BV.normalize) {
+    assert.deepEqual(plainObj(L.normalizeBackup(c.in)), c.out, JSON.stringify(c.in).slice(0, 80));
+    assert.equal(L.backupEditable({ backup: c.in }), c.editable);
+  }
+  for (const c of BV.entry) {
+    const n = L.normalizeEntry(c.in);
+    assert.equal(Object.prototype.hasOwnProperty.call(n, 'backup'), c.hasKey, c.$comment);
+    assert.deepEqual(n.backup === undefined ? null : plainObj(n.backup), c.stored, c.$comment);
+    assert.equal(L.backupEditable(c.in), c.editable, c.$comment);
+    assert.deepEqual(plainObj(L.normalizeEntry(plainObj(n))), plainObj(n), 'stable: ' + c.$comment);
+  }
+  for (const c of BV.info) {
+    const i = L.backupInfo({ backup: c.backup });
+    assert.deepEqual([i.total, i.left, i.used, i.single, i.state, i.lastUsed], [c.total, c.left, c.used, c.single, c.state, c.lastUsed], JSON.stringify(c.backup).slice(0, 60));
+  }
+  for (const c of BV.summary) {
+    const s = sum(A, VID, c.entry);
+    assert.deepEqual([s.backupLeft == null ? null : s.backupLeft, s.backupTotal == null ? null : s.backupTotal, L.backupLowSummaries([s]).length === 1], [c.backupLeft, c.backupTotal, c.low], c.$comment);
+  }
+  for (const c of BV.setUsed) {
+    const r = L.backupSetUsed(L.normalizeEntry({ v: 1, type: 'login', title: 'X', backup: c.backup }), c.key, c.day);
+    assert.deepEqual(r ? plainObj(r.backup) : null, c.out, c.key);
+  }
+  for (const c of BV.apply) assert.deepEqual(plainObj(L.backupApply(c.before, c.codes, { today: c.today, source: c.source })), c.out, c.source);
+  for (const c of BV.parse) {
+    const text = c.text === null ? c.textRepeat.line.repeat(c.textRepeat.times) : c.text;
+    const r = L.parseBackupCodes(text, { fileName: c.fileName });
+    if (c.error) { assert.equal(r.error, c.error, c.$comment); continue; }
+    assert.deepEqual(parsed(r), pick(c), c.$comment);
+  }
+  for (const c of BV.decode) assert.equal(L.decodeText(new Uint8Array(Buffer.from(c.hex, 'hex'))), c.text, c.$comment);
+  for (const c of BV.serviceFromFile) assert.equal(L.backupServiceFromFile(c.in), c.out, c.in);
+  for (const c of BV.pdfText) {
+    const text = L.pdfText(c.items);
+    assert.equal(text, c.text, c.$comment);
+    assert.deepEqual(parsed(L.parseBackupCodes(text, { fileName: c.fileName })), pick(c), c.$comment);
+  }
+  for (const c of BV.note) {
+    const n = L.noteBackupCodes(c.notes);
+    assert.deepEqual(n ? plainObj({ codes: n.codes, lines: n.lines }) : { codes: null, lines: null }, { codes: c.codes, lines: c.lines }, c.$comment);
+  }
+  for (const c of BV.offer) assert.deepEqual(plainObj(L.backupOffer(L.normalizeEntry(c.entry))), c.offer, c.$comment);
+  for (const c of BV.takeOver) {
+    const d = L.normalizeEntry(c.entry);
+    assert.deepEqual(plainObj(L.backupTakeOver(d, L.backupOffer(d), { remove: c.remove, today: c.today })), c.out);
+  }
+  for (const c of BV.merge) assert.deepEqual(plainObj(L.backupMerge(c.mine, c.theirs, c.base)), c.out, c.$comment);
+  for (const c of BV.csvLine) {
+    assert.equal(L.backupCsvLine({ backup: c.backup }), c.line);
+    assert.deepEqual(plainObj(L.backupFromCsv(c.line.replace(/^backup: /, ''), BV.today).map((x) => ({ c: x.c, used: x.used || null }))), c.back);
+  }
+  for (const c of BV.target) {
+    const r = L.backupTarget(BV.targetSummaries, c.query, c.writable ? { writable: c.writable } : {});
+    assert.deepEqual(plainObj(r), { best: c.best, ranked: c.ranked }, c.$comment);
+  }
+  for (const c of BV.importRedirect) { const r = L.parseImport(c.text); assert.equal(r.ok ? 'ok' : r.code, c.code); }
+});
+
+test('backup codes: the PDFs of fixtures/backup-pdf — two columns from a browser, an office export, uneven columns, a scan, a protected file', async () => {
+  for (const c of BV.pdfFiles) {
+    const r = await PDF.textItems(new Uint8Array(fs.readFileSync(path.join(PDFDIR, c.file))));
+    const error = r.error || (r.items.length ? null : 'no_text');
+    assert.equal(error, c.error, c.file);
+    if (error) continue;
+    const p = L.parseBackupCodes(L.pdfText(r.items), { fileName: c.file });
+    assert.deepEqual(p.codes.filter((x) => x.sure).map((x) => x.c), c.codes, c.file);
+  }
+  // the vectors' items are what this reader gives (rounded): the other clients check the same lines
+  for (const c of BV.pdfText.filter((x) => fs.existsSync(path.join(PDFDIR, x.fileName)))) {
+    const r = await PDF.textItems(new Uint8Array(fs.readFileSync(path.join(PDFDIR, c.fileName))));
+    assert.equal(L.pdfText(r.items), c.text, c.fileName);
+    assert.equal(r.items.length, c.items.length);
+  }
+});
+
+test('backup codes: the PDF reader — object streams with a predictor, Type0 + ToUnicode, two content streams, TJ gaps, a Form XObject, Differences, ASCIIHex, T* / \' / Tz, an inline picture, an incremental update; errors', async () => {
+  const modern = await PDF.textItems(samples.modernPdf());
+  assert.equal(modern.pages, 1);
+  assert.deepEqual(modern.items.map((i) => i.str), ['BACKUP CODES', '1. 1047 2291', '4. 5520 7314', '2.', '3385', '6102', '3. 7741 9023']);
+  assert.ok(modern.items.every((i) => i.page === 1 && i.h > 10 && i.w > 0));
+  assert.equal(modern.items[2].y, 700, 'the TJ gap starts a new item on the same line');
+  assert.ok(modern.items[2].x > 250, 'after a 12 em gap');
+  assert.deepEqual([Math.round(modern.items[6].x), Math.round(modern.items[6].y)], [72, 664], 'the form, moved by cm');
+  const mt = L.pdfText(modern.items);
+  assert.equal(mt, 'BACKUP CODES\n1. 1047 2291   4. 5520 7314\n2. 3385 6102\n3. 7741 9023');
+  assert.deepEqual(L.parseBackupCodes(mt).codes.map((c) => c.c), ['1047 2291', '3385 6102', '7741 9023', '5520 7314'], 'by their numbers');
+  const classic = await PDF.textItems(samples.classicPdf());
+  const ct = L.pdfText(classic.items);
+  assert.equal(ct, 'Recovery codes for Beispiel-Bank\n7741 9023\n3385 6102\n1047 2291\n5520 7314');
+  assert.ok(!ct.includes('stale'), 'the content of the incremental update wins');
+  const r = L.parseBackupCodes(ct, { fileName: 'scan.pdf' });
+  assert.deepEqual([r.codes.length, r.service, r.serviceFrom, r.shape.key], [4, 'Beispiel-Bank', 'head', '4+4 digit']);
+  assert.deepEqual(await PDF.textItems(samples.encryptedPdf()), { error: 'encrypted' });
+  assert.deepEqual(await PDF.textItems(new Uint8Array(Buffer.from('1047 2291\n3385 6102\n'))), { error: 'not_pdf' });
+  const big = new Uint8Array(PDF.MAX_BYTES + 1);
+  big.set(Buffer.from('%PDF-1.7\n'));
+  assert.deepEqual(await PDF.textItems(big), { error: 'too_large' });
+  assert.deepEqual(await PDF.textItems(new Uint8Array(Buffer.from('%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 9 0 R >> endobj\n'))), { items: [], pages: 0 }, 'no pages: no text, no error');
+  const broken = await PDF.textItems(new Uint8Array(Buffer.concat([Buffer.from(samples.modernPdf()).subarray(0, 900), Buffer.from('%%EOF')])));
+  assert.ok(broken.error === 'unreadable' || Array.isArray(broken.items), 'a cut file never throws');
+});
+
+test('backup codes: entry JSON — no key without codes (byte for byte as before), drafts keep them, a later shape is kept, the list and its filter', () => {
+  const plain = { v: 1, type: 'login', title: 'Bank', urls: [], apps: [], fields: { username: 'u' }, custom: [] };
+  assert.ok(!JSON.stringify(L.normalizeEntry(plain)).includes('backup'));
+  const withCodes = L.normalizeEntry({ ...plain, backup: { codes: [{ c: '1047 2291' }, { c: '3385 6102', used: '2026-12-02' }], added: '2026-12-18', source: 'file' } });
+  assert.ok(JSON.stringify(withCodes).endsWith('"custom":[],"backup":{"codes":[{"c":"1047 2291"},{"c":"3385 6102","used":"2026-12-02"}],"added":"2026-12-18","source":"file"}}'));
+  // the form leaves the codes alone (also when the type changes to one without the section)
+  const e = { id: A, vaultId: VID, rev: 2, data: withCodes };
+  const dr = L.draftFrom(e);
+  assert.deepEqual(plainObj(L.draftToData(dr)), plainObj(withCodes));
+  assert.equal(L.draftChanged(dr, L.draftFrom(e)), false);
+  dr.type = 'note';
+  assert.deepEqual(plainObj(L.draftToData(dr).backup), plainObj(withCodes.backup));
+  const later = L.normalizeEntry({ ...plain, backup: { codes: 'v2', sets: [1] } });
+  assert.deepEqual(plainObj(later.backup), { codes: 'v2', sets: [1] });
+  assert.equal(L.backupEditable(later), false);
+  assert.equal(L.backupInfo(later), null);
+  assert.equal(L.backupSetUsed(later, '1047 2291', '2026-12-18'), null, 'a later shape is never ticked');
+  assert.equal(L.backupOffer({ ...later, notes: 'Backup codes\n1047 2291\n3385 6102\n7741 9023' }), null);
+  // an older client (1.7.0's normalizeEntry kept unknown keys) is simulated by a key it did not know: kept
+  const legacy = L.normalizeEntry({ ...plain, futureKey: { x: 1 } });
+  assert.deepEqual(plainObj(legacy.futureKey), { x: 1 });
+  // the list: badge counts, the filter „Wenige Backup-Codes“, never the codes in the search
+  const mk = (n, used) => ({ codes: Array.from({ length: n }, (_, i) => ({ c: '1047 ' + (2000 + i), ...(i < used ? { used: '2026-12-01' } : {}) })) });
+  const list = [
+    sum(A, VID, { ...plain, title: 'Beispiel-Cloud', backup: mk(10, 3) }),
+    sum(B, VID, { ...plain, title: 'Codeplattform', backup: mk(16, 16) }),
+    sum('Cc3333333333333333333c', VID, { ...plain, title: 'Chat-App', backup: mk(10, 8) }),
+    sum('Dd4444444444444444444d', VID, { ...plain, title: 'Konto', backup: mk(1, 1) }),
+    sum('Ee5555555555555555555e', VID, { ...plain, title: 'Alt', backup: mk(10, 9) }, { trashed: true }),
+  ];
+  assert.deepEqual(L.listSections(list, { vaultId: 'backup_low' }).map((s) => [s.key, s.items.map((x) => x.title)]), [['backup_low', ['Codeplattform', 'Chat-App']]]);
+  assert.deepEqual(L.listSections(list, { vaultId: 'backup_low', query: 'chat' })[0].items.map((x) => x.title), ['Chat-App']);
+  assert.deepEqual(L.listSections(list, { query: '1047' })[0].items, [], 'the search never looks at codes');
+  assert.ok(!JSON.stringify(list).includes('1047'), 'a summary holds counts, never codes');
+  assert.deepEqual([list[0].backupLeft, list[0].backupTotal, list[3].backupLeft, list[3].backupTotal], [7, 10, 0, 1]);
+});
+
+test('backup codes: CSV export and import, other managers\' notes and fields (Bitwarden JSON, KeePass CSV), a file of codes in the import', () => {
+  const d = L.normalizeEntry({ v: 1, type: 'login', title: 'Beispiel-Cloud', fields: { username: 'testperson' }, tags: ['Cloud'], backup: { codes: [{ c: '1047 2291', used: '2026-12-02' }, { c: '3385 6102' }] } });
+  const csv = L.exportCsv([{ data: d, vaultName: 'P' }]);
+  assert.equal(L.csvRows(csv.slice(1))[1][9], 'tags: Cloud\nbackup: 1047 2291 ✓, 3385 6102', 'after the tags, no new column');
+  const back = L.parseImport(csv).entries[0];
+  assert.deepEqual(back.backup.codes.map((c) => [c.c, !!c.used]), [['1047 2291', true], ['3385 6102', false]]);
+  assert.equal(back.backup.source, 'import');
+  assert.deepEqual(plainObj(back.custom), [], 'no custom field "backup"');
+  // Bitwarden: a hidden field „Recovery Codes“ and a note with a block; „Backup-Codes übernehmen“
+  const bw = L.parseImport(JSON.stringify({ encrypted: false, items: [
+    { type: 1, name: 'Beispiel-Cloud', login: { username: 'testperson' }, fields: [{ name: 'Recovery Codes', value: '1047 2291\n3385 6102\n7741 9023', type: 1 }] },
+    { type: 1, name: 'Chat-App', login: { username: 'testperson' }, notes: 'Konto seit 2020\nBackup codes:\nk7m2-qp9x\nt4wd-8nhe\nr2xa-5vbc' },
+    { type: 1, name: 'Ohne', login: { username: 'x' }, notes: 'nichts' },
+    { type: 2, name: 'Notiz', notes: 'Backup codes:\n1047 2291\n3385 6102\n7741 9023' },
+  ] }));
+  assert.equal(L.importBackupCount(bw.entries), 2, 'logins only');
+  const taken = L.importWithBackup(bw.entries, { today: '2026-12-18' });
+  assert.deepEqual(taken.map((e) => e.backup ? e.backup.codes.length : 0), [3, 3, 0, 0]);
+  assert.deepEqual([plainObj(taken[0].custom), taken[1].notes, taken[3].notes], [[], 'Konto seit 2020', 'Backup codes:\n1047 2291\n3385 6102\n7741 9023']);
+  assert.deepEqual([taken[0].backup.source, taken[0].backup.added], ['import', '2026-12-18']);
+  assert.deepEqual(plainObj(L.importWithBackup(bw.entries, { take: false })), plainObj(bw.entries), 'off: as they were');
+  const kp = L.parseImport('"Group","Title","Username","Password","URL","Notes"\n"Root/Internet","Beispiel-Cloud","testperson","pw","https://cloud.example.test","Recovery codes\n1047 2291\n3385 6102\n7741 9023"\n');
+  assert.equal(kp.source, 'KeePass');
+  assert.equal(L.importBackupCount(kp.entries), 1);
+  // a file that is no export but backup codes: the import sends it to the backup code dialog
+  assert.deepEqual(L.parseImport('Beispiel-Cloud backup codes\n1. 1047 2291\n2. 3385 6102\n3. 7741 9023\n'), { ok: false, code: 'backup_codes' });
+  assert.equal(L.parseImport('name,url,username,password,note\nA,https://a.example.test,u,p,\n').ok, true, 'an export stays an export');
+});

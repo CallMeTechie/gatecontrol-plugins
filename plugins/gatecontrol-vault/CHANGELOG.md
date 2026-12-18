@@ -2,6 +2,53 @@
 
 Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüsselt.
 
+## 1.8.0
+
+- **Backup-Codes am Login- und 2FA-Eintrag** (`backup`, Schlüssel auf oberster Ebene im verschlüsselten Eintrag:
+  `{ codes: [{ c, used? }], added?, source? }`; kein Schlüssel ohne Codes; Server unverändert). Regeln in allen
+  Clients gleich: Code NFC, Steuerzeichen / Komma → Leerzeichen, Leerraum zusammengefasst, getrimmt, 1–64 Zeichen
+  (länger: verworfen, nie gekürzt), so gespeichert wie im Original; gleich ohne Leerzeichen / „-“ und ohne
+  Groß-/Kleinschreibung (der erste bleibt, verbraucht wenn einer es ist); höchstens 50; `used` ISO-Tag. `backup` in
+  anderer Form (spätere Version) bleibt unverändert und ist hier schreibgeschützt. Gemeinsame Testfälle für
+  client-core und Android: **`test/fixtures/backup-code-vectors.json`** (inkl. PDF-Fälle als Text-Items).
+- **Bereich „Backup-Codes“** unter dem 2FA-Code: offene Codes verdeckt bis „Anzeigen“, verbrauchte durchgestrichen
+  sichtbar, Klick kopiert, „Nächsten kopieren“; Kopieren hakt **nicht** ab, sondern fragt „Als verbraucht
+  markieren?“; Häkchen = neue Fassung. Leserecht und Notfallzugriff: sehen und kopieren, nicht abhaken („Abhaken nur
+  mit Schreibrecht“). „Alle Backup-Codes entfernen“.
+- **Warnung fest:** ≤ 2 übrig gelb, 0 rot (Abzeichen „7/10“ in der Liste, Hinweis am Eintrag, Hinweis über der
+  Liste); Navigation **„Fällig“ › „Wenige Backup-Codes“** neben „Läuft bald ab“. Ein einzelner Wiederherstellungscode
+  („1/1“) warnt nie. Gerechnet nur nach dem Entsperren im Tab.
+- **Import-Dialog** („Importieren …“ am Eintrag, „Neu“ › „Backup-Codes importieren“, „Importieren / Exportieren“
+  leitet eine Datei mit Codes hierher): Datei wählen (auch mehrere nacheinander), Ziehen, Strg+V, von Hand. Text
+  (.txt/.csv/.md, ≤ 64 KB; UTF-8, UTF-16 mit BOM, sonst Windows-1252) und **PDF direkt** (≤ 5 MB): die Textebene wird
+  im Tab gelesen (`ui/pdftext.js`, eigener Code ohne Bibliothek – Objekte auch in Objekt-Streams, Seitenbaum,
+  Inhalts-Streams und Form-XObjects, FlateDecode über `DecompressionStream`, ASCIIHex/85, PNG-Prädiktoren,
+  ToUnicode-CMaps, WinAnsi/Differences, Breiten aus Widths / W); `VaultLogic.pdfText` baut aus den Textpositionen
+  Zeilen und Spalten (zweispaltige Listen werden gelesen, nummerierte Codes nach Nummer sortiert). Gescannte PDFs:
+  ehrlicher Hinweis, keine Texterkennung; geschützte PDFs: Hinweis „kopieren und einfügen“.
+- **Parser** (`parseBackupCodes`): Spalten an 3+ Leerzeichen, Tab, Komma / Semikolon und Listennummern mitten in der
+  Zeile; Listenzeichen weg; `[x]` / `✓` / `~~…~~` / „(verbraucht)“ → verbraucht; Kandidaten 6–32 Zeichen in bis zu 8
+  Gruppen; Datum, Uhrzeit, Telefonnummern ignoriert; die häufigste Form (Gruppenlängen + Zeichenklasse) mit ≥ 3
+  Codes ist sicher, Abweichler (auch mit „?“) unsicher und nicht vorgewählt; ein einzelner langer Code =
+  Wiederherstellungscode. Dienst aus Kopfzeile oder Dateiname, Konto aus E-Mail / „Konto:“ / Kopfzeile.
+- **Vorschau und Korrektur:** gelesener Text mit Markierungen, Form („4+4 Ziffern“), Plausibilität („üblich sind
+  10“), „Codes bearbeiten“ (ein Code pro Zeile, ✓ = verbraucht). **Ziel** (`backupTarget`): Name / Adresse / App
+  des Dienstes und Benutzername; Vorwahl nur bei eindeutigem Treffer (der Benutzername allein wählt nie), sonst
+  „Neuer Eintrag“ (Login ohne Passwort). Ein neuer Satz **ersetzt** den alten mit Hinweis, der alte bleibt im Verlauf.
+- **Danach:** „Originaldatei löschen?“ – das Portal kann keine Dateien löschen und sagt das; nach Einfügen der
+  Hinweis, dass es die Zwischenablage nicht leeren kann.
+- **Notiz / Zusatzfeld:** „In der Notiz stehen n Backup-Codes – übernehmen?“ (Block unter einer Überschrift mit ≥ 3
+  gleichen Codes, Zusatzfeld „Backup / Recovery Codes / Wiederherstellungscodes“), Zeilen auf Wunsch entfernt.
+  **Import aus Bitwarden, KeePass, 1Password, …:** Häkchen „Backup-Codes übernehmen“ (an).
+- **Konflikte:** unterscheiden sich zwei Fassungen nur in `backup.codes[].used`, führt der Tab sie zusammen
+  (`backupMerge`, mit Basis dreiseitig) und speichert erneut – beim Abhaken und beim Speichern des Formulars.
+- **CSV:** Zeile `backup: 1047 2291 ✓, 3385 6102` in `fields` (keine neue Spalte); beim Re-Import ist ✓ = heute.
+- Behoben: „Läuft bald ab“ sprang nach dem minütlichen Abgleich auf „Alle“ zurück.
+- Tests: `logic.test.js` (Vektoren, PDF-Leser mit echten PDFs aus Browser- und Office-Export, Scan, geschützte PDF
+  und erzeugten PDFs, Eintrag, Liste, CSV, Importe), `portal.test.js` (Rauchtest: Ziehen, PDF, Einfügen und
+  Bearbeiten, Abhaken mit Nachfrage, Warnung und Filter, zusammengeführter Konflikt, Notiz, Import, Leserecht,
+  Sperren).
+
 ## 1.7.0
 
 - **Tags für Einträge** (`tags`, Feld auf oberster Ebene im verschlüsselten Eintrag; Server unverändert). Regeln in

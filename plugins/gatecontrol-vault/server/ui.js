@@ -7,7 +7,8 @@
 //
 //   portal tab   portal.css · portal.html · VA_CTX · vendor/noble.js (noble hashes/ciphers/curves + uqr, MIT; 1.2.0
 //                jsQR, Apache-2.0; built by test/vendor-build/build.sh — under test/, so not packed) · crypto.js
-//                (window.VaultCrypto) · logic.js (window.VaultLogic) · portal.js
+//                (window.VaultCrypto) · logic.js (window.VaultLogic) · pdftext.js (window.VaultPdf, 1.8.0: the text
+//                of a PDF of backup codes, own code) · portal.js
 //
 // The portal tab is for a signed-in person only (never a kiosk device, never a viewer known only by device trust):
 // the others get the page with loggedIn: false, which shows "Bitte melde dich an" and calls nothing.
@@ -25,7 +26,7 @@ function inlineScript(name, src) {
   return src;
 }
 
-const PORTAL_LIBS = ['vendor/noble.js', 'crypto.js', 'logic.js'];
+const PORTAL_LIBS = ['vendor/noble.js', 'crypto.js', 'logic.js', 'pdftext.js'];
 const FILES = {
   css: read('style.css'),
   overview: { html: read('overview.html'), js: read('overview.js') },

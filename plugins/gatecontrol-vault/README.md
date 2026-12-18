@@ -274,7 +274,7 @@ plus the plaintext. The **AD** (UTF-8) binds each ciphertext to its place, so th
 emergency's holds the grantor's user key (→ `privateKeyEnc` → the grantor's `sealedKey`s).
 
 The entry JSON (`{ "v": 1, "type": "login" | "totp" | "note" | "card" | "wifi" | "identity" | "apikey", "title", "fav",
-"notes", "urls": [], "match"?, "apps": [], "fields": {}, "custom": [{ "name", "value", "secret" }], "tags"? }`) is defined in
+"notes", "urls": [], "match"?, "apps": [], "fields": {}, "custom": [{ "name", "value", "secret" }], "tags"?, "backup"? }`) is defined in
 client-core; apps keep keys they do not know. `fields` per type — login: `username`, `password`, `totp`; card:
 `holder`, `number`, `expiry`, `cvc`, `pin`; wifi: `ssid`, `password`, `security`, `hidden` (1.4.1: `"true"` for a hidden network — the editors' „Verstecktes Netz“, absent otherwise; the QR code then carries `H:true`); identity: `name`, `email`,
 `phone`, `address`, `birthday`; apikey (1.6.0, all strings, all optional): `service`, `secret` (may hold several
@@ -320,6 +320,74 @@ Duplicates (`duplicateFlags`) are found without tags. **Vault's own CSV:** no ne
 back to the generic CSV and lose types and fields) — the tags are the line `tags: Bank, Finanzen` in `fields`, after
 `url:` / `app:`; older versions read it as the custom field "tags", newer ones as tags (a custom field named "tags"
 becomes tags on re-import).
+
+### Backup-Codes (1.8.0)
+
+`backup` is a top-level object on a login or 2FA entry — like `tags`, not in `fields` (those are strings only, and an
+unknown field would show as a custom field). **No key without codes** (never `{ "codes": [] }`). The server is not
+changed: codes, their count and the service exist only in the encrypted blob.
+
+```jsonc
+"backup": {
+  "codes": [ { "c": "1047 2291", "used": "2026-12-02" }, { "c": "3385 6102" } ],   // the file's order
+  "added": "2026-12-18",                                    // ISO day of the import, optional
+  "source": "file" | "pdf" | "paste" | "manual" | "note" | "import"   // optional, shown only
+}
+```
+
+| Rule | |
+|---|---|
+| A code `c` | as the original writes it (to compare with the printout): NFC; U+0000–U+001F, U+007F and `,` → a blank; runs of JavaScript `\s` → one blank; trimmed; 1–64 code points — a longer one is dropped, never cut |
+| Same code | the cleaned code without blanks and `-`, `toUpperCase()` equal (`k7m2-qp9x` = `K7M2 QP9X`): the first stays, used when either is (the earlier ISO day) |
+| `used` | an ISO day, or missing (open). Another value (a later version's) is kept and counts as used. Only a day, no time |
+| Limits | at most **50** codes (the first 50), other keys of the object and of each code are kept |
+| A later shape | a `backup` that is not `{ codes: [{ c: string, … }] }` is kept exactly as it is: shown read-only, never ticked |
+| Where | the section shows on `login` and `totp`; other types keep the key, unshown (a type change in the form keeps it) |
+| Warning | `total ≥ 2` and `left ≤ 2` → low (yellow), `left = 0` → empty (red); a single recovery code never warns. Summaries carry `backupLeft` / `backupTotal`, never codes; the search never looks at codes |
+| Conflict | two versions that differ only in `codes[].used` are merged (`backupMerge(mine, theirs, base?)`: without base the earliest day either side has; with base three-way, the side that changed a mark wins) and saved again on top of the newer revision |
+| CSV | the line `backup: 1047 2291 ✓, 3385 6102` in `fields` (no new column: older versions read the custom field "backup"); re-imported, ✓ is today |
+
+**Reading codes** (`parseBackupCodes(text, { fileName })` → `{ codes: [{ c, used, sure }], shape, expected, service,
+serviceFrom, account, single, lines, ignored }`): NFKC, no-break spaces and tabs, typographic dashes; columns at 3+
+blanks, `,` / `;` and a list number inside a line; list marks removed; `[x]`, `✓`, `~~…~~`, „(verbraucht)“ mark a code
+used; candidates of 6–32 letters / digits in up to 8 groups (a digit, or one case with few vowels); dates, times and a
+phone number after „Tel / Support“ are none; the most frequent group lengths with 3 or more codes and their class
+(`digit`, `hex`, `lower-alnum`, `upper-alnum`, `mixed`) are sure, the rest (also a code with one or two `?`) unsure;
+else exactly one candidate of 20+ characters is a single recovery code; distinct list numbers order the codes. The
+service from a head line or the file name, the account from an e-mail address, „Konto: / Account: / User:“, `name@host`
+or a lone word in the head. Text files: `decodeText` (UTF-8, UTF-16 with BOM, else Windows-1252), at most 64 KB.
+
+**PDF** (the decision of this release: read directly, in every app): the portal reads the text layer with
+`ui/pdftext.js` (`window.VaultPdf.textItems(bytes)` → `{ items: [{ str, x, y, w, h, page }], pages }` or `{ error:
+'not_pdf' | 'too_large' | 'encrypted' | 'unreadable' }`, ≤ 5 MB). Own code, no library: GateControl serves at most 1 MiB
+per page and the frame runs inline scripts only — pdf.js (~1.8 MB, as Drive vendors it) would need a server route, and
+plugins share no code. It reads the objects (also in object streams, the newest of an incremental update), the page
+tree, content streams and Form XObjects (FlateDecode through the browser's `DecompressionStream`, ASCIIHex, ASCII85,
+PNG predictors), the text operators with their matrices, and characters through ToUnicode CMaps, else WinAnsi /
+Differences / glyph names. Not read: encryption (the dialog says „kopieren und einfügen“), pictures (a scan has no
+items: an honest hint, no OCR). `pdfText(items)` makes the lines every client builds from pdf.js-like items: items of
+a page whose baselines lie within 0.4 of their height form a line, ordered by x; a gap ≥ 1.5 heights → three blanks (a
+column for the parser), ≥ 0.15 heights → one blank; pages apart by an empty line. The apps hand their own PDF reader's
+items (pdf.js `getTextContent`: `x = transform[4]`, `y = transform[5]`, `w = width`, `h = height`) to the same rules.
+
+**Target** (`backupTarget(summaries, { service, account }, { writable })` → `{ best, ranked }`): login / 2FA entries not
+in the trash, of writable vaults: title equal to the service (folded: case, umlauts, joins) +3, contains it +2, a web
+address's host +2, an app package +1, user name equal to the account +3 (its part before `@` +2); `best` only for one
+top score ≥ 3 — never by the user name alone when a service is known; else „Neuer Eintrag“ (a login without a
+password). A new set **replaces** the old one (the history keeps it).
+
+**Notes and other managers:** `noteBackupCodes` finds a block under a heading („Backup-Codes“, „Recovery codes“,
+„Wiederherstellungscodes“) with ≥ 3 sure codes; `backupOffer` also looks at custom fields with such a name;
+`backupTakeOver` moves them into `backup` (lines / the field removed on request). The import of other managers
+(`importWithBackup`, `importBackupCount`) does the same for logins (on by default); `parseImport` answers `{ ok: false,
+code: 'backup_codes' }` for a file that is no export but a file of codes.
+
+`test/fixtures/backup-code-vectors.json` holds the cases (cleaning, same code, normalising, entry JSON, counts and
+states, marks, a new set, parsing texts, decoding, file names, PDF text items → lines → codes, the PDFs of
+`test/fixtures/backup-pdf`, notes, offers, take-over, merge, the CSV line, the target, the import redirect); its
+`$comment` documents the format. **gatecontrol-client-core and the Android app copy it as it is** and check the same
+cases. Older apps (portal ≤ 1.7.0, Android ≤ the release before its backup codes, client-core likewise) keep `backup`
+unchanged when they save (unknown keys stay); they neither show nor count it.
 
 **Recovery key** (as shown and typed): the 32 bytes plus 3 check bytes (the first 3 of BLAKE2b-256 of the key) in
 Crockford base32 — 56 characters in 14 groups of 4 joined by dashes (`7KQ2-M9ZD-…`). Apps accept lower case, spaces and dashes, and read `O` as `0`,
@@ -416,6 +484,17 @@ access (trusted people, requests, a released vault opened read-only), a new mast
   changed again and saved once more, what still fails is reported. The emergency view filters by tags too, read-only.
   Import: the preview's „… als Tags übernehmen“ (on), one more tag for all (optional, „Vorschlag“ = „Import <date>“)
   and „Einträge aus dem KeePass-Papierkorb übernehmen“ (off). „In API-Key umwandeln“: new keys take the note's tags.
+* **Backup codes (1.8.0):** a section under the 2FA code of a login / 2FA entry (open codes masked until „Anzeigen“,
+  used ones struck through, a click copies, „Nächsten kopieren“; copying asks „Als verbraucht markieren?“ — it never
+  ticks by itself; read-only role and emergency view: no ticking, „Abhaken nur mit Schreibrecht“), the badge „7/10“
+  in a row (yellow ≤ 2, red 0), „Fällig“ › „Wenige Backup-Codes“ in the navigation, a notice above the list and in the
+  detail. The import dialog (`backupImport`: „Importieren …“ on the entry, „Neu“ › „Backup-Codes importieren“, or
+  redirected by „Importieren / Exportieren“) takes a chosen file (several one after another), a file dropped anywhere
+  on the tab while it is open, Ctrl+V text or typing; the preview shows the text read with marks, the shape, unsure
+  codes unchosen, „Codes bearbeiten“, „Speichern in“ (the suggested entry, „Neuer Eintrag“, any other); after saving
+  „Originaldatei löschen?“ — the frame can delete no file and clear no clipboard and says so. Drop / paste listeners
+  live only while the dialog is open; a file read after a lock or after the dialog closed is dropped; the bytes are
+  zeroed after reading. A conflict that differs only in used marks is merged and saved again (ticking and the form).
 * **Online only:** `GET sync` pages fill an encrypted copy in memory (smaller pages when an answer is too large for
   the host), every minute again; saves go straight to `POST items` (device `Portal`). `conflict` → the newer version is
   loaded and the person chooses "Meine Fassung speichern" (on top of it; the other stays in the history) or "Als Kopie
@@ -436,6 +515,16 @@ with the licence notices, plus jsQR's `LICENSE` as `ui/vendor/LICENSE-jsqr.txt`.
 ## Tests
 
 `GATECONTROL_DIR=… node --test plugins/gatecontrol-vault/test/*.test.js` (or `node tools/test.js gatecontrol-vault`).
+
+Backup codes (1.8.0): `logic.test.js` runs every section of `fixtures/backup-code-vectors.json`, reads the PDFs of
+`fixtures/backup-pdf` (a browser's print in two columns, an office suite's export, two columns that do not line up, a
+scan without text, a protected file — all codes made up) and the PDFs `test/pdf-sample.js` writes (object streams with
+a predictor, Type0 + ToUnicode, two content streams, TJ gaps, a Form XObject, Differences, ASCIIHex, T* / ' / Tz, an
+inline picture, an incremental update). `portal.test.js` drives the real page: a dropped text file, a chosen PDF, a
+scan and a protected PDF, a paste corrected in „Codes bearbeiten“, copying and „Als verbraucht“, the warning and the
+filter, a conflict with another device merged, a note taken over, a Bitwarden import, the redirect from the import, a
+read-only member, a lock with the dialog open. In a real browser: Portal › Vault › a login › „Importieren …“ — a
+`.txt` or `.pdf` of a service dropped, chosen or pasted.
 
 The 2FA QR code (1.2.0): `test/qr-image.js` draws QR codes with the bundled encoder (uqr) as RGBA pixels;
 `logic.test.js` reads them back with the bundled decoder (jsQR) and checks `qrTotp` (TOTP, HOTP, other codes, Google

@@ -23,7 +23,7 @@ const UI = path.join(__dirname, '..', 'ui');
 const ctxOf = (html) => JSON.parse(html.split('window.VA_CTX=')[1].split(';</script>')[0]);
 const portalHtml = (o) => ui.render({ view: 'portal', lang: 'de', user: { id: 2, loggedIn: true }, ...o }, t);
 
-test('render: the portal tab inlines styles, the context and noble → crypto → logic → portal; the admin page stays', () => {
+test('render: the portal tab inlines styles, the context and noble → crypto → logic → pdftext → portal; the admin page stays', () => {
   for (const lang of ['de', 'en']) {
     const html = portalHtml({ lang });
     assert.ok(!/\{\{t:/.test(html), 'all keys filled');
@@ -31,10 +31,10 @@ test('render: the portal tab inlines styles, the context and noble → crypto �
     const ctx = ctxOf(html);
     assert.deepEqual([ctx.lang, ctx.view, ctx.loggedIn, ctx.viewer], [lang, 'portal', true, 2]);
     assert.equal(ctx.texts['p.lock_now'], texts[lang]['p.lock_now']);
-    const order = ['var VaultNoble=', 'root.VaultCrypto = Object.freeze', 'root.VaultLogic = Object.freeze', "var CTX = window.VA_CTX || { texts: {}, lang: 'de' };"].map((s) => html.indexOf(s));
-    assert.ok(order.every((i) => i > 0), 'all four scripts inline');
+    const order = ['var VaultNoble=', 'root.VaultCrypto = Object.freeze', 'root.VaultLogic = Object.freeze', 'root.VaultPdf = Object.freeze', "var CTX = window.VA_CTX || { texts: {}, lang: 'de' };"].map((s) => html.indexOf(s));
+    assert.ok(order.every((i) => i > 0), 'all five scripts inline');
     assert.deepEqual([...order].sort((a, b) => a - b), order, 'in this order');
-    assert.equal((html.match(/<script>/g) || []).length, 5);
+    assert.equal((html.match(/<script>/g) || []).length, 6);
     assert.ok(!/<script[^>]*\bsrc=|<link\b|<iframe\b|@import|url\(\s*['"]?https?:/i.test(html), 'nothing loaded from elsewhere');
   }
   const de = portalHtml();
@@ -46,11 +46,12 @@ test('render: the portal tab inlines styles, the context and noble → crypto �
   assert.equal(ctxOf(ui.render({ view: 'portal', loggedIn: true, user: { id: 2 } }, t)).loggedIn, true, 'view.loggedIn counts too');
   const admin = ui.render({ view: 'page', page: 'overview', lang: 'de' }, t);
   assert.ok(admin.includes('id="va-page"') && !admin.includes('VaultCrypto') && !admin.includes('VaultNoble'), 'the admin page has no crypto');
-  assert.ok(Buffer.byteLength(de) < 1024 * 1024 * 0.6, `the page stays well below the host's 1 MB (${Buffer.byteLength(de)} bytes)`);
+  // 1.8.0: ~0.7 MB with the backup codes and their PDF reader (ui/pdftext.js) — still a quarter below the host's 1 MiB
+  assert.ok(Buffer.byteLength(de) < 1024 * 1024 * 0.75, `the page stays well below the host's 1 MB (${Buffer.byteLength(de)} bytes)`);
 });
 
 test('the frame\'s rules: no modals, no storage, no WebAssembly, no innerHTML, no blob: URLs, nothing in the console', () => {
-  for (const f of ['portal.js', 'crypto.js', 'logic.js', 'portal.html', 'portal.css']) {
+  for (const f of ['portal.js', 'crypto.js', 'logic.js', 'pdftext.js', 'portal.html', 'portal.css']) {
     const src = fs.readFileSync(path.join(UI, f), 'utf8');
     assert.ok(!/\b(alert|confirm|prompt|print)\(/.test(src.replace(/window\.GC\./g, '')), `${f}: sandboxed frames have no modals`);
     assert.ok(!/\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment/.test(src), `${f}: text only through textContent / attributes`);
@@ -74,7 +75,7 @@ test('the frame\'s rules: no modals, no storage, no WebAssembly, no innerHTML, n
 test('texts: every key the portal uses exists in de and en (with .one/.other for counts); same keys in both', () => {
   assert.deepEqual(Object.keys(texts.de).sort(), Object.keys(texts.en).sort());
   for (const l of ['de', 'en']) for (const [k, v] of Object.entries(texts[l])) assert.ok(typeof v === 'string' && v.trim(), `${l}: ${k} empty`);
-  const src = fs.readFileSync(path.join(UI, 'portal.js'), 'utf8') + fs.readFileSync(path.join(UI, 'logic.js'), 'utf8');
+  const src = fs.readFileSync(path.join(UI, 'portal.js'), 'utf8') + fs.readFileSync(path.join(UI, 'logic.js'), 'utf8') + fs.readFileSync(path.join(UI, 'pdftext.js'), 'utf8');
   const html = fs.readFileSync(path.join(UI, 'portal.html'), 'utf8');
   const plain = new Set();
   const plural = new Set();
@@ -92,6 +93,12 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
     ...['30d', '90d', '1y', 'never'].map((x) => 'exp.choice_' + x),
     ...L.KEY_KINDS.map((x) => 'detect.' + x.replace(/-/g, '_')),
     'p.section_expiring',
+    // 1.8.0: backup codes — classes of a shape, PDF errors, where codes came from, why a target fits, the filter
+    ...['digit', 'hex', 'lower_alnum', 'upper_alnum', 'mixed'].map((x) => 'bk.cls_' + x),
+    ...['not_pdf', 'too_large', 'encrypted', 'unreadable', 'no_text'].map((x) => 'bk.pdf_' + x),
+    ...L.BACKUP_SOURCES.map((x) => 'bk.source_' + x),
+    ...['title', 'url', 'app', 'user'].map((x) => 'bk.why_' + x),
+    'p.section_backup_low',
     // 1.7.0: tags — what an import calls its folders
     ...['folders', 'collections', 'groups', 'tags', 'mixed'].map((x) => 'import.take_' + x),
     ...['read', 'write', 'manage'].flatMap((x) => ['role.' + x, 'roleHint.' + x]),
@@ -112,8 +119,8 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
   assert.ok(texts.de['p.session_note'].includes('5 Minuten'));
 });
 
-test('plugin.json 1.7.0: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
-  assert.equal(manifest.version, '1.7.0');
+test('plugin.json 1.8.0: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
+  assert.equal(manifest.version, '1.8.0');
   assert.match(manifest.description.de, /API-Keys/);
   assert.match(manifest.description.en, /API keys/);
   assert.equal(manifest.gatecontrol, '>=1.197.0', 'the Wi-Fi share on the portal start page needs tiles with qr / secret / until (1.197.0); GC.scanQr (1.196.0) is feature-detected');
@@ -126,6 +133,8 @@ test('plugin.json 1.7.0: the portal tab "Vault"; GateControl 1.197.0 (Start tile
   const packed = require('../../../tools/stage').stagedFiles(path.join(__dirname, '..'));
   assert.ok(packed.includes('ui/vendor/noble.js'));
   assert.ok(packed.includes('ui/vendor/LICENSE-jsqr.txt'), 'jsQR\'s Apache-2.0 licence goes with the bundle');
+  assert.ok(packed.includes('ui/pdftext.js'), '1.8.0: the PDF reader of the backup code import');
+  assert.ok(!packed.some((x) => /\.pdf$/.test(x)), 'the test PDFs are not packed');
   assert.deepEqual(packed.filter((x) => /^(test|tools)\/|vendor-build|package(-lock)?\.json$/.test(x)), [], 'the bundle\'s build files are not packed');
   const changelog = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8');
   assert.match(changelog, /^## 1\.1\.0$/m);
@@ -136,6 +145,7 @@ test('plugin.json 1.7.0: the portal tab "Vault"; GateControl 1.197.0 (Start tile
   assert.match(changelog, /^## 1\.5\.0$/m);
   assert.match(changelog, /^## 1\.6\.0$/m);
   assert.match(changelog, /^## 1\.7\.0$/m);
+  assert.match(changelog, /^## 1\.8\.0$/m);
   await withHost({}, async (host) => {
     assert.equal(await host.portalVisible({ ...ANNA, loggedIn: true }), true);
     assert.equal(await host.portalVisible({ ...WALL, loggedIn: true, kiosk: true }), false);
@@ -1385,6 +1395,267 @@ test('smoke (1.7.0): tags — chips and suggestions in the form, detail and rows
       assert.ok(!text(doc.body).includes('Finanzen'));
     } finally {
       doc.getElementById('vp-lock-now') && doc.getElementById('vp-lock-now').click();
+    }
+  });
+});
+
+// ── 1.8.0: backup codes ──────────────────────────────────
+
+const BKPDF = path.join(__dirname, 'fixtures', 'backup-pdf');
+/** A File as the browser hands it over (dropped, chosen or pasted). */
+const bkFile = (name, content, type = 'text/plain') => {
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+  return { name, type, size: buf.length, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), text: async () => buf.toString('utf8') };
+};
+const CODES_TXT = 'BEISPIEL-CLOUD BACKUP-CODES\ntestperson\n\n1. 1047 2291    6. 6219 0458\n2. 3385 6102    7. 8803 1462\n3. 7741 9023    8. 2950 7781\n4. 5520 7314    9. 4416 3307\n5. 9068 2475   10. 1173 8864\n\n* Jeder Code kann nur einmal verwendet werden.\n';
+
+test('smoke (1.8.0): backup codes — import (drop, PDF, paste, edit), the section (masked, copy, „Als verbraucht“), the warning and the filter, a merged conflict, a note taken over, the import of other managers, read-only, lock', async () => {
+  await withHost({}, async (host, c) => {
+    const marc = await openPortal(host, MARC);
+    const { doc, f, PW } = await openPortal(host, ANNA);
+    const detail = doc.getElementById('vp-detail');
+    const dialog = doc.getElementById('vp-dialog');
+    const rows = doc.getElementById('vp-rows');
+    const anna = { ...ANNA, portal: true, loggedIn: true };
+    const stored = async (title) => (await storedEntries(host, PW)).entries.find((e) => e.data.title === title);
+    const drop = (...files) => {
+      const ev = { type: 'drop', defaultPrevented: false, preventDefault() { ev.defaultPrevented = true; }, dataTransfer: { types: ['Files'], files } };
+      doc.dispatchEvent(ev);
+      return ev;
+    };
+    const section = () => detail.querySelector('.vp-bk');
+    const codeButtons = () => section().querySelectorAll('.vp-bk-c');
+    const boxes = () => section().querySelectorAll('input').filter((i) => i.type === 'checkbox');
+    const today = L.localDay();
+    try {
+      // a login with 2FA: the quiet line „Noch keine hinterlegt“ with „Importieren …“
+      await newEntry(doc, 'Login', { Titel: 'Beispiel-Cloud', Benutzername: 'testperson', '2FA-Schlüssel (otpauth-Link oder Base32)': 'JBSWY3DPEHPK3PXP' });
+      assert.ok(text(section()).includes('Noch keine hinterlegt'));
+      section().querySelectorAll('button').find((b) => b.textContent === 'Importieren …').click();
+      assert.ok(text(dialog).includes('Backup-Codes für „Beispiel-Cloud“'));
+      assert.ok(text(dialog).includes('Datei hierher ziehen, Datei wählen oder mit Strg+V Text einfügen'));
+      assert.ok(text(dialog).includes('Die Datei verlässt diesen Browser-Tab nicht.'));
+      // a dropped text file → the preview: what was read, the shape, the service, the target
+      const ev = drop(bkFile('beispiel-cloud-backup-codes.txt', CODES_TXT));
+      assert.ok(ev.defaultPrevented, 'the browser does not open the file');
+      await until('preview', () => text(dialog).includes('Gefunden: 10 Codes'));
+      assert.ok(text(dialog).includes('Gefunden: 10 Codes · Form 4+4 Ziffern · alle gleich aufgebaut'), text(dialog));
+      assert.ok(text(dialog).includes('Dienst „Beispiel-Cloud“ (aus der Kopfzeile)'));
+      assert.deepEqual(dialog.querySelectorAll('.vp-bk-line').slice(0, 4).map((l) => l.className.split(' ')[1]), ['is-ignored', 'is-ignored', 'is-empty', 'is-code']);
+      const target = dialog.querySelectorAll('select').find((s) => s.getAttribute('aria-label') === 'Speichern in');
+      assert.match(target.querySelectorAll('option').find((o) => o.selected).textContent, /^Beispiel-Cloud · Persönlich · testperson · passt: Name \+ Benutzer$/);
+      byText(doc, 'button', '10 Codes speichern').click();
+      await until('saved', toastIs(doc, '10 Backup-Codes gespeichert.'));
+      assert.ok(text(dialog).includes('Originaldatei löschen?'));
+      assert.ok(text(dialog).includes('Das Portal kann Dateien auf deinem Gerät nicht löschen – lösche „beispiel-cloud-backup-codes.txt“ bitte selbst'));
+      byText(doc, 'button', 'Fertig').click();
+      assert.ok(dialog.hidden);
+      assert.deepEqual([doc.docListeners.drop.length, doc.docListeners.paste.length], [0, 0], 'no drop / paste listener left');
+      let e = await stored('Beispiel-Cloud');
+      assert.deepEqual(e.data.backup.codes.map((x) => x.c), ['1047 2291', '3385 6102', '7741 9023', '5520 7314', '9068 2475', '6219 0458', '8803 1462', '2950 7781', '4416 3307', '1173 8864'], 'in the order of their numbers');
+      assert.deepEqual([e.data.backup.added, e.data.backup.source, e.data.fields.username], [today, 'file', 'testperson']);
+      // the section: masked until „Anzeigen“, a click copies, copying asks — it never ticks by itself
+      assert.ok(text(section()).includes('10 von 10 übrig'));
+      assert.ok(!text(detail).includes('1047 2291'), 'masked');
+      assert.equal(codeButtons()[0].textContent, '•••• ••••');
+      codeButtons()[1].click();
+      assert.equal(doc.copied.pop(), '3385 6102');
+      assert.equal(text(doc.getElementById('vp-toast')), 'Backup-Code kopiert');
+      assert.ok(text(section()).includes('„•••• ••••“ kopiert. Als verbraucht markieren?'));
+      byText(doc, 'button', 'Nein').click();
+      assert.ok(!text(section()).includes('Als verbraucht markieren?'));
+      byText(doc, 'button', 'Anzeigen').click();
+      assert.ok(text(section()).includes('1047 2291'));
+      byText(doc, 'button', 'Nächsten kopieren').click();
+      assert.equal(doc.copied.pop(), '1047 2291');
+      section().querySelectorAll('button').find((b) => b.textContent === 'Als verbraucht').click();
+      await until('marked', toastIs(doc, 'Als verbraucht markiert.'));
+      e = await stored('Beispiel-Cloud');
+      assert.equal(e.data.backup.codes[0].used, today);
+      assert.ok(text(section()).includes('9 von 10 übrig'));
+      assert.ok(section().querySelectorAll('.vp-bk-code')[0].className.includes('is-used'));
+      // seven more: 2 left → yellow, the filter „Wenige Backup-Codes“, the banner, the notice
+      for (let i = 1; i <= 7; i++) {
+        const box = boxes()[i];
+        box.checked = true;
+        box.dispatchEvent({ type: 'change' });
+        await until('tick ' + i, () => text(section()).includes(`${9 - i} von 10 übrig`));
+      }
+      const row = () => rows.querySelectorAll('.vp-row').find((r) => text(r).includes('Beispiel-Cloud'));
+      assert.equal(text(row().querySelector('.vp-bk-badge')), '2/10');
+      assert.ok(row().querySelector('.vp-bk-badge').className.includes('is-warn'));
+      assert.ok(text(detail).includes('Nur noch 2 Backup-Codes übrig.Erzeuge beim Dienst neue und importiere sie hier.'));
+      assert.ok(text(doc.getElementById('vp-list-banner')).includes('Bei 1 Dienst fast keine Backup-Codes mehr.'));
+      assert.ok(text(doc.getElementById('vp-nav')).includes('FälligWenige Backup-Codes1'));
+      navTo(doc, 'Wenige Backup-Codes');
+      assert.deepEqual(rows.querySelectorAll('.vp-row-t').map((x) => x.textContent), ['Beispiel-Cloud']);
+      assert.ok(text(rows).includes('Wenige Backup-Codes · wenigste zuerst'));
+      navTo(doc, 'Alle');
+      rows.querySelectorAll('.vp-row').find((r) => text(r).includes('Beispiel-Cloud')).click();
+      // another device ticks a code meanwhile; ticking here meets a conflict that differs only in marks: merged
+      const st = await storedEntries(host, PW);
+      const item = st.sync.items.find((i) => i.id === e.id);
+      const vault = st.sync.vaults.find((v) => v.id === item.vaultId);
+      const cur = st.entries.find((x) => x.id === e.id);
+      const other = JSON.parse(JSON.stringify(cur.data));
+      other.backup.codes[8].used = '2026-10-01';
+      const { VC } = loadUi();
+      const put = await host.request({ method: 'POST', path: 'items', user: anna, body: { items: [{ id: e.id, vaultId: vault.id, blob: VC.encryptItem(st.byVault.get(vault.id), { vaultId: vault.id, itemId: e.id, rev: cur.rev + 1 }, other), keyRev: vault.keyRev, baseRev: cur.rev }] } });
+      assert.equal(put.json.results[0].ok, true);
+      doc.getElementById('vp-toast').textContent = '';
+      const box9 = boxes()[9];
+      box9.checked = true;
+      box9.dispatchEvent({ type: 'change' });
+      await until('merged', toastIs(doc, 'Als verbraucht markiert.'));
+      e = await stored('Beispiel-Cloud');
+      assert.deepEqual(e.data.backup.codes.slice(8).map((x) => x.used), ['2026-10-01', today], 'both marks kept');
+      assert.ok(text(section()).includes('0 von 10 übrig'));
+      assert.ok(row().querySelector('.vp-bk-badge').className.includes('is-crit'));
+      assert.ok(text(detail).includes('Keine Backup-Codes mehr übrig.'));
+      assert.equal((await storedEntries(host, PW)).entries.filter((x) => x.data.title.startsWith('Beispiel-Cloud')).length, 1, 'no conflict copy');
+      // untick one again
+      doc.getElementById('vp-toast').textContent = '';
+      boxes()[9].checked = false;
+      boxes()[9].dispatchEvent({ type: 'change' });
+      await until('unmarked', toastIs(doc, 'Wieder als offen markiert.'));
+
+      // a PDF through „Neu“ › „Backup-Codes importieren“: no entry fits → a new login without a password
+      doc.getElementById('vp-new').click();
+      byText(doc, 'button', 'Backup-Codes importieren').click();
+      const fileIn = dialog.querySelectorAll('input').find((i) => i.type === 'file');
+      assert.match(fileIn.getAttribute('accept'), /\.pdf/);
+      fileIn.files = [bkFile('chat-app-backup-codes.pdf', fs.readFileSync(path.join(BKPDF, 'chat-app-backup-codes.pdf')), 'application/pdf')];
+      fileIn.dispatchEvent({ type: 'change' });
+      await until('pdf preview', () => text(dialog).includes('Gefunden: 10 Codes'));
+      assert.ok(text(dialog).includes('Form 4-4 klein/Ziffer'));
+      assert.ok(text(dialog).includes('Dienst „Chat-App“ (aus dem Dateinamen)'));
+      const sel2 = dialog.querySelectorAll('select').find((s) => s.getAttribute('aria-label') === 'Speichern in');
+      assert.equal(sel2.querySelectorAll('option').find((o) => o.selected).textContent, '+ Neuer Eintrag „Chat-App“');
+      assert.ok(text(dialog).includes('Ein Login ohne Passwort, nur mit den Codes.'));
+      byText(doc, 'button', '10 Codes speichern').click();
+      await until('pdf saved', toastIs(doc, '10 Backup-Codes gespeichert.'));
+      assert.ok(text(dialog).includes('Originaldatei löschen?'));
+      byText(doc, 'button', 'Fertig').click();
+      const chat = await stored('Chat-App');
+      assert.deepEqual([chat.data.type, chat.data.fields, chat.data.backup.source, chat.data.backup.codes.length], ['login', {}, 'pdf', 10]);
+      // a scan and a protected PDF: an honest message
+      doc.getElementById('vp-new').click();
+      byText(doc, 'button', 'Backup-Codes importieren').click();
+      drop(bkFile('scan.pdf', fs.readFileSync(path.join(BKPDF, 'scan.pdf')), 'application/pdf'));
+      await until('scan', () => text(dialog).includes('Diese PDF enthält keinen Text, nur ein Bild (vermutlich gescannt).'));
+      drop(bkFile('protected.pdf', fs.readFileSync(path.join(BKPDF, 'protected.pdf')), 'application/pdf'));
+      await until('protected', () => text(dialog).includes('Die PDF ist geschützt.'));
+      drop(bkFile('bild.png', Buffer.from('x'), 'image/png'));
+      await until('picture', () => text(dialog).includes('Bilder und Medien lassen sich nicht lesen'));
+      // a paste, corrected in „Codes bearbeiten“, into the entry that has codes: replaced, the old set in the history
+      const paste = { type: 'paste', defaultPrevented: false, preventDefault() { paste.defaultPrevented = true; }, target: doc.body, clipboardData: { files: [], getData: (t) => (t === 'text/plain' ? 'Beispiel-Cloud backup codes\n1111 2222\n3333 4444\n7777 8888\n5555 666?\n' : '') } };
+      doc.dispatchEvent(paste);
+      assert.ok(paste.defaultPrevented);
+      await until('paste preview', () => text(dialog).includes('Gefunden: 4 Codes'));
+      assert.ok(text(dialog).includes('1 Code sieht anders aus als die übrigen.'));
+      assert.ok(text(dialog).includes('3 Codes speichern'), 'the unsure one is not chosen');
+      const sel3 = dialog.querySelectorAll('select').find((s) => s.getAttribute('aria-label') === 'Speichern in');
+      assert.ok(sel3.querySelectorAll('option').find((o) => o.selected).textContent.startsWith('Beispiel-Cloud'), 'the service and nothing else: still the best');
+      assert.ok(text(dialog).includes('Der Eintrag hat schon 10 Backup-Codes (9 verbraucht).'));
+      byText(doc, 'button', 'Codes bearbeiten').click();
+      const editor = dialog.querySelector('textarea');
+      assert.equal(editor.value, '1111 2222\n3333 4444\n7777 8888');
+      type(editor, '1111 2222\n3333 4444 ✓\n5555 6666\n');
+      byText(doc, 'button', '3 Codes speichern').click();
+      await until('replaced', toastIs(doc, '3 Backup-Codes gespeichert.'));
+      assert.ok(text(dialog).includes('Das Portal kann die Zwischenablage nicht leeren.'));
+      byText(doc, 'button', 'Fertig').click();
+      e = await stored('Beispiel-Cloud');
+      assert.deepEqual(e.data.backup.codes.map((x) => [x.c, x.used || null]), [['1111 2222', null], ['3333 4444', today], ['5555 6666', null]]);
+      assert.equal(e.data.backup.source, 'paste');
+      const hist = (await host.request({ method: 'GET', path: `items/${e.id}/history`, user: anna })).json.history;
+      assert.ok(hist.length >= 10, 'every mark and the old set are versions');
+
+      // a note with codes: „In der Notiz stehen 3 Backup-Codes – übernehmen?“
+      await newEntry(doc, 'Login', { Titel: 'Mail-Konto', Benutzername: 'testperson', Notiz: 'Hinweis\nBackup-Codes:\nk7m2-qp9x\nt4wd-8nhe\nr2xa-5vbc' });
+      assert.ok(text(detail).includes('In der Notiz stehen 3 Backup-Codes – übernehmen?'));
+      byText(doc, 'button', 'Übernehmen …').click();
+      assert.ok(text(dialog).includes('k7m2-qp9x'));
+      byText(doc, 'button', '3 Codes speichern').click();
+      await until('taken over', toastIs(doc, '3 Backup-Codes gespeichert.'));
+      const mail = await stored('Mail-Konto');
+      assert.deepEqual([mail.data.notes, mail.data.backup.source, mail.data.backup.codes.length], ['Hinweis', 'note', 3]);
+      assert.ok(!text(detail).includes('übernehmen?'));
+
+      // the import of other managers: a field „Recovery Codes“ → `backup` (on); a file of codes goes to the dialog
+      navTo(doc, 'Importieren / Exportieren');
+      const pickImport = (file) => {
+        const input = doc.getElementById('vp-file');
+        byText(doc, 'button', 'Datei wählen').click();
+        input.files = [file];
+        input.onchange();
+      };
+      pickImport({ name: 'bitwarden.json', size: 100, text: async () => JSON.stringify({ encrypted: false, items: [{ type: 1, name: 'Codeplattform', login: { username: 'testperson', password: 'pw' }, fields: [{ name: 'Recovery Codes', value: '3f9a1-c07be\n82d4e-1a6f0\n5b0c9-e3d72', type: 1 }] }] }) });
+      await until('bitwarden preview', () => text(detail).includes('1 Eintrag erkannt'));
+      assert.ok(text(detail).includes('Backup-Codes übernehmen · 1 Eintrag hat Backup-Codes in Notiz oder Zusatzfeld'));
+      byText(doc, 'button', '1 Eintrag importieren').click();
+      await until('imported', () => text(doc.getElementById('vp-toast')).startsWith('1 Eintrag importiert'));
+      const cp = await stored('Codeplattform');
+      assert.deepEqual([cp.data.backup.codes.length, cp.data.backup.source, cp.data.custom], [3, 'import', []]);
+      navTo(doc, 'Importieren / Exportieren');
+      pickImport(bkFile('codeplattform-recovery-codes.txt', '3f9a1-c07be\n82d4e-1a6f0\n5b0c9-e3d72\nc41aa-90b3e\n'));
+      await until('redirected', () => text(dialog).includes('Gefunden: 4 Codes'));
+      assert.ok(text(dialog).includes('Backup-Codes importieren'));
+      assert.ok(dialog.querySelectorAll('select').find((s) => s.getAttribute('aria-label') === 'Speichern in').querySelectorAll('option').find((o) => o.selected).textContent.startsWith('Codeplattform'));
+      byText(doc, 'button', 'Abbrechen').click();
+      assert.ok(dialog.hidden);
+      // read only: Marc may read „Familie“ — he sees the codes, cannot tick or import
+      navTo(doc, 'Tresore & Teilen');
+      type(detail.querySelector('input'), 'Familie');
+      byText(doc, 'button', 'Anlegen').click();
+      await until('vault', () => text(detail).includes('Mitglieder · 1'));
+      (await until('people', () => detail.querySelectorAll('.vp-vrow').find((b) => b.textContent.includes('Marc')))).click();
+      const cmp = detail.querySelectorAll('input').find((i) => i.type === 'checkbox');
+      cmp.checked = true;
+      cmp.dispatchEvent({ type: 'change' });
+      detail.querySelectorAll('button').find((b) => b.textContent === 'Hinzufügen').click();
+      await until('member added', () => text(detail).includes('Mitglieder · 2'));
+      const fam = (await host.request({ method: 'GET', path: 'sync', query: { since: 0 }, user: anna })).json.vaults.find((v) => v.kind === 'shared');
+      assert.equal((await c.portal(ANNA)('PUT', `vaults/${fam.id}/members/3`, { role: 'read' })).status, 200);
+      navTo(doc, 'Familie');
+      doc.getElementById('vp-new').click();
+      byText(doc, 'button', 'Backup-Codes importieren').click();
+      drop(bkFile('familien-cloud-backup-codes.txt', '1047 2291\n3385 6102\n7741 9023\n'));
+      await until('family preview', () => text(dialog).includes('Gefunden: 3 Codes'));
+      const vsel = dialog.querySelectorAll('select').find((s) => s.getAttribute('aria-label') === 'Tresor');
+      vsel.value = fam.id;
+      vsel.dispatchEvent({ type: 'change' });
+      byText(doc, 'button', '3 Codes speichern').click();
+      await until('family saved', toastIs(doc, '3 Backup-Codes gespeichert.'));
+      byText(doc, 'button', 'Fertig').click();
+      const mdoc = marc.doc;
+      mdoc.getElementById('vp-lock-now').click();
+      const pw = await until('unlock screen', () => mdoc.getElementById('vp-screen').querySelector('input'));
+      type(pw, marc.PW);
+      byText(mdoc, 'button', 'Entsperren').click();
+      await until('marc unlocked', () => text(mdoc.getElementById('vp-rows')).includes('Familien-Cloud'));
+      mdoc.getElementById('vp-rows').querySelectorAll('.vp-row').find((r) => text(r).includes('Familien-Cloud')).click();
+      const md = mdoc.getElementById('vp-detail');
+      const msec = md.querySelector('.vp-bk');
+      assert.ok(text(msec).includes('3 von 3 übrig'));
+      assert.ok(msec.querySelectorAll('input').filter((i) => i.type === 'checkbox').every((i) => i.disabled), 'no ticking');
+      assert.ok(!msec.querySelectorAll('button').some((b) => b.textContent === 'Importieren …'));
+      assert.ok(text(msec).includes('Abhaken nur mit Schreibrecht.'));
+      msec.querySelectorAll('.vp-bk-c')[0].click();
+      assert.equal(mdoc.copied.pop(), '1047 2291', 'copying works');
+      assert.ok(!text(msec).includes('Als verbraucht markieren?'), 'no question without write access');
+
+      // a lock while the dialog is open: listeners gone, nothing left on the page
+      doc.getElementById('vp-new').click();
+      byText(doc, 'button', 'Backup-Codes importieren').click();
+      drop(bkFile('beispiel-cloud-backup-codes.txt', CODES_TXT));
+      await until('preview again', () => text(dialog).includes('Gefunden: 10 Codes'));
+      doc.getElementById('vp-lock-now').click();
+      assert.ok(dialog.hidden);
+      assert.deepEqual([doc.docListeners.drop.length, doc.docListeners.paste.length], [0, 0]);
+      assert.ok(!text(doc.body).includes('1047 2291') && !text(doc.body).includes('3385 6102'), 'nothing decrypted or read left');
+    } finally {
+      marc.w.stop();
     }
   });
 });

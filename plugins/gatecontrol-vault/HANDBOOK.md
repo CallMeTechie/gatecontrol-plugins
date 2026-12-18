@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # Vault
 
 ## What the plugin does
@@ -11,6 +11,7 @@
 - **Tags** such as “Bank” or “Work” to sort and filter – folders from Bitwarden and groups from KeePass become tags on import.
 - **Trash** (30 days) and the last 10 versions of every entry.
 - **2FA from a QR code** – from a picture, a screenshot or with the camera.
+- **Backup codes** on a login or 2FA entry: tick off what you used, with a warning when only a few are left – imported from the service's text file or PDF.
 - **Share a Wi-Fi** on the wall tablet and the portal's start page, for a time you choose.
 
 ## Requirements
@@ -52,6 +53,24 @@ Administrators have nothing to set up. The admin page **“Overview”** only sh
 - **Export:** the CSV file holds the tags as the line `tags: Bank, Finance` in the column `fields`. Older versions read it as the custom field “tags”.
 
 > **Older apps** do not show tags yet but keep them unchanged when saving. The apps follow.
+
+### Backup codes {#backup-codes}
+
+When you set up 2FA, almost every service hands out a list of **backup codes** – for when the phone with the 2FA app is missing. Each code works once. Vault keeps them right on the **login or 2FA entry**:
+
+- **Import:** on the entry below the 2FA code **“Import …”**, or **“New” › “Import backup codes”**. Then **drop** the file, **“Choose file …”** or paste the text with **Ctrl+V**. Vault reads **.txt, .csv, .md** (up to 64 KB) and **PDF files** (up to 5 MB). **“Import / export”** also recognises a file of backup codes and sends it here.
+- **PDF:** Vault reads the PDF's text layer right in the browser tab – two-column lists too. A **scanned** PDF (only a picture) has no text; the dialog says so, there is no text recognition. A **protected** PDF cannot be read – select the codes in the PDF, copy them and paste them instead.
+- **Preview:** Vault shows the text it read with marks (code, unsure, ignored), counts the codes and names their shape, e.g. “4+4 digits”. Codes that **look different** from the others (e.g. with a “?”) are yellow and not selected. **“Edit codes”** opens the list as a text field – one code per line, a used one with ✓ at the end. Headings, footers, dates, times and phone numbers are ignored; codes struck through or marked “[x]” / “✓” are taken over as used.
+- **Save to:** Vault suggests the matching entry (the service's name, address or app, plus the user name). If none fits clearly, **“New entry”** is preselected – a login without a password, only with the codes. If the entry already has codes, the new set **replaces** them (the service usually invalidates the old ones); the old ones stay in the **history**.
+- **On the entry:** open codes stay hidden until you click **“Show”**; used ones stay visible, struck through, so you can compare them with your printout. A click on a code **copies** it, **“Copy next”** takes the first open one. Nothing is ticked **by itself**: after copying, Vault asks **“Mark it as used?”**, or you tick the box yourself. Every tick is a new version in the history.
+- **Warning:** with **2 or fewer** codes left the badge in the list turns yellow (“2/10”), at **0** red, and the entry shows under **“Due” › “Few backup codes”**. A single long **recovery code** is listed as “1/1” and raises no warning.
+- **Codes in the note:** if backup codes sit under a heading such as “Backup codes” in the note or in a custom field “Recovery Codes”, the entry offers **“The note holds 10 backup codes – take them over?”**; the lines leave the note on request. An **import** from Bitwarden, KeePass or 1Password does the same with **“Take over backup codes”**.
+- **Shared vaults:** if two people tick different codes at the same time, Vault **merges** both by itself – no conflict copy. With the role **“View”** and in emergency access you see and copy the codes but cannot tick them.
+- **Afterwards:** the codes are encrypted in Vault. Delete the **original file** – the portal cannot delete files on your device and says so. The portal tab cannot clear the clipboard either; the apps do so after 30 seconds.
+- **Privacy:** the file never leaves the browser tab. The server sees neither the codes nor their number nor the service; search does not look at codes.
+- **Export:** the CSV file holds the codes as the line `backup: 1047 2291 ✓, 3385 6102` in the `fields` column (✓ = used).
+
+> **Older apps** do not show backup codes yet but keep them unchanged when they save. The apps will follow.
 
 ### API keys and secrets {#api-keys}
 
@@ -122,11 +141,24 @@ The app is older than Android 1.175.0, Windows Pro 1.132.0 or Windows Community 
 **Why does the server not remind me of expiring keys?**
 The expiry date is end-to-end encrypted – the server does not know it. Reminders come from the app and the portal tab once Vault is unlocked.
 
+**The PDF with my backup codes is not read.**
+If it is scanned (only a picture), it has no text – type the codes in with “Type them in”. If it is protected, open it, select the codes, copy them and paste them into the dialog with Ctrl+V.
+
+**A backup code cannot be ticked.**
+That needs at least the role “Edit” in the vault. In emergency access the codes are read-only.
+
 **A tag cannot be renamed.**
 Tags in vaults you may only view stay as they are – the dialog names them. Whoever may edit in that vault can change them.
 
 **The Wi-Fi card on the tablet shows an old password.**
 A share is a copy. After changing the entry, the entry offers to update the share.
+
+## New in 1.8.0
+
+- **Backup codes** on login and 2FA entries: hidden until “Show”, copy, tick with the question “Mark as used”, a warning at 2 or fewer left and the filter **“Few backup codes”** under “Due”. See [Backup codes](#backup-codes).
+- **Import** from a text file, a **PDF** (its text layer, two columns too), paste and drop – with a preview, corrections and the matching entry suggested; a new set replaces the old one (which stays in the history).
+- Take over codes from the **note** or a custom field; the import from Bitwarden, KeePass and 1Password does the same.
+- Ticking at the same time in shared vaults is **merged by itself**.
 
 ## New in 1.7.0
 

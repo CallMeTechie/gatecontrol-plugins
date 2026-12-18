@@ -212,6 +212,7 @@ function createWindow(html, gc) {
     Blob,
     TextEncoder,
     TextDecoder,
+    DecompressionStream, // 1.8.0: ui/pdftext.js inflates a PDF's streams with it
     crypto: globalThis.crypto,
     Date, // this realm's (the mock host's clock)
     setTimeout: (fn, ms) => keep(setTimeout(fn, ms)),
