@@ -2,6 +2,19 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.1
+
+- **Speicherziel, das es nicht mehr gibt:** Entfernt ein Administrator es endgültig (GateControl, Einstellungen › Plugins ›
+  Speicher), kommen die verlorenen Dateien als `removed` mit `lost: true` im Journal an. Gibt es von einer solchen Datei
+  noch eine ältere Version auf dem Server, wird die neueste davon zur Datei (`sync.js` olderInstead); sonst geht der
+  Knoten samt Versionen, erkanntem Text, Albumplätzen und Markierungen. Eine ältere Drive-Version hätte die Versionen
+  mitgelöscht; GateControl verlangt dafür deshalb diese.
+- **Behoben: „schon vorhanden“, obwohl die Bytes weg sind.** Ist das Speicherziel stillgelegt und liegt keine Kopie auf dem
+  Server, meldet `POST uploads/check` die Datei als nicht vorhanden; `uploads/commit` legt denselben Inhalt (SHA-256 und
+  Größe) unter derselben Medien-ID wieder ab (`gc.media.restore`): keine neue Version, keine Änderung für andere Geräte.
+- Admin-Seite „Bereiche“: Zustand „Speicher stillgelegt“.
+- Mit einem älteren GateControl ändert sich nichts.
+
 ## 1.37.0
 
 - **Nichts aus einem Tresor kommt in den Papierkorb (Feature-Wort `vaultPurge`).** Wird in einem Tresor eine Datei oder
