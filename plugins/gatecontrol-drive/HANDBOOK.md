@@ -1,4 +1,4 @@
-<!-- version: 1.37.0 -->
+<!-- version: 1.37.1 -->
 # Drive
 
 ## What the plugin does
@@ -175,6 +175,11 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.37.1
+
+- **Storage target gone:** If the NAS no longer exists, the administrator removes it in GateControl under **Settings › Plugins › Storage**. Drive then goes on with the files that are still on the server. Of a lost file the newest older version stays, if it is still there.
+- **Uploading lost files again:** While the storage target is retired, Drive takes the same file at the same place again instead of saying “already there”. Links, versions and albums stay.
 
 ## New in 1.37.0
 

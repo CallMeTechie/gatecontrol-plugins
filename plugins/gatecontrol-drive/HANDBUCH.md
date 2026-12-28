@@ -1,4 +1,4 @@
-<!-- version: 1.37.0 -->
+<!-- version: 1.37.1 -->
 # Drive
 
 ## Was das Plugin kann
@@ -175,6 +175,11 @@ Vollbild im Portal gibt es ab GateControl 1.244.0. Ältere Versionen zeigen das 
 
 **Zu Hause bauen sich die Fotos nicht schneller auf.**
 Die Vorschaubilder kommen erst nach und nach auf das Gateway (je Lauf einige Hundert, alle 15 Minuten). Prüfe am Gateway unter **Gateways › Zwischenspeicher**, dass er „aktiv“ ist und „Fotos“ bzw. „Drive“ eingeschaltet sind. Vorschaubilder aus dem Heimnetz braucht GateControl 1.249.0 und eine aktuelle App.
+
+## Neu in 1.37.1
+
+- **Speicherziel weg:** Gibt es die NAS nicht mehr, entfernt der Administrator sie in GateControl unter **Einstellungen › Plugins › Speicher**. Drive läuft dann mit den Dateien weiter, die noch auf dem Server liegen. Von einer verlorenen Datei bleibt die neueste ältere Version, falls sie noch da ist.
+- **Verlorene Dateien wieder hochladen:** Solange das Speicherziel stillgelegt ist, nimmt Drive dieselbe Datei am selben Platz wieder an, statt „schon vorhanden“ zu melden. Links, Versionen und Alben bleiben.
 
 ## Neu in 1.37.0
 

@@ -31,7 +31,7 @@ async function overview(gc) {
     const files = await store.one(gc, 'SELECT COUNT(*) AS n FROM nodes WHERE area_id = ? AND is_dir = 0 AND deleted_at IS NULL', [a.id]);
     list.push({
       id: a.id, kind: a.kind, label: a.label, mediaArea: a.media_area, owner: a.owner_user, archived: a.archived_at != null, files: files.n,
-      storage: info ? { bytes: info.bytes, quota: info.quota, form: info.form, target: info.target, state: info.state, encrypted: info.encrypted } : null,
+      storage: info ? { bytes: info.bytes, quota: info.quota, form: info.form, target: info.target, state: info.retired ? 'retired' : info.state, encrypted: info.encrypted } : null,
     });
   }
   return {

@@ -127,6 +127,30 @@ async function keepVersion(ctx, n, holdUntil = null) {
   return Number(r.lastInsertRowid);
 }
 
+/** Are the bytes of file `n` gone for now (GateControl ≥ 1.362: its storage target was retired, no copy on the server)? */
+async function bytesGone(ctx, n) {
+  if (!n || n.is_dir === 1 || !n.media_id || typeof ctx.gc.media.restore !== 'function') return false;
+  const m = await ctx.gc.media.info(n.media_id);
+  return !!m && m.unavailable === true;
+}
+
+/**
+ * The upload `info` is file `name` of folder `parentId` once more, whose bytes are gone (bytesGone): they go back under
+ * the same media id — no new version, no change for any device → the answer of commit, or null (an ordinary upload).
+ */
+async function bringBack(ctx, parentId, name, info) {
+  if (!info.sha256 || typeof ctx.gc.media.restore !== 'function') return null;
+  const { node: parent, area } = await nodes.folderFor(ctx, parentId);
+  const n = await nodes.taken(ctx.gc, area.id, parent.id, name);
+  if (!n || n.vault_id || n.sha256 !== info.sha256 || n.size !== info.bytes || !(await bytesGone(ctx, n))) return null;
+  try { await ctx.gc.media.restore(n.media_id, info.mediaId); } catch (e) {
+    ctx.gc.log.warn('bytes not brought back', (e && e.code) || 'error');
+    return null;
+  }
+  try { await ctx.gc.media.delete(info.mediaId); } catch { /* the host removes unclaimed files after 24 h */ }
+  return { node: nodes.view(n), created: false };
+}
+
 /**
  * POST uploads/commit → { node, created }. Into a vault (since 1.9.0): { mediaId, parentId, encrypted: true, nameCipher,
  * keyVersion, name? (the opaque name of a file of the vault — then a new version of it, with baseRev or onConflict
@@ -139,6 +163,10 @@ async function commit(ctx, body, opts = {}) {
   const empty = !encrypted && isEmpty(b);
   const info = empty ? { mediaId: null, bytes: 0, sha256: EMPTY_SHA, mime: mimeArg(b.mime) } : await freshUpload(ctx, b.mediaId);
   let name = encrypted ? null : nodeName(b.name);
+  if (!encrypted && !empty) {
+    const back = await bringBack(ctx, Number(b.parentId), name, info);
+    if (back) return back;
+  }
   const mtime = b.mtime == null ? null : (Number.isSafeInteger(Number(b.mtime)) ? Number(b.mtime) : Date.parse(b.mtime));
   if (b.mtime != null && !Number.isFinite(mtime)) throw fail('invalid', { field: 'mtime' });
   const baseRev = b.baseRev == null ? null : nonNeg(b.baseRev);
@@ -224,7 +252,10 @@ async function setText(ctx, id, text) {
   else await store.run(ctx.gc, 'DELETE FROM doc_text WHERE node_id = ?', [id]);
 }
 
-/** POST uploads/check { parentId, name, sha256, size } → { exists, same, node } — "same": no need to upload. */
+/**
+ * POST uploads/check { parentId, name, sha256, size } → { exists, same, node } — "same": no need to upload. A file whose
+ * bytes are gone (bytesGone) answers like none at all: the device uploads it, commit puts the bytes back (since 1.37.1).
+ */
 async function check(ctx, body) {
   const b = body && typeof body === 'object' ? body : {};
   const name = nodeName(b.name);
@@ -236,6 +267,7 @@ async function check(ctx, body) {
   // an empty file is the same as an empty one, also without a sha256
   const same = n.is_dir === 0 && ((sha != null && n.sha256 === sha && (b.size == null || Number(b.size) === n.size))
     || (sha == null && b.size != null && Number(b.size) === 0 && n.size === 0 && !n.media_id));
+  if (same && await bytesGone(ctx, n)) return { exists: false, same: false, node: null };
   return { exists: true, same, node: nodes.view(n) };
 }
 

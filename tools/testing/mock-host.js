@@ -1801,6 +1801,7 @@ async function createHost(pluginDir, opts = {}) {
       const at = areaStore.get(m.area);
       out.stored = at && at.target && at.target.kind && at.target.kind !== 'server' ? 'target' : 'server';
       if (m.versionOf != null) { out.versionOf = m.versionOf; out.versionAt = m.versionAt; }
+      if (storageGone && m.gone) out.unavailable = true;
     }
     return out;
   };
@@ -1983,6 +1984,12 @@ async function createHost(pluginDir, opts = {}) {
   // storage target fails and the files waiting for it fill the cache (503). An upload answers that status and code,
   // gc.media.fetch the code itself (GateControl rethrows its MediaError), gc.mail (mock-mail.js: attachments, the copy
   // of a sent mail, compose) ERR_INVALID with the code as message, gc.media.copy ERR_MEDIA_QUOTA / ERR_BUSY.
+  // A storage target that is gone (opt-in: opts.storageGone — GateControl with gc.media.restore): host.mediaGone(ids) — the
+  // bytes of these files are not there (gc.media.info unavailable: true); gc.media.restore(id, from) puts them back from a
+  // file of the same content; host.mediaLost(area) — the target is removed for good: those files go, journal `removed`
+  // with `lost: true`, then the hook mediaChanged. host.asksLost: the plugin reads the journal with { lost: true }.
+  const storageGone = opts.storageGone === true;
+  let asksLost = false;
   let capacityCode = null;
   const capacityRefusal = () => (gc204 && media && media.areas === true && capacityCode) || null;
   const areaStore = new Map(); // area → { area, label, quota }
@@ -2048,10 +2055,11 @@ async function createHost(pluginDir, opts = {}) {
       const a = String(area || '');
       if (!areaStore.has(a)) throw areaFail('invalid', 'unknown area');
       const x = o && typeof o === 'object' ? o : {};
+      if (x.lost === true) asksLost = true;
       const since = Number.isSafeInteger(x.since) && x.since >= 0 ? x.since : 0;
       const n = Number.isSafeInteger(x.limit) && x.limit > 0 ? Math.min(x.limit, 1000) : 500;
       const list = areaJournal.filter((c) => c.area === a && c.seq > since);
-      const page = list.slice(0, n).map((c) => ({ seq: c.seq, type: c.type, mediaId: c.mediaId, previous: c.previous, path: c.path, at: c.at }));
+      const page = list.slice(0, n).map((c) => ({ seq: c.seq, type: c.type, mediaId: c.mediaId, previous: c.previous, path: c.path, at: c.at, ...(c.lost ? { lost: true } : {}) }));
       return { changes: page, next: page.length ? page[page.length - 1].seq : since, more: list.length > n };
     };
     api['media.move'] = async ({ id: rawId, opts: o }) => {
@@ -2073,6 +2081,15 @@ async function createHost(pluginDir, opts = {}) {
       m.path = p;
       if (restore) { m.versionOf = null; m.versionAt = null; }
       return mediaInfo(id);
+    };
+    api['media.restore'] = async ({ id: rawId, from }) => {
+      needAreas();
+      const m = mediaStore.get(mediaIdOf({ id: rawId }));
+      const src = mediaStore.get(mediaIdOf({ id: from }));
+      if (!m || !src || m === src) throw areaFail('invalid', 'unknown media id');
+      if (!m.gone || m.bytes !== src.bytes || !m.data.equals(src.data)) throw areaFail('exists', 'other content, or the file is there');
+      m.gone = false;
+      return mediaInfo(rawId);
     };
     api['media.version'] = async ({ id: rawId }) => {
       needAreas();
@@ -3740,6 +3757,7 @@ async function createHost(pluginDir, opts = {}) {
       ...(gc204 ? {
         move: (id, o) => call('media.move', { id, opts: o }),
         version: (id) => call('media.version', { id }),
+        ...(storageGone ? { restore: (id, from) => call('media.restore', { id, from }) } : {}),
         areas: Object.freeze({
           ensure: (area, o) => call('media.areas.ensure', { area, opts: o || {} }),
           info: (area) => call('media.areas.info', { area }),
@@ -4231,6 +4249,20 @@ async function createHost(pluginDir, opts = {}) {
       if (out.length) await hook('mediaChanged', { area, seq: out[out.length - 1].seq, count: out.length });
       return out;
     },
+    /** opts.storageGone: the bytes of these files are gone / the files of `area` without bytes are removed for good (see above) */
+    mediaGone(ids) { for (const id of ids) mediaStore.get(id).gone = true; },
+    async mediaLost(area) {
+      const out = [];
+      for (const [id, m] of [...mediaStore]) {
+        if (!m.gone || m.area !== area) continue;
+        mediaStore.delete(id);
+        areaJournal.push({ seq: ++areaSeq, area, type: 'removed', mediaId: id, previous: null, path: m.path != null ? m.path : m.versionOf, at: new Date().toISOString(), lost: true });
+        out.push(id);
+      }
+      if (out.length) await hook('mediaChanged', { area, seq: areaSeq, count: out.length });
+      return out;
+    },
+    get asksLost() { return asksLost; },
     /** GateControl ≥ 1.177.0: the hourly clean-up — unclaimed files older than 24 h at `now` go → count */
     mediaCleanup(now = Date.now()) {
       let n = 0;

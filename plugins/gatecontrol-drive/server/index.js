@@ -233,7 +233,7 @@ function areaView(ctx, v, storage) {
 async function storageOf(gc, a) {
   try {
     const i = await gc.media.areas.info(a.media_area);
-    return i ? { bytes: i.bytes, quota: i.quota, form: i.form || null, target: i.target || null, state: i.state || null } : null;
+    return i ? { bytes: i.bytes, quota: i.quota, form: i.form || null, target: i.target || null, state: i.retired ? 'retired' : i.state || null } : null;
   } catch { return null; }
 }
 

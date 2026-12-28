@@ -72,6 +72,8 @@ async function withHost(opts, fn) {
       ...(o.services ? { services: o.services } : {}),
       // GateControl's virus scan (since 1.19.0: the mock host's opts.scan — true or a scanner function)
       ...(o.scan ? { scan: o.scan } : {}),
+      // a storage target that is gone (since 1.37.1: the mock host's opts.storageGone)
+      ...(o.storageGone ? { storageGone: true } : {}),
       // GateControl's home cache (since 1.20.0: the mock host's opts.homeCache — { held, foreign, … }; needs gatecontrol ≥ 1.231.0 or this)
       ...(o.homeCache ? { homeCache: o.homeCache } : {}),
     });

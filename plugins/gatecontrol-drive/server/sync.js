@@ -5,7 +5,9 @@
 // mediaChanged({ area }). Here the journal becomes the tree:
 //   added    a file at its path (the folders on the way are made)
 //   changed  the file at that path gets the new bytes; the old ones are a version when GateControl kept them
-//   removed  the file is gone (it was deleted on the NAS): its node and versions go
+//   removed  the file is gone (it was deleted on the NAS): its node and versions go. With `lost` (since 1.37.1) nobody
+//            deleted it: an administrator removed a storage target that no longer exists, its bytes went with it — an
+//            older version that is still on the server then becomes the file; without one the node goes as well
 // The journal is read from where it was left (table journal); the background run reads it too, in case a call of
 // the hook was missed.
 
@@ -89,14 +91,41 @@ async function replace(gc, area, n, mediaId, info, ctx, keep) {
   await nodes.unmarkUp(gc, n.id, ctx, n.id);
 }
 
+/** The bytes of file `n` are lost: its newest version whose bytes are here becomes the file (like a restored version) → true. */
+async function olderInstead(gc, area, n, ctx) {
+  for (const v of await store.all(gc, 'SELECT * FROM versions WHERE node_id = ? AND media_id IS NOT NULL ORDER BY at DESC, id DESC', [n.id])) {
+    const info = await gc.media.info(v.media_id);
+    if (!info || info.unavailable) continue;
+    // in the trash the media keep no path (nodes.restore moves them back)
+    if (n.deleted_at == null) {
+      try { await gc.media.move(v.media_id, { path: await nodes.pathOf(gc, n) }); } catch (e) {
+        gc.log.warn('older version not taken', (e && e.code) || 'error');
+        continue;
+      }
+    }
+    await store.run(gc, 'DELETE FROM versions WHERE id = ?', [v.id]);
+    await store.run(gc, 'UPDATE nodes SET media_id = ?, size = ?, sha256 = ?, rev = rev + 1, updated_at = ?, updated_by = NULL, entropy = NULL, content_at = ?, key_version = NULL WHERE id = ?',
+      [v.media_id, v.size, v.sha256, ctx.now, ctx.now, n.id]);
+    await store.run(gc, 'DELETE FROM doc_text WHERE node_id = ?', [n.id]);
+    if (n.deleted_at == null) {
+      await nodes.log(gc, area.id, n.id, 'update', ctx);
+      await nodes.unmarkUp(gc, n.id, ctx, n.id);
+    }
+    return true;
+  }
+  return false;
+}
+
 async function removed(gc, area, c, ctx) {
   const v = await store.one(gc, 'SELECT * FROM versions WHERE media_id = ?', [c.mediaId]);
   if (v) { await store.run(gc, 'DELETE FROM versions WHERE id = ?', [v.id]); return; }
   const n = await nodeOfMedia(gc, c.mediaId);
   if (!n) return;
+  if (c.lost === true && await olderInstead(gc, area, n, ctx)) return;
   const old = await store.all(gc, 'SELECT media_id FROM versions WHERE node_id = ?', [n.id]);
   for (const o of old) { try { await gc.media.delete(o.media_id); } catch { /* gone already */ } }
   await store.run(gc, 'DELETE FROM versions WHERE node_id = ?', [n.id]);
+  await store.run(gc, 'DELETE FROM doc_text WHERE node_id = ?', [n.id]);
   await nodes.forget(gc, [n.id]);
   await store.run(gc, 'DELETE FROM nodes WHERE id = ?', [n.id]);
   await nodes.log(gc, area.id, n.id, 'purge', ctx);
@@ -111,7 +140,7 @@ async function area(gc, mediaArea, now = Date.now()) {
   for (let round = 0; round < 50; round++) {
     const j = await store.one(gc, 'SELECT seq FROM journal WHERE media_area = ?', [mediaArea]);
     const since = j ? j.seq : 0;
-    const page = await gc.media.areas.changes(mediaArea, { since, limit: 500 });
+    const page = await gc.media.areas.changes(mediaArea, { since, limit: 500, lost: true });
     if (!page || !Array.isArray(page.changes) || !page.changes.length) break;
     await store.tx(gc, async () => {
       for (const c of page.changes) {
