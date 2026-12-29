@@ -76,6 +76,7 @@ const STATUS = {
   own_key: 409,
   limit_reached: 409,
   enroll_unavailable: 409,
+  plan_managed: 409,
   key_missing: 409,
   // 1.10: the GateControl SSH key of the core and the gateways with „Fernwartung per SSH“ (gc.remote version 11)
   core_key_off: 409,

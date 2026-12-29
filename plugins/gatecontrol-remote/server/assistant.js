@@ -5,11 +5,11 @@
 // plugin does its own part with what „Linux-Gerät mit Agent“ uses as well (server/enroll.js):
 //
 //   prepare  may this name be taken?               { ok } | { ok: false, code } (a code of plugin.json errors)
-//   begin    an administrator asked for the command: a code for the person the device will belong to → { ticket, code }
+//   begin    the person who approved the plan asked for the command. GateControl made the code and names its ticket → { ok: true }
 //   state    has the device of this code signed in and shared SSH? → { state: waiting | registered | conflict, device? }
 //   end      GateControl has closed the access: the placeholder goes, a device that came of it is switched off
 //
-// Neither the code nor the command stays here longer than enroll.js keeps them for its own page.
+// Neither the code nor the command ever comes here: only the ticket.
 
 const store = require('./store');
 const devices = require('./devices');
@@ -21,7 +21,8 @@ const ACTION = 'linux_device';
 const OWN = 'gcwartung';
 
 async function nameTaken(gc, name) {
-  const d = await store.one(gc, 'SELECT id FROM devices WHERE name = ? COLLATE NOCASE LIMIT 1', [name]);
+  // one a plan locked again gives its name free, as long as it is off
+  const d = await store.one(gc, "SELECT id FROM devices WHERE name = ? COLLATE NOCASE AND NOT (enabled = 0 AND COALESCE(json_extract(config, '$.assistant_closed'), 0) = 1) LIMIT 1", [name]);
   return !!d;
 }
 
@@ -30,8 +31,8 @@ async function begin(gc, a) {
   const own = p.account === OWN;
   // „Ohne Code für Berechtigte“ only as the choice of the owner themselves (enroll.js opensOwn)
   const open = p.open === true && a.user.id === a.user.ownerId;
-  const e = await enroll.create(gc, a.user, { ownerId: a.user.ownerId, name: p.name, ssh: own ? { own: true, tmux: true, install: true } : { user: p.account, tmux: true, install: true }, open });
-  return { ticket: e.ticket, code: e.code };
+  await enroll.adoptPlan(gc, a.user, { ticket: a.ticket, ownerId: a.user.ownerId, name: p.name, ssh: own ? { own: true, tmux: true, install: true } : { user: p.account, tmux: true, install: true }, open });
+  return { ok: true };
 }
 
 async function state(gc, a) {
@@ -41,21 +42,22 @@ async function state(gc, a) {
   // the agent signs in once before it shares: only then is there an account
   if (!d || !d.host || !d.host.sshOffered || !d.host.sshUser) return { state: 'waiting' };
   const row = await store.one(gc, 'SELECT token_device_id FROM enrollments WHERE ticket = ?', [a.ticket]);
-  return { state: 'registered', device: { name: clip(d.name, 100), account: d.host.sshUser, os: d.host.osId || null, tokenDeviceId: (row && row.token_device_id) || null } };
+  return { state: 'registered', device: { name: clip(d.name, 100), account: d.host.sshUser, os: d.host.osId || null, tokenDeviceId: (row && row.token_device_id) || null, open: devices.connectMode(d) === 'open' } };
 }
 
 async function end(gc, a) {
-  let r = null;
-  try { r = await store.one(gc, 'SELECT device_id FROM enrollments WHERE ticket = ?', [a.ticket]); } catch { r = null; }
-  if (!r) return {};
-  if (r.device_id) {
-    const d = await devices.get(gc, r.device_id);
-    if (d) {
-      await store.run(gc, 'UPDATE devices SET enabled = 0, updated_at = ? WHERE id = ?', [Date.now(), d.id]);
-      await log.write(gc, 'remote_assistant_closed', { device: d, userId: null, details: { reason: a.reason === 'undone' ? 'undone' : 'canceled' } }, Date.now());
-    }
+  const r = typeof a.ticket === 'string' ? await store.one(gc, 'SELECT device_id FROM enrollments WHERE ticket = ?', [a.ticket]) : null;
+  // the row of the code goes after a day: GateControl names the device as well
+  const token = a.device && /^[1-9]\d{0,14}$/.test(String(a.device.tokenDeviceId)) ? String(a.device.tokenDeviceId) : null;
+  const t = token ? await store.one(gc, "SELECT id FROM devices WHERE kind = 'host' AND token_device_id = ?", [token]) : null;
+  const id = (r && r.device_id) || (t && t.id) || null;
+  const d = id ? await devices.get(gc, id) : null;
+  if (d) {
+    const now = Date.now();
+    await store.run(gc, "UPDATE devices SET enabled = 0, config = json_set(config, '$.assistant_closed', 1), updated_at = ? WHERE id = ?", [now, d.id]);
+    await log.write(gc, 'remote_assistant_closed', { device: d, userId: null, details: { reason: a.reason === 'undone' ? 'undone' : 'canceled' } }, now);
   }
-  await enroll.remove(gc, a.ticket);
+  if (r) await enroll.remove(gc, a.ticket, { byPlan: true });
   return {};
 }
 

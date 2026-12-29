@@ -6,10 +6,13 @@ Mindestversion unverändert **GateControl 1.300.1**. Der KI-Assistent nutzt das 
 übergehen den Abschnitt.
 
 - **Der KI-Assistent kann einen Linux-Server aufnehmen:** Aktion `linux_device` in `plugin.json` (`assistantActions`) und der Hook
-  `assistantAction` (`server/assistant.js`). Freigabe, „Bist du es?“, Befehl, Not-Aus und das Sperren macht GateControl, das Plugin
-  erzeugt den Code und sagt, wann sich das Gerät mit seinem Konto angemeldet hat. Das Gerät gehört der Person, die den Plan
-  freigegeben hat. „Ohne Code für Berechtigte“ gilt nur, wenn sie es selbst gewählt hat und sich den Befehl selbst anzeigen lässt.
-- Wird der Schritt zurückgenommen, ist das Gerät ausgeschaltet, nicht gelöscht (`remote_assistant_closed`).
+  `assistantAction` (`server/assistant.js`). Freigabe, „Bist du es?“, Code, Befehl, Not-Aus und das Sperren macht GateControl. Das
+  Plugin bekommt nur die Kennung des Codes und sagt, wann sich das Gerät mit seinem Konto angemeldet hat und ob es ohne Zustimmung
+  verbinden lässt. Das Gerät gehört der Person, die den Plan freigegeben hat.
+- **Codes eines Plans stehen nicht im Plugin** (Migration 010, `plan`): Die Geräteliste zeigt den Platzhalter ohne Code und
+  Befehl. Ändern und Löschen gehen dort erst, wenn er abgelaufen ist (`plan_managed`).
+- Wird der Schritt zurückgenommen oder beendet, ist das Gerät ausgeschaltet, nicht gelöscht (`remote_assistant_closed`), auch
+  Tage später. Sein Name ist dann für einen neuen Plan frei.
 
 ## 1.11.0
 

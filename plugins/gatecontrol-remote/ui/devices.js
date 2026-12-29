@@ -1382,10 +1382,13 @@
     if (e.state === 'conflict') return { cls: 'bad', st: T('ag.st_conflict'), text: T('ag.ph_conflict') };
     if (e.state === 'expired' || (e.state === 'waiting' && left <= 0)) return { cls: 'off', st: T('ag.st_expired'), text: T('ag.ph_expired'), expired: true };
     if (e.state === 'redeemed') return { cls: 'run', st: T('ag.st_redeemed'), text: e.hint ? T('ag.h.' + e.hint) : T(e.steps.vpn ? 'ag.ph_vpn' : 'ag.ph_redeemed', { ip: e.vpnIp || '' }) };
+    if (e.plan) return { cls: 'run', st: T('ag.waiting'), text: T('ag.ph_plan') };
     return { cls: 'run', st: T('ag.waiting'), text: T('ag.ph_waiting', { code: mask || '', t: Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2) }) };
   }
   function enrollActions(e) {
     var i = enrollInfo(e);
+    // 1.12: the command of a plan is shown in the plan, nothing to do here until it is over
+    if (e.plan && !i.expired) return [];
     var show = el('button', { type: 'button', class: 'btn btn-sm', on: { click: function () { agentDialog(e); } } }, [P.icon(i.expired ? 'renew' : 'code', 14), T(i.expired ? 'ag.new_code' : (e.state === 'conflict' ? 'ag.decide' : 'ag.show_cmd'))]);
     var del = P.iconBtn({ icon: 'trash', label: T('ag.remove_n', { name: e.name }), tip: T('ag.remove'), tone: 'danger', onClick: function () {
       P.confirmDialog(T('ag.remove_q', { name: e.name }), T('ag.remove')).then(function (ok) {
@@ -1393,7 +1396,7 @@
         return P.api('DELETE', 'admin/enroll/' + encodeURIComponent(e.ticket)).then(function () { loadEnroll(); });
       }).catch(P.warn);
     } });
-    return [show, del];
+    return e.plan ? [del] : [show, del];
   }
   function enrollCard(e) {
     var i = enrollInfo(e);
@@ -1402,7 +1405,7 @@
       el('div', { class: 'rm-dch' }, [el('span', { class: 'rm-dico agent' }, [P.icon('agent', 18)]), el('div', { class: 'rm-dct' }, [el('b', { text: e.name }), el('small', { text: T('ag.ph_sub', { owner: e.ownerName || '#' + e.ownerId }) + (e.adoptDeviceId ? ' · ' + T('ag.ph_adopt') : '') })]),
         el('span', { class: 'rm-st' }, [el('span', { class: 'rm-sdot ' + (i.cls === 'run' ? 'run' : i.cls) }), i.st])]),
       el('div', { class: 'rm-minote info' }, [P.icon('code', 14), el('span', { text: i.text })]),
-      el('div', { class: 'rm-dfoot' }, [acts[0], el('span', { class: 'rmx-sp' }), acts[1]]),
+      el('div', { class: 'rm-dfoot' }, acts.length > 1 ? [acts[0], el('span', { class: 'rmx-sp' }), acts[1]] : [el('span', { class: 'rmx-sp' })].concat(acts)),
     ]);
   }
   function enrollRow(e) {
@@ -1417,7 +1420,7 @@
   function enrollM(e) {
     var i = enrollInfo(e);
     return el('div', { class: 'rm-mrow rm-ph ' + i.cls }, [el('span', { class: 'rm-dico agent' }, [P.icon('agent', 18)]), el('div', { class: 'rm-dct' }, [el('b', { text: e.name }), el('small', { text: i.text })]),
-      P.iconBtn({ icon: i.expired ? 'renew' : 'code', label: T(i.expired ? 'ag.new_code' : 'ag.show_cmd') + ' – ' + e.name, cls: 'lg', onClick: function () { agentDialog(e); } })]);
+      e.plan ? null : P.iconBtn({ icon: i.expired ? 'renew' : 'code', label: T(i.expired ? 'ag.new_code' : 'ag.show_cmd') + ' – ' + e.name, cls: 'lg', onClick: function () { agentDialog(e); } })]);
   }
   /** The code of a placeholder again (or „Neuer Code“), in the large dialog. */
   function agentDialog(e) {
