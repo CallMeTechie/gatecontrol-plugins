@@ -1167,6 +1167,15 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   }
 
   /** v9: the agent redeemed the code of a ticket / its first WireGuard handshake */
+  /** GateControl itself makes the code of a plan (hook assistantAction): the plugin only gets the ticket → { ticket, code } */
+  function enrollIssue(userId, name) {
+    const ticket = 'ce_' + crypto.randomBytes(16).toString('hex');
+    const hex = crypto.randomBytes(8).toString('hex').toUpperCase();
+    const code = [0, 4, 8, 12].map((i) => hex.slice(i, i + 4)).join('-');
+    state.enrollments.set(ticket, { ticket, code, userId, name, expiresAt: iso(Date.now() + 600000), state: 'waiting', peerId: null, peerName: null, vpnIp: null, handshakeAt: null, tokenDeviceId: null, platform: null });
+    return { ticket, code };
+  }
+  function enrollExpire(ticket) { const e = state.enrollments.get(ticket); if (e) e.expiresAt = iso(Date.now() - 1); }
   function enrollRedeem(ticket, x = {}) {
     const e = state.enrollments.get(ticket);
     if (!e) throw new Error('mock host: no such ticket');
@@ -1178,7 +1187,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     e.handshakeAt = iso(Date.now());
   }
 
-  return { on, v2, v3, v4, v5, v9, v10, v11, fireGatewaySsh: (ev) => fireCore(core.gwHandlers, ev), fireCoreKey: (ev) => fireCore(core.coreHandlers, ev), api, gcPart, enrollRedeem, enrollHandshake, state, open, close, view, abortTerm, screenStart, screenEnd, screenMode, facade, vaultSeed: (entry, source) => vaultPut(entry, source), setUnreadable: (h) => { const e = state.vault.get(h); if (e) e.readable = false; } };
+  return { on, v2, v3, v4, v5, v9, v10, v11, fireGatewaySsh: (ev) => fireCore(core.gwHandlers, ev), fireCoreKey: (ev) => fireCore(core.coreHandlers, ev), api, gcPart, enrollIssue, enrollExpire, enrollRedeem, enrollHandshake, state, open, close, view, abortTerm, screenStart, screenEnd, screenMode, facade, vaultSeed: (entry, source) => vaultPut(entry, source), setUnreadable: (h) => { const e = state.vault.get(h); if (e) e.readable = false; } };
 }
 
 module.exports = { install };

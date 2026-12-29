@@ -4,7 +4,7 @@
     "de": "Fernzugriff",
     "en": "Remote access"
   },
-  "version": "1.11.0",
+  "version": "1.12.0",
   "publisher": "CallMeTechie",
   "description": {
     "de": "Die Remote Desktops von GateControl als eigenes Plugin: Geräte mit RDP, VNC, SSH und Telnet – im VPN, per Port-Forward oder Home-Gateway –, Wake-on-LAN, Wartungsfenster, Rechte, Verlauf. Windows-PCs melden sich aus der App an (Remote Desktop oder „Bildschirm teilen“), Android-Handys geben ihren Bildschirm frei, Linux-Rechner melden sich über den Agenten an – mit Code und Bestätigung am Gerät. SSH im Terminal von GateControl mit tmux, Aufzeichnung auf Wunsch. Übernimmt Ziele, Rechte und Verlauf aus „Remote Desktops“. Zugangsdaten bleiben im Tresor.",
@@ -100,5 +100,56 @@
   "handbook": {
     "de": "HANDBUCH.md",
     "en": "HANDBOOK.md"
-  }
+  },
+  "assistantActions": [
+    {
+      "id": "linux_device",
+      "mechanism": "enrollment",
+      "risk": "medium",
+      "params": {
+        "name": {
+          "maxLength": 60
+        },
+        "account": {
+          "maxLength": 32
+        }
+      },
+      "texts": {
+        "title": {
+          "de": "{{name}} in den Fernzugriff aufnehmen",
+          "en": "Take {{name}} into the remote access"
+        },
+        "before": {
+          "de": "Nicht im Fernzugriff",
+          "en": "Not in the remote access"
+        },
+        "after": {
+          "de": "Gerät {{name}}, Konto {{account}}, nur für Administratoren",
+          "en": "Device {{name}}, account {{account}}, only for administrators"
+        },
+        "note": {
+          "de": "Dafür fügst du am Server einen Befehl ein. GateControl hat dort keinen Zugang. Zurücknehmen sperrt den Zugang wieder.",
+          "en": "For it you paste a command on the server. GateControl has no access there. Taking it back locks the access again."
+        },
+        "undone": {
+          "de": "Der Zugang ist gesperrt. Das Programm liegt noch auf dem Server. Dort entfernen es diese zwei Befehle: „sudo gatecontrol-agent unenroll“ und „sudo apt remove gatecontrol-agent“.",
+          "en": "The access is locked. The program is still on the server. These two commands remove it there: “sudo gatecontrol-agent unenroll” and “sudo apt remove gatecontrol-agent”."
+        },
+        "registered": {
+          "de": "Im Fernzugriff angemeldet",
+          "en": "Signed in to the remote access"
+        }
+      },
+      "errors": {
+        "name_taken": {
+          "de": "Ein Gerät mit dem Namen {{name}} gibt es im Fernzugriff schon.",
+          "en": "The remote access already has a device called {{name}}."
+        },
+        "too_old": {
+          "de": "GateControl ist für diesen Schritt zu alt.",
+          "en": "GateControl is too old for this step."
+        }
+      }
+    }
+  ]
 }

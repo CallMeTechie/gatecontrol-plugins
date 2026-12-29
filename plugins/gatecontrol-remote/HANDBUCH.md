@@ -1,4 +1,4 @@
-<!-- version: 1.11.0 -->
+<!-- version: 1.12.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -374,6 +374,12 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.12.0 {#neu-1-12-0}
+
+- **Der KI-Assistent hilft beim Aufnehmen:** Bittest du ihn, einen neuen Linux-Server einzurichten, nimmt er ihn in demselben Plan in den Fernzugriff
+  auf. Du gibst den Plan frei und fügst am Server eine Zeile ein, den Rest prüft GateControl. Dafür schaltest du unter
+  **Einstellungen → Erweiterungen → KI-Assistent** den Bereich **„Fernzugriff einrichten“** ein.
 
 ## Neu in 1.11.0 {#neu-1-11-0}
 

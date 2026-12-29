@@ -17,6 +17,7 @@
 //   PUT    admin/enroll/<ticket>   { name?, ssh?, desktop?, open? } — the options of the command (the code stays), only while it waits
 //                                  and only by whom made the code (forbidden)
 //   DELETE admin/enroll/<ticket>   the code is revoked, the placeholder goes
+//                                  1.12: `plan: true` — a code of a plan of the KI-Assistent: no code, no command, nothing to change here (409 plan_managed)
 //   POST   admin/enroll/<ticket>/merge | keep   another host key than the pinned one: merge anyway or keep two devices
 //
 // 1.11 (gc.remote version 12): `oneLine` { wget, curl } — one line does it all (GateControl's /agent.sh); `command` keeps the single
@@ -122,7 +123,8 @@ async function refresh(gc, r, now = Date.now()) {
     const hs = Date.parse(st.handshakeAt || '');
     if (Number.isFinite(hs)) set.handshake_at = hs;
   }
-  if ((set.state || r.state) === 'waiting' && now > r.expires_at) set.state = 'expired';
+  // by the clock only without an answer: GateControl lets a code wait on that is being redeemed this very moment
+  if ((set.state || r.state) === 'waiting' && now > r.expires_at && !(st && st.state === 'waiting')) set.state = 'expired';
   // the agent registered already (host/register before the page asked)
   const token = set.token_device_id || r.token_device_id;
   if (token && (set.state || r.state) === 'redeemed') {
@@ -165,9 +167,9 @@ async function view(gc, r, now = Date.now()) {
   const waiting = r.state === 'waiting' && now <= r.expires_at;
   return {
     ticket: r.ticket, state: r.state, name: r.name, ownerId: r.owner_user_id, ownerName: await nameOf(gc, r.owner_user_id), options: o,
-    adoptDeviceId: r.adopt_device_id || null, createdAt: iso(r.created_at), createdBy: r.created_by, createdByName: await nameOf(gc, r.created_by),
-    expiresAt: iso(r.expires_at), code: waiting ? r.code : null, url: r.url || null, command: waiting ? command(r.url, r.code, r.name, o) : null,
-    oneLine: waiting ? await oneLine(gc, r.code, r.name, o) : null,
+    plan: r.plan === 1, adoptDeviceId: r.adopt_device_id || null, createdAt: iso(r.created_at), createdBy: r.created_by, createdByName: await nameOf(gc, r.created_by),
+    expiresAt: iso(r.expires_at), code: waiting ? r.code : null, url: r.url || null, command: waiting && r.plan !== 1 ? command(r.url, r.code, r.name, o) : null,
+    oneLine: waiting && r.plan !== 1 ? await oneLine(gc, r.code, r.name, o) : null,
     steps: { created: iso(r.created_at), redeemed: r.redeemed_at ? iso(r.redeemed_at) : (r.token_device_id ? iso(r.updated_at) : null), vpn: r.handshake_at ? iso(r.handshake_at) : null,
       registered: r.state === 'registered' ? iso(r.updated_at) : null },
     peerName: r.peer_name || null, vpnIp: r.vpn_ip || null, deviceId: r.device_id || null,
@@ -205,6 +207,23 @@ async function create(gc, user, b, now = Date.now()) {
   return view(gc, await row(gc, c.ticket), now);
 }
 
+/**
+ * 1.12: the placeholder of a code GateControl made for a plan of the KI-Assistent. The code itself never comes here: the
+ * command is shown in the plan, to the person who approved it, and nowhere else.
+ */
+async function adoptPlan(gc, user, x, now = Date.now()) {
+  if (typeof x.ticket !== 'string' || !TICKET_RE.test(x.ticket)) throw fail('invalid', { field: 'ticket' });
+  const name = clip(x.name, 100);
+  if (!name) throw fail('invalid', { field: 'name' });
+  const o = optionsOf(x, null, user.id);
+  let st;
+  try { st = await gc.remote.enrollment.status(x.ticket); } catch (e) { throw fromHost(e); }
+  if (!st || st.state !== 'waiting') throw fail('invalid', { field: 'ticket' });
+  await store.run(gc, `INSERT INTO enrollments (ticket, owner_user_id, name, options, created_by, created_at, expires_at, state, plan, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', 1, ?)`, [x.ticket, x.ownerId, name, JSON.stringify(o), user.id, now, Date.parse(st.expiresAt || '') || now + 600000, now]);
+  await log.write(gc, 'remote_enroll_created', { userId: user.id, details: { owner: x.ownerId, name, adopt: false, plan: true } }, now);
+}
+
 /** GET admin/enroll — the placeholders: codes of the last 24 hours that did not lead to a device yet. */
 async function list(gc, now = Date.now()) {
   if (!v9(gc)) return [];
@@ -224,6 +243,7 @@ async function get(gc, ticket, now = Date.now()) {
 /** PUT admin/enroll/<ticket> — the options of the command; the code stays. Only by whom made it, only until it is redeemed. */
 async function update(gc, user, ticket, b, now = Date.now()) {
   const r = await refresh(gc, await row(gc, ticket), now);
+  if (r.plan === 1) throw fail('plan_managed');
   // the line is pasted by whom made it, in the belief that it says what they chose: nobody else changes it (they may make their own)
   if (r.created_by !== user.id) throw fail('forbidden', { field: 'createdBy' });
   if (r.state !== 'waiting' || now > r.expires_at) throw fail('invalid', { field: 'state' });
@@ -242,8 +262,10 @@ async function update(gc, user, ticket, b, now = Date.now()) {
 }
 
 /** DELETE admin/enroll/<ticket> — revoked at GateControl while it can still be redeemed. */
-async function remove(gc, ticket) {
-  const r = await row(gc, ticket);
+async function remove(gc, ticket, { byPlan = false } = {}) {
+  let r = await row(gc, ticket);
+  // 1.12: as long as it can be used it is the plan's
+  if (r.plan === 1 && !byPlan) { r = await refresh(gc, r); if (OPEN.includes(r.state)) throw fail('plan_managed'); }
   if (OPEN.includes(r.state) && v9(gc)) {
     try { await gc.remote.enrollment.revoke(r.ticket); } catch (e) { gc.log.debug('enrollment revoke failed', (e && e.code) || 'error'); }
   }
@@ -295,7 +317,8 @@ async function decide(gc, user, ticket, what, now = Date.now()) {
 /** Background: placeholders older than 24 hours go, revoked ones at once; codes of expired tickets are cleared. */
 async function sweep(gc, now = Date.now()) {
   await store.run(gc, "DELETE FROM enrollments WHERE created_at < ? OR state = 'revoked'", [now - KEEP_MS]);
-  await store.run(gc, "UPDATE enrollments SET state = 'expired', code = NULL, updated_at = ? WHERE state = 'waiting' AND expires_at < ?", [now, now]);
+  // GateControl knows whether one was used in its last seconds, before the agent reported here
+  for (const r of await store.all(gc, "SELECT * FROM enrollments WHERE state = 'waiting' AND expires_at < ? LIMIT 50", [now])) await refresh(gc, r, now);
 }
 
 /**
@@ -308,4 +331,4 @@ async function opensOwn(gc, r) {
   try { const u = await gc.users.get(r.owner_user_id); return !!u && u.role === 'admin'; } catch { return false; }
 }
 
-module.exports = { v9, v12, oneLine, opensOwn, optionsOf, command, shq, create, list, get, update, remove, forToken, settle, decide, sweep, refresh };
+module.exports = { v9, v12, oneLine, opensOwn, optionsOf, command, shq, create, adoptPlan, list, get, update, remove, forToken, settle, decide, sweep, refresh };

@@ -19,6 +19,7 @@
 //   GateControl's SSH key set up with a        — server/keys.js, server/enroll.js, connect.js (tmux), hosts.js (adopt)
 //   password, closing tmux sessions, codes for   (gc.remote version 9; older GateControl: „SSH-Schlüssel erzeugen“, the way
 //   the Linux agent (1.8)                         through „Benutzer › Gerät hinzufügen“)
+//   a step of the KI-Assistent (1.12)           — server/assistant.js (hook assistantAction)
 //   the GateControl SSH key of the core, the     — server/keys.js (core), server/gateways.js, hosts.js (agent: wanted,
 //   gateways with „Fernwartung per SSH“ (1.10)     applied → coreKey.report) (gc.remote version 11)
 //
@@ -41,6 +42,7 @@ const log = require('./log');
 const recordings = require('./recordings');
 const keys = require('./keys');
 const enroll = require('./enroll');
+const assistant = require('./assistant');
 const gateways = require('./gateways');
 const texts = require('./texts.json');
 const { STATUS, isKnown } = require('./util');
@@ -185,6 +187,11 @@ module.exports = {
       gc.log.warn('facade failed', payload && payload.op, (e && (e.code || e.message)) || 'error');
       return { status: 500, body: { ok: false, error: 'internal' } };
     }
+  },
+
+  /** Hook assistantAction (1.12): the step „In den Fernzugriff aufnehmen“ of a plan of the KI-Assistent. */
+  async assistantAction(payload, gc) {
+    return assistant.handle(payload, gc);
   },
 
   async tick(gc) {

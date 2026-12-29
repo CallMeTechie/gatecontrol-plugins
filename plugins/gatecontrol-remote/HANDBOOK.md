@@ -1,4 +1,4 @@
-<!-- version: 1.11.0 -->
+<!-- version: 1.12.0 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -374,6 +374,12 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.12.0 {#neu-1-12-0}
+
+- **The AI assistant helps to add a computer:** ask it to set up a new Linux server and it takes the server into the remote access in the same plan. You
+  approve the plan and paste one line on the server, GateControl checks the rest. For this, switch the area **“Set up remote access”** on
+  under **Settings → Extensions → AI assistant**.
 
 ## New in 1.11.0 {#neu-1-11-0}
 

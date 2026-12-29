@@ -20,7 +20,9 @@ const TYPES = ['remote_code_redeemed', 'remote_code_failed', 'remote_share_chang
   // 1.8: GateControl's SSH key set up with a password / removed, tmux sessions closed, codes for the agent, a device taken over
   'remote_key_installed', 'remote_key_install_failed', 'remote_key_removed', 'remote_tmux_killed', 'remote_enroll_created', 'remote_enroll_changed', 'remote_agent_adopted',
   // 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux agent switched on the admin page
-  'remote_agent_ssh_changed'];
+  'remote_agent_ssh_changed',
+  // 1.12: a step of the KI-Assistent taken back or ended before it was through
+  'remote_assistant_closed'];
 
 /** One entry: write(gc, 'remote_code_redeemed', { device, userId, details }) — best-effort, never throws. */
 async function write(gc, type, { device = null, userId = null, details = null } = {}, now = Date.now()) {

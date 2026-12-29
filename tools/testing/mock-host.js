@@ -4595,6 +4595,10 @@ async function createHost(pluginDir, opts = {}) {
     remoteVaultSeed: (entry, source) => rm.vaultSeed(entry, source),
     /** gc.remote version 9: the Linux agent redeemed the code of an enrollment ticket / its first WireGuard handshake */
     remoteEnrollRedeem: (ticket, x) => rm.enrollRedeem(ticket, x),
+    /** the code of a plan, made by GateControl: { ticket, code } */
+    remoteEnrollIssue: (userId, name) => rm.enrollIssue(userId, name),
+    /** the code of a ticket ran out unused */
+    remoteEnrollExpire: (ticket) => rm.enrollExpire(ticket),
     remoteEnrollHandshake: (ticket) => rm.enrollHandshake(ticket),
     remoteUnreadable: (handle) => rm.setUnreadable(handle),
     /** gc.remote version 11: fire the hooks gatewaySshChanged / coreKeyChanged (state in host.remote.core) */
@@ -4602,6 +4606,8 @@ async function createHost(pluginDir, opts = {}) {
     remoteCoreKey: (ev) => rm.fireCoreKey(ev),
     /** the old app API /api/v1/client/rdp* through the core's facade: { status, body } | { handled: false } */
     clientFacade: (op, x) => rm.facade(hook, op, x),
+    /** hook assistantAction (plugin.json assistantActions): GateControl calls it for a step of the KI-Assistent, outside any request of a person */
+    assistantAction: (payload) => hook('assistantAction', payload),
     /** GateControl ≥ 1.264.0 (permissions.vpnDns): the DNS protection as GateControl knows it — see tools/testing/mock-vpn-dns.js */
     vpnDns: vd.state,
     /** GateControl's messenger bridges (permissions.bridges, opts.bridges): { state, confirm, expire, logOut, setHost, oddStep } — see tools/testing/mock-bridges.js */
