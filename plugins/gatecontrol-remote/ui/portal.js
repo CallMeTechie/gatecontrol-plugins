@@ -263,7 +263,7 @@
     }
     var note = null;
     if (pc && d.state === 'rdp_off' && !d.screen) note = T('portal.host_rdp_off');
-    if (d.vpnDown) note = T('portal.vpn_down');
+    else if (d.vpnDown) note = T('portal.vpn_down');
     else if (d.maintenance) note = T('portal.maintenance');
     else if (d.credentialUnreadable) note = T('portal.cred_unreadable');
     else if (!d.browser) note = d.protocol === 'rdp' ? T('portal.app_only') : T('portal.no_browser');
@@ -322,7 +322,7 @@
         'curl -LO ' + AGENT_DL + '/gatecontrol-agent_x86_64.pkg.tar.zst\n' +
         'sudo pacman -U gatecontrol-agent_x86_64.pkg.tar.zst'),
       el('p', { class: 'rm-hint', text: T('linux.step2') }),
-      cmd('sudo gatecontrol-agent enroll https://<server> <code>'),
+      cmd('echo <code> | sudo gatecontrol-agent enroll https://<server> --code-stdin'),
       el('p', { class: 'rm-hint', text: T('linux.step3') }),
       cmd('sudo gatecontrol-agent share ssh --as <konto> --tmux\nsudo gatecontrol-agent share desktop\nsudo gatecontrol-agent code'),
       el('p', { class: 'rm-hint', text: T('linux.step4') }),

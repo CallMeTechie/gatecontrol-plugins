@@ -273,7 +273,7 @@ async function route(req, gc, seg, cfg) {
     if (m === 'GET' && seg.length === 2) return { enrollments: await enroll.list(gc), available: enroll.v9(gc) };
     if (m === 'POST' && seg.length === 2) return { enrollment: await enroll.create(gc, user, b) };
     if (seg.length === 3 && m === 'GET') return { enrollment: await enroll.get(gc, seg[2]) };
-    if (seg.length === 3 && m === 'PUT') return { enrollment: await enroll.update(gc, seg[2], b) };
+    if (seg.length === 3 && m === 'PUT') return { enrollment: await enroll.update(gc, user, seg[2], b) };
     if (seg.length === 3 && m === 'DELETE') return enroll.remove(gc, seg[2]);
     if (seg.length === 4 && m === 'POST' && (seg[3] === 'merge' || seg[3] === 'keep')) return { enrollment: await enroll.decide(gc, user, seg[2], seg[3]) };
   }

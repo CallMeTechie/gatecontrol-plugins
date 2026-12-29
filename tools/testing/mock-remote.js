@@ -785,10 +785,11 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         if (!/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/.test(String(a.code)) || (a.ssh === false && a.desktop !== true)) throw hostError('ERR_INVALID', 'code');
         if (a.account != null && (!/^[a-z_][a-z0-9_-]{0,31}$/.test(a.account) || a.account === 'root')) throw hostError('ERR_INVALID', 'account');
         const word = (s) => (/^[A-Za-z0-9._:/@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'");
-        const args = [a.code, ...(a.ssh !== false && a.account && a.account !== 'gcwartung' ? ['--user', a.account] : []), ...(a.name ? ['--name', word(a.name)] : []),
+        const args = [...(a.ssh !== false && a.account && a.account !== 'gcwartung' ? ['--user', a.account] : []), ...(a.name ? ['--name', word(a.name)] : []),
           ...(a.ssh === false ? ['--no-ssh'] : (a.tmux === false ? ['--no-tmux'] : [])), ...(a.desktop === true ? ['--desktop'] : []), ...(a.open === true ? ['--open'] : [])];
         const url = base + '/agent.sh';
-        return { url, wget: `wget -qO- ${url} | sh -s -- ${args.join(' ')}`, curl: `curl -fsSL ${url} | sh -s -- ${args.join(' ')}` };
+        const run = [`| GC_CODE=${a.code} sh -s --`, ...args].join(' ');
+        return { url, wget: `wget -qO- ${url} ${run}`, curl: `curl -fsSL ${url} ${run}` };
       },
     } : {}),
     'remote.gateways': async () => { need(); return { gateways: cfg.gateways.map((g) => ({ peerId: g.peerId, name: g.name, online: g.online !== false })), pools: cfg.pools.map((p) => ({ poolId: p.poolId, name: p.name })) }; },

@@ -214,20 +214,20 @@ With GateControl from remote access interface version 9 you make the code for th
 With GateControl from remote access interface version 12 it is **one line**. Paste it on the Linux device, as root or with an account that may use sudo:
 
 ```
-wget -qO- https://gate.example.org/agent.sh | sh -s -- 4C2E-8A17-D3F0-5B96 --name nas-keller --open
+wget -qO- https://gate.example.org/agent.sh | GC_CODE=4C2E-8A17-D3F0-5B96 sh -s -- --name nas-keller --open
 ```
 
 - **What it does:** it checks the system, downloads the agent and compares its checksum, installs what is missing (SSH, nftables, tmux), redeems the code and shares SSH. The default is an account of its own, **gcwartung**, without a password and without administrator rights. “Existing account” takes another one, never root. The normal internet connection stays.
-- **SSH:** if no SSH was running on the device so far, it then takes keys only, no passwords (`/etc/ssh/sshd_config.d/01-gatecontrol.conf`).
+- **SSH:** if no SSH was running on the device so far, it then takes keys only, no passwords (`/etc/ssh/sshd_config.d/01-gatecontrol.conf`). If the settings there allow passwords after all, SSH stays off and the line says what to change. If signing in fails, SSH goes off again.
 - **Systems:** Debian 12, Ubuntu 22.04, Raspberry Pi OS 12 or later, CachyOS and Arch, Fedora without a promise. The kernel needs WireGuard.
-- **Running it again** does no harm. With the same code it repairs the set-up, with a new code it signs the device in anew (then delete the old entry).
-- **The code** works once and for 10 minutes. It is shortly in the process list and in the shell history of the device. If you do not want that, leave it out (`… | sh`), then the line asks for it.
+- **Running it again** does no harm. With a used or wrong code it ends with an error and changes nothing about the sign-in and the shares. With a new code it signs the device in anew (then delete the old entry).
+- **The code** works once and for 10 minutes. Other accounts of the device cannot read it. Afterwards it is only in the shell history. If you do not want that, leave `GC_CODE=…` out, then the line asks for it.
 - **No wget?** The dialog shows the same line with curl.
 
 “Run the steps one by one” and older versions of GateControl show the detailed way ([install](#linux) the agent first):
 
 ```
-sudo gatecontrol-agent enroll https://gate.example.org 4C2E-8A17-D3F0-5B96 --name nas-keller && \
+printf '%s\n' 4C2E-8A17-D3F0-5B96 | sudo gatecontrol-agent enroll https://gate.example.org --code-stdin --name nas-keller && \
 sleep 3 && \
 sudo gatecontrol-agent share ssh --as kim --tmux --install-tmux && \
 sudo gatecontrol-agent share open
@@ -245,7 +245,7 @@ A Linux computer – with or without a desktop (Debian, Ubuntu, Raspberry Pi OS,
    - Debian, Ubuntu, Raspberry Pi OS: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_amd64.deb && sudo apt install ./gatecontrol-agent_amd64.deb` – instead of `amd64` use `arm64` or `armhf` depending on the computer (`dpkg --print-architecture` names it).
    - CachyOS, Arch: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_x86_64.pkg.tar.zst && sudo pacman -U gatecontrol-agent_x86_64.pkg.tar.zst` (ARM: `aarch64`).
    - Fedora, openSUSE (no promise): `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_x86_64.rpm && sudo dnf install ./gatecontrol-agent_x86_64.rpm`.
-2. Create a code – as an administrator under **Remote access › Devices › Add device › “Linux device with agent”** (GateControl with version 9, see [Linux device with agent](#agent-code)), else under **My devices › Add device** or **Users › Add device** (“App on a device”, rights “Everything for the app”, VPN peer “New peer (automatic)”) – and sign in: `sudo gatecontrol-agent enroll https://<server> <code>`. The agent sets up WireGuard for the VPN network only (no default route, no DNS).
+2. Create a code – as an administrator under **Remote access › Devices › Add device › “Linux device with agent”** (GateControl with version 9, see [Linux device with agent](#agent-code)), else under **My devices › Add device** or **Users › Add device** (“App on a device”, rights “Everything for the app”, VPN peer “New peer (automatic)”) – and sign in: `echo <code> | sudo gatecontrol-agent enroll https://<server> --code-stdin`. The agent sets up WireGuard for the VPN network only (no default route, no DNS).
 3. Share: `sudo gatecontrol-agent share ssh --as <account> --tmux` and – with a desktop – `sudo gatecontrol-agent share desktop`. `sudo gatecontrol-agent code` shows the code for the helper, `sudo gatecontrol-agent status` the state.
 
 - **SSH:** GateControl makes a key of its own for each Linux device in the vault; the agent adds the public half to the account's `authorized_keys`, valid only from the server. The computer's **host key** is pinned at sign-up – the first connection is checked too. With tmux the session keeps running when the connection drops.
@@ -385,7 +385,7 @@ The right is checked again on every connect.
 
 - **Linux device with agent in one line** (GateControl with version 12): paste it, done. With an account of its own by default, see [Linux device with agent](#agent-code).
 - **The device list keeps itself up to date** as soon as something changes at a device.
-- **“With a code …”** on the card shows how to reach a device with “Code only” and how to switch it at the device. Only the device itself switches “without a code” on. After locking and allowing it again with the lock, that is needed at the device once more.
+- **“With a code …”** on the card shows how to reach a device with “Code only” and how to switch it at the device. The device itself switches “without a code” on. The only exception: an administrator makes the code for themselves and chooses “Without a code for permitted people”. Then it counts for their device from the sign-in on. What another administrator changes at the code does not count for that. After locking and allowing it again with the lock, that is needed at the device once more.
 - **“VPN not connected”** is on the card when a Linux device reports but its VPN is missing (agent 1.1.1 or later). The reason is next to it; the agent restores the connection by itself.
 - **Switching to the GateControl key** shows “being switched” and names the reason when it hangs. Mostly `sudo systemctl enable --now gatecontrol-agent-ssh.path` at the device helps.
 

@@ -1313,7 +1313,9 @@
     "vpn.note.dns": "Das Gerät kann den Namen dieses Servers nicht auflösen. Prüfe dort DNS und Internet. Der Agent versucht es von selbst weiter.",
     "vpn.note.interface": "Auf dem Gerät fehlt die VPN-Schnittstelle. Der Agent versucht es weiter. Bleibt es so, dort „sudo gatecontrol-agent status“ aufrufen.",
     "vpn.note.no_handshake": "Der VPN-Server antwortet dem Gerät nicht. Prüfe, ob der UDP-Port des VPN offen ist, am Server und im Netz des Geräts.",
-    "portal.vpn_down": "Das Gerät ist gerade nicht mit dem VPN verbunden. Es versucht es von selbst weiter."
+    "portal.vpn_down": "Das Gerät ist gerade nicht mit dem VPN verbunden. Es versucht es von selbst weiter.",
+    "log.remote_enroll_created": "Code für ein Linux-Gerät erzeugt",
+    "log.remote_enroll_changed": "Code für ein Linux-Gerät geändert (Konto oder „Ohne Code“)"
   },
   "en": {
     "access.all": "Everybody with the right",
@@ -2629,6 +2631,8 @@
     "vpn.note.dns": "The device cannot resolve the name of this server. Check DNS and internet there. The agent keeps trying by itself.",
     "vpn.note.interface": "The VPN interface is missing on the device. The agent keeps trying. If it stays like this, run “sudo gatecontrol-agent status” there.",
     "vpn.note.no_handshake": "The VPN server does not answer the device. Check that the UDP port of the VPN is open, at the server and in the network of the device.",
-    "portal.vpn_down": "The device is not connected to the VPN right now. It keeps trying by itself."
+    "portal.vpn_down": "The device is not connected to the VPN right now. It keeps trying by itself.",
+    "log.remote_enroll_created": "Code for a Linux device created",
+    "log.remote_enroll_changed": "Code for a Linux device changed (account or “without a code”)"
   }
 }

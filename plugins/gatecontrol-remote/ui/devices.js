@@ -11,7 +11,7 @@
   'use strict';
   var P = window.RM;
   var T = P.T, el = P.el, $ = P.$;
-  var S = { devices: [], gateways: [], pools: [], gwList: false, v3: false, wizard: false, features: {}, enroll: [], loaded: false };
+  var S = { loadedAt: 0, devices: [], gateways: [], pools: [], gwList: false, v3: false, wizard: false, features: {}, enroll: [], loaded: false };
 
   // ─── the editor: tabs and fields (the settings of the former Remote Desktops) ───
   var GRAPHIC = function (v) { return v.protocol === 'rdp' || v.protocol === 'vnc'; };
@@ -1641,6 +1641,7 @@
       S.wizard = r.wizard === true;
       S.features = r.features || {};
       S.loaded = true;
+      S.loadedAt = Date.now();
       gatewayNotice(r.gatewayNotice);
       draw();
       return loadEnroll();
@@ -1677,6 +1678,7 @@
   // ── 1.11: the list follows the devices: GateControl's events of this plugin (a device registered, shared, went off), and
   // once a minute while the page is seen. Never under an open dialog, menu or field — then right after it. ──
   var LIVE_MS = 60000;
+  var LIVE_GAP_MS = 5000; // many events in a row: at most one load in this time
   var liveTimer = null;
   function occupied() {
     var a = document.activeElement;
@@ -1692,7 +1694,7 @@
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshSoon(400); });
   if (window.GC && typeof window.GC.on === 'function') {
-    try { window.GC.on('event', function (ev) { if (ev && ev.type === 'devices') refreshSoon(400); }); } catch (e) { /* the minute stays */ }
+    try { window.GC.on('event', function (ev) { if (ev && ev.type === 'devices') refreshSoon(Math.max(400, LIVE_GAP_MS - (Date.now() - S.loadedAt))); }); } catch (e) { /* the minute stays */ }
   }
   refreshSoon(LIVE_MS);
 })();

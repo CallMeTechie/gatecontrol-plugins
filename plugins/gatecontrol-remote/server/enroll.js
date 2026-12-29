@@ -14,7 +14,7 @@
 //                                  → { enrollment } (replaces: „Neuer Code“ — the old ticket is revoked)
 //   GET    admin/enroll            { enrollments } — the codes not registered yet (placeholders of the list, 24 hours)
 //   GET    admin/enroll/<ticket>   { enrollment } with the live state
-//   PUT    admin/enroll/<ticket>   { name?, ssh?, desktop?, open? } — the options of the command (the code stays)
+//   PUT    admin/enroll/<ticket>   { name?, ssh?, desktop?, open? } — the options of the command (the code stays), only while it waits
 //   DELETE admin/enroll/<ticket>   the code is revoked, the placeholder goes
 //   POST   admin/enroll/<ticket>/merge | keep   another host key than the pinned one: merge anyway or keep two devices
 //
@@ -43,7 +43,7 @@ const v9 = (gc) => !!(gc.remote && gc.remote.version >= 9 && gc.remote.enrollmen
 function parse(s, fb) { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : fb; } catch { return fb; } }
 
 /** The options of the command, checked → { ssh: { user, tmux, install } | null, desktop, open } */
-function optionsOf(b, before) {
+function optionsOf(b, before, byUserId = null) {
   const x = b && typeof b === 'object' ? b : {};
   const o = before ? { ...before } : { ssh: null, desktop: false, open: false };
   if (x.ssh !== undefined) {
@@ -59,6 +59,9 @@ function optionsOf(b, before) {
   }
   if (x.desktop !== undefined) o.desktop = x.desktop === true;
   if (x.open !== undefined) o.open = x.open === true;
+  // 1.11: who switched „Ohne Code“ on. A form that only sends it again (every change of the page sends all of it) does not count.
+  if (!o.open) delete o.openBy;
+  else if (!before || before.open !== true) { if (byUserId) o.openBy = byUserId; else delete o.openBy; }
   if (!o.ssh && !o.desktop) throw fail('invalid', { field: 'ssh' });
   return o;
 }
@@ -74,7 +77,8 @@ function shq(s) {
  * go, the password question of sudo would swallow the lines after it. The service needs a moment after „enroll“.
  */
 function command(url, code, name, o) {
-  const steps = ['sudo gatecontrol-agent enroll ' + shq(url || 'https://<server>') + ' ' + shq(code || '<code>') + ' --name ' + shq(name), 'sleep 3'];
+  // the code through standard input: arguments are in the process list and in the log of sudo (the agent from 1.2.0)
+  const steps = ["printf '%s\\n' " + shq(code || '<code>') + ' | sudo gatecontrol-agent enroll ' + shq(url || 'https://<server>') + ' --code-stdin --name ' + shq(name), 'sleep 3'];
   if (o.ssh && o.ssh.own) steps.push('{ id ' + o.ssh.user + ' >/dev/null 2>&1 || sudo gatecontrol-agent ssh account create ' + o.ssh.user + '; }');
   if (o.ssh) steps.push('sudo gatecontrol-agent share ssh --as ' + shq(o.ssh.user) + (o.ssh.tmux ? ' --tmux' : ' --tmux=false') + (o.ssh.install ? ' --install-tmux' : ''));
   if (o.desktop) steps.push('sudo gatecontrol-agent share desktop');
@@ -156,6 +160,7 @@ async function deviceOf(gc, id) {
 
 async function view(gc, r, now = Date.now()) {
   const o = parse(r.options, { ssh: null, desktop: false, open: false });
+  delete o.openBy; // for hosts.js only
   const waiting = r.state === 'waiting' && now <= r.expires_at;
   return {
     ticket: r.ticket, state: r.state, name: r.name, ownerId: r.owner_user_id, ownerName: await nameOf(gc, r.owner_user_id), options: o,
@@ -181,7 +186,7 @@ async function create(gc, user, b, now = Date.now()) {
   if (!owner) throw fail('invalid', { field: 'ownerId' });
   const name = clip(x.name, 100);
   if (!name) throw fail('invalid', { field: 'name' });
-  const o = optionsOf(x);
+  const o = optionsOf(x, null, user.id);
   let adopt = null;
   if (x.adoptDeviceId != null) {
     adopt = await devices.need(gc, x.adoptDeviceId);
@@ -215,14 +220,21 @@ async function get(gc, ticket, now = Date.now()) {
   return view(gc, await refresh(gc, await row(gc, ticket), now), now);
 }
 
-/** PUT admin/enroll/<ticket> — the options of the command; the code stays. */
-async function update(gc, ticket, b, now = Date.now()) {
-  const r = await row(gc, ticket);
+/** PUT admin/enroll/<ticket> — the options of the command; the code stays. Once it is redeemed nothing changes any more. */
+async function update(gc, user, ticket, b, now = Date.now()) {
+  const r = await refresh(gc, await row(gc, ticket), now);
+  if (r.state !== 'waiting' || now > r.expires_at) throw fail('invalid', { field: 'state' });
   const x = b && typeof b === 'object' ? b : {};
-  const o = optionsOf(x, parse(r.options, { ssh: null, desktop: false, open: false }));
+  const before = parse(r.options, { ssh: null, desktop: false, open: false });
+  const o = optionsOf(x, before, user.id);
   const name = x.name !== undefined ? clip(x.name, 100) : r.name;
   if (!name) throw fail('invalid', { field: 'name' });
-  await store.run(gc, 'UPDATE enrollments SET options = ?, name = ?, updated_at = ? WHERE ticket = ?', [JSON.stringify(o), name, now, r.ticket]);
+  await store.run(gc, "UPDATE enrollments SET options = ?, name = ?, updated_at = ? WHERE ticket = ? AND state = 'waiting'", [JSON.stringify(o), name, now, r.ticket]);
+  // what opens or moves the access goes into the log (a name typed letter by letter does not)
+  const account = (z) => (z.ssh ? z.ssh.user : null);
+  if ((o.open === true) !== (before.open === true) || account(o) !== account(before)) {
+    await log.write(gc, 'remote_enroll_changed', { userId: user.id, details: { owner: r.owner_user_id, name, open: o.open, account: account(o) } }, now);
+  }
   return get(gc, r.ticket, now);
 }
 
@@ -283,9 +295,14 @@ async function sweep(gc, now = Date.now()) {
   await store.run(gc, "UPDATE enrollments SET state = 'expired', code = NULL, updated_at = ? WHERE state = 'waiting' AND expires_at < ?", [now, now]);
 }
 
-/** 1.11: did the administrator choose „Ohne Code für Berechtigte“ with this code, for a device of their own? */
-function opensOwn(r) {
-  return r.owner_user_id === r.created_by && parse(r.options, {}).open === true;
+/**
+ * 1.11: „Ohne Code für Berechtigte“ counts from the sign-in on only when one and the same person made the code, chose it and gets
+ * the device — and still is an administrator. Whatever another one set is only in the command: the device decides.
+ */
+async function opensOwn(gc, r) {
+  const o = parse(r.options, {});
+  if (o.open !== true || !o.openBy || o.openBy !== r.owner_user_id || r.created_by !== r.owner_user_id) return false;
+  try { const u = await gc.users.get(r.owner_user_id); return !!u && u.role === 'admin'; } catch { return false; }
 }
 
 module.exports = { v9, v12, oneLine, opensOwn, optionsOf, command, shq, create, list, get, update, remove, forToken, settle, decide, sweep, refresh };
