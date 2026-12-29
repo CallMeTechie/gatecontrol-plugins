@@ -107,7 +107,7 @@
     "error.request_expired": "Die Anfrage ist abgelaufen oder wurde schon benutzt.",
     "error.request_waiting": "Die Person am PC hat noch nicht geantwortet.",
     "error.unlicensed": "Fernzugriff hat keine gültige Lizenz – neue Sitzungen sind gesperrt, deine Daten bleiben erhalten.",
-    "error.unreachable": "Der Name des Rechners lässt sich nicht auflösen.",
+    "error.unreachable": "Das Gerät antwortet nicht. Ist es an und mit dem Netz verbunden? Bei einem Linux-Gerät mit Agent hilft oft: sudo systemctl restart gatecontrol-agent",
     "error.wake_failed": "Das Weckpaket ließ sich nicht senden.",
     "f.access_mode": "Zugriff",
     "f.admin_session": "Admin-Sitzung (/admin)",
@@ -1303,7 +1303,16 @@
     "dev.code_always_app": "Das geht nur am Gerät selbst, in der GateControl-App: „Ohne Code für Berechtigte“ einschalten.",
     "dev.lock_q": "„Ohne Code“ für „{{name}}“ sperren? Ab sofort braucht jede Verbindung einen Code vom Gerät. Wieder erlauben genügt später nicht: „Ohne Code“ muss dann auch in der App am Gerät neu eingeschaltet werden.",
     "dev.lock_q_linux": "„Ohne Code“ für „{{name}}“ sperren? Ab sofort braucht jede Verbindung einen Code vom Gerät. Wieder erlauben genügt später nicht: Am Gerät ist dann auch „sudo gatecontrol-agent share open“ nötig.",
-    "dev.allowed_open": "Erlaubt. Es bleibt bei „Nur mit Code“, bis „Ohne Code“ am Gerät eingeschaltet wird."
+    "dev.allowed_open": "Erlaubt. Es bleibt bei „Nur mit Code“, bis „Ohne Code“ am Gerät eingeschaltet wird.",
+    "error.name_unresolved": "Der Name des Rechners lässt sich nicht auflösen. Prüfe die Schreibweise oder trage die IP-Adresse ein.",
+    "error.vpn_down": "Das Gerät meldet sich, ist aber nicht mit dem VPN verbunden. Der Agent versucht es weiter. Am Gerät zeigt „gatecontrol-agent status“ den Grund.",
+    "key.e.name_unresolved": "Name lässt sich nicht auflösen",
+    "st.vpn_down": "VPN nicht verbunden",
+    "vpn.last": "Zuletzt verbunden: {{when}}.",
+    "vpn.note.dns": "Das Gerät kann den Namen dieses Servers nicht auflösen. Prüfe dort DNS und Internet. Der Agent versucht es von selbst weiter.",
+    "vpn.note.interface": "Auf dem Gerät fehlt die VPN-Schnittstelle. Der Agent versucht es weiter. Bleibt es so, dort „gatecontrol-agent status“ aufrufen.",
+    "vpn.note.no_handshake": "Der VPN-Server antwortet dem Gerät nicht. Prüfe, ob der UDP-Port des VPN offen ist, am Server und im Netz des Geräts.",
+    "portal.vpn_down": "Das Gerät ist gerade nicht mit dem VPN verbunden. Es versucht es von selbst weiter."
   },
   "en": {
     "access.all": "Everybody with the right",
@@ -1413,7 +1422,7 @@
     "error.request_expired": "The request has run out or was used already.",
     "error.request_waiting": "The person at the PC has not answered yet.",
     "error.unlicensed": "Remote access has no valid licence – new sessions are blocked, your data is kept.",
-    "error.unreachable": "The computer’s name does not resolve.",
+    "error.unreachable": "The device does not answer. Is it on and connected to the network? For a Linux device with the agent this often helps: sudo systemctl restart gatecontrol-agent",
     "error.wake_failed": "The wake-up packet could not be sent.",
     "f.access_mode": "Access",
     "f.admin_session": "Admin session (/admin)",
@@ -2609,6 +2618,15 @@
     "dev.code_always_app": "This is only possible at the device itself, in the GateControl app: switch on “Without a code for permitted people”.",
     "dev.lock_q": "Lock “without a code” for “{{name}}”? From now on every connection needs a code from the device. Allowing it again later is not enough: “without a code” then has to be switched on again in the app at the device too.",
     "dev.lock_q_linux": "Lock “without a code” for “{{name}}”? From now on every connection needs a code from the device. Allowing it again later is not enough: “sudo gatecontrol-agent share open” is then needed at the device too.",
-    "dev.allowed_open": "Allowed. It stays “Code only” until “without a code” is switched on at the device."
+    "dev.allowed_open": "Allowed. It stays “Code only” until “without a code” is switched on at the device.",
+    "error.name_unresolved": "The computer’s name does not resolve. Check the spelling or enter the IP address.",
+    "error.vpn_down": "The device reports but is not connected to the VPN. The agent keeps trying. At the device “gatecontrol-agent status” shows the reason.",
+    "key.e.name_unresolved": "Name does not resolve",
+    "st.vpn_down": "VPN not connected",
+    "vpn.last": "Last connected: {{when}}.",
+    "vpn.note.dns": "The device cannot resolve the name of this server. Check DNS and internet there. The agent keeps trying by itself.",
+    "vpn.note.interface": "The VPN interface is missing on the device. The agent keeps trying. If it stays like this, run “gatecontrol-agent status” there.",
+    "vpn.note.no_handshake": "The VPN server does not answer the device. Check that the UDP port of the VPN is open, at the server and in the network of the device.",
+    "portal.vpn_down": "The device is not connected to the VPN right now. It keeps trying by itself."
   }
 }

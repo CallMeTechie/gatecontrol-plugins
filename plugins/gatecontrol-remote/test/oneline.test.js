@@ -139,3 +139,40 @@ test('the pages: every state has a text, the list keeps up with the devices, no 
   assert.match(js, /window\.GC\.on\('event', function \(ev\) \{ if \(ev && ev\.type === 'devices'\) refreshSoon\(400\)/);
   assert.match(js, /A\.code = \{ icon: 'code'/);
 });
+
+test('the agent reports without its tunnel: „VPN nicht verbunden“, no „Verbinden“ — an older agent says nothing', async () => {
+  const { host, adminReq, app, device } = await start();
+  try {
+    const reg = await app(ADMIN, 'POST', '/host/register', { ...REG(), vpn: { connected: false, problem: 'dns' } });
+    const id = reg.host.deviceId;
+    await app(ADMIN, 'PUT', '/host/share', { shareMode: 'open' });
+    let v = (await device(id)).host;
+    assert.deepEqual([v.online, v.vpn.down, v.vpn.problem], [true, true, 'dns']);
+    assert.equal((await adminReq('POST', 'devices/' + id + '/connect', {})).code, 'vpn_down');
+    const beat = (vpn) => app(ADMIN, 'POST', '/host/state', { platform: 'linux', ssh: ssh(), ...(vpn === undefined ? {} : { vpn }) });
+    const events = () => (host.events ? host.events.length : 0);
+    const n = events();
+    await beat({ connected: true, lastHandshake: '2026-12-29T19:00:00Z' });
+    v = (await device(id)).host.vpn;
+    assert.deepEqual(v, { connected: true, down: false, problem: null, lastHandshake: '2026-12-29T19:00:00.000Z' });
+    if (host.events) assert.ok(events() > n, 'the list hears of it');
+    assert.notEqual((await adminReq('POST', 'devices/' + id + '/connect', {})).code, 'vpn_down');
+    await beat({ connected: false, problem: 'connecting' });
+    assert.equal((await device(id)).host.vpn.down, false, 'just set up');
+    await beat({ connected: false, problem: '<b>x</b>', lastHandshake: 'x' });
+    assert.deepEqual((await device(id)).host.vpn, { connected: false, down: true, problem: 'interface', lastHandshake: null });
+    await beat();
+    assert.equal((await device(id)).host.vpn, null);
+  } finally { await host.close(); }
+});
+
+test('no answer is not „the name does not resolve“', () => {
+  const { fromHost } = require('../server/util');
+  const texts = require('../server/texts.json');
+  const e = (message) => fromHost(Object.assign(new Error(message), { code: 'ERR_REMOTE_UNREACHABLE' })).code;
+  assert.equal(e('the target could not be reached'), 'unreachable');
+  assert.equal(e('the host name does not resolve'), 'name_unresolved');
+  assert.doesNotMatch(texts.de['error.unreachable'], /auflösen/);
+  assert.match(texts.de['error.name_unresolved'], /auflösen/);
+  for (const p of ['dns', 'interface', 'no_handshake']) for (const l of ['de', 'en']) assert.ok(texts[l]['vpn.note.' + p]);
+});

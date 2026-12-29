@@ -263,6 +263,7 @@
     }
     var note = null;
     if (pc && d.state === 'rdp_off' && !d.screen) note = T('portal.host_rdp_off');
+    if (d.vpnDown) note = T('portal.vpn_down');
     else if (d.maintenance) note = T('portal.maintenance');
     else if (d.credentialUnreadable) note = T('portal.cred_unreadable');
     else if (!d.browser) note = d.protocol === 'rdp' ? T('portal.app_only') : T('portal.no_browser');

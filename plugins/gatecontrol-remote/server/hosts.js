@@ -234,6 +234,16 @@ async function setAgentSsh(gc, user, id, b, now = Date.now()) {
   return devices.get(gc, d.id);
 }
 
+const VPN_PROBLEMS = ['dns', 'interface', 'connecting', 'no_handshake'];
+
+/** 1.11: whether the agent's tunnel stands → { connected, problem, lastHandshake } — null for an agent that does not say. */
+function agentVpnOf(b) {
+  const v = b && b.vpn && typeof b.vpn === 'object' ? b.vpn : null;
+  if (!v || typeof v.connected !== 'boolean') return null;
+  const at = typeof v.lastHandshake === 'string' && v.lastHandshake.length <= 40 ? Date.parse(v.lastHandshake) : NaN;
+  return { connected: v.connected, problem: v.connected ? null : (VPN_PROBLEMS.includes(v.problem) ? v.problem : 'interface'), lastHandshake: Number.isFinite(at) ? iso(at) : null };
+}
+
 /** 1.6: what a Linux agent reports → the columns (checked). */
 function linuxOf(b) {
   const ssh = b.ssh && typeof b.ssh === 'object' ? b.ssh : {};
@@ -292,6 +302,7 @@ async function registerLinux(gc, req, now = Date.now()) {
   const x = linuxOf(b);
   // 1.10: an agent with the root helper may register with nothing shared yet — the switch on the admin page turns SSH on
   const rep = agentSshOf(b);
+  const vpn = agentVpnOf(b);
   if (!x.offered && !x.desktop && !rep) throw fail('invalid', { field: 'ssh' });
   const name = clip(b.name, 100) || 'Linux';
   const shareMode = b.shareMode === 'open' ? 'open' : (b.shareMode === 'code' || b.shareMode == null ? null : undefined);
@@ -307,7 +318,7 @@ async function registerLinux(gc, req, now = Date.now()) {
     if (!d) {
       const id = await devices.nextId(gc);
       const config = { ...devices.DEFAULTS, host: dev.vpnIp, port, access_mode: 'internal', browser_enabled: true, health_check_enabled: false, credential_mode: 'full',
-        ssh_engine: 'term', tmux_enabled: x.tmux != null };
+        ssh_engine: 'term', tmux_enabled: x.tmux != null, ...(vpn ? { agent_vpn: vpn } : {}) };
       await store.run(gc, `INSERT INTO devices (id, name, protocol, enabled, source, config, kind, owner_user_id, token_device_id, platform, share_mode, allow_open, registered,
         last_seen, created_at, updated_at, ssh_offered, ssh_user, tmux_version, desktop_kind, desktop_protocol, desktop_port, desktop_ready, os_id, app_version)
         VALUES (?, ?, ?, 1, 'app', ?, 'host', ?, ?, 'linux', ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -320,7 +331,7 @@ async function registerLinux(gc, req, now = Date.now()) {
       await store.run(gc, "INSERT INTO device_access (device_id, kind, principal_id) VALUES (?, 'user', ?)", [d.id, user.id]);
       await store.run(gc, 'DELETE FROM codes WHERE device_id = ?', [d.id]);
     }
-    const config = { ...d.config, host: dev.vpnIp, port, access_mode: 'internal', tmux_enabled: x.tmux != null };
+    const config = { ...d.config, host: dev.vpnIp, port, access_mode: 'internal', tmux_enabled: x.tmux != null, agent_vpn: vpn };
     await store.run(gc, `UPDATE devices SET name = ?, protocol = ?, config = ?, owner_user_id = ?, share_mode = COALESCE(?, share_mode), registered = 1, last_seen = ?, updated_at = ?,
       ssh_offered = ?, ssh_user = ?, tmux_version = ?, desktop_kind = ?, desktop_protocol = ?, desktop_port = ?, desktop_ready = ?, os_id = ?, app_version = ? WHERE id = ?`,
     [d.host.owner === user.id ? d.name : name, protocol, JSON.stringify(config), user.id, shareMode, now, now, ...cols, d.id]);
@@ -601,6 +612,8 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
   // 1.10: an agent with the root helper reports what is in force (the switch here or `share ssh` there: the last change
   // wins at the agent) — offered / user follow it; an older agent changes them only by registering again
   const rep = agentSshOf(b);
+  const vpn = agentVpnOf(b);
+  const vpnChanged = JSON.stringify([vpn && vpn.connected, vpn && vpn.problem]) !== JSON.stringify([d.config.agent_vpn && d.config.agent_vpn.connected, d.config.agent_vpn && d.config.agent_vpn.problem].map((v) => (v === undefined ? null : v)));
   let offered = d.host.sshOffered;
   let sshUser = d.host.sshUser;
   if (rep && b.ssh && typeof b.ssh.offered === 'boolean') {
@@ -618,7 +631,7 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
   const host = dev.vpnIp || d.config.host;
   const sshChanged = offered !== d.host.sshOffered || (offered && sshUser !== d.host.sshUser);
   const protocol = offered ? 'ssh' : (d.host.desktop ? d.host.desktop.protocol : d.protocol);
-  const config = { ...d.config, host, tmux_enabled: tmux != null, ...(offered && !d.host.desktop ? { port: 22 } : {}), ...(rep ? { agent_report: { ...rep, at: now } } : {}) };
+  const config = { ...d.config, host, tmux_enabled: tmux != null, agent_vpn: vpn, ...(offered && !d.host.desktop ? { port: 22 } : {}), ...(rep ? { agent_report: { ...rep, at: now } } : {}) };
   await store.run(gc, 'UPDATE devices SET last_seen = ?, tmux_version = ?, desktop_ready = ?, config = ?, ssh_offered = ?, ssh_user = ?, protocol = ? WHERE id = ?',
     [now, tmux, ready, JSON.stringify(config), offered ? 1 : 0, offered ? sshUser : d.host.sshUser, protocol, d.id]);
   if (x && x.hostKey) await pinHostKey(gc, d, x.hostKey, req.user.id, now);
@@ -629,7 +642,7 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
     if (offered && !(d2.config.agent_ssh && coreV11(gc))) { await sshKeyFor(gc, d2, sshUser, d.host.sshUser); d2 = await devices.get(gc, d.id); }
   }
   if (rep) d2 = await reportCore(gc, d2, rep, now);
-  if (sshChanged || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
+  if (sshChanged || vpnChanged || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
   return { shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, pending: await support.pendingFor(gc, d2, now), ...(rep || d2.config.agent_ssh ? { ssh: await sshAnswer(gc, d2) } : {}) };
 }
 

@@ -757,7 +757,7 @@
       }
       if (S.scanErr) {
         if (S.scanErr === 'gateway_offline') { body.appendChild(note('warn', T('wz.gwoff_short'), null, [sbtn(T('wz.recheck'), recheck), sbtn(T('wz.anyway'), function () { go(3); }, true)])); return; }
-        if (S.scanErr === 'unreachable' && s.kind === 'ext') { extNo(T('wz.extno_noname')); return; }
+        if (S.scanErr === 'name_unresolved' && s.kind === 'ext') { extNo(T('wz.extno_noname')); return; }
         body.appendChild(note('err', T('error.' + S.scanErr), null, [sbtn(T('wz.recheck'), recheck), sbtn(T('wz.anyway'), function () { go(3); }, true)]));
         return;
       }

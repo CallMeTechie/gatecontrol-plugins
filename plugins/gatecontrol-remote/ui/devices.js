@@ -1054,18 +1054,21 @@
     if (d.kind === 'gateway') return 'server';
     return d.protocol === 'ssh' ? 'server' : (d.protocol === 'telnet' ? 'shell' : 'pc');
   }
+  function vpnDown(d) { return !!(d.host && d.host.online && d.host.vpn && d.host.vpn.down); }
   function statusOf(d) {
     var st = d.status || {};
     if (d.enabled === false) return { cls: 'off', text: T('st.off') };
     if (d.host && !d.host.registered) return { cls: 'off', text: T('dev.unregistered') };
     if (d.maintenance) return { cls: 'warn', text: T('state.maintenance') };
+    // 1.11: the agent reports, but over the public address only
+    if (vpnDown(d)) return { cls: 'bad', text: T('st.vpn_down') };
     if (st.online === true) return { cls: 'ok', text: st.responseTime != null ? st.responseTime + ' ms' : T('state.online'), long: T('state.online') + (st.responseTime != null ? ' · ' + st.responseTime + ' ms' : '') };
     if (st.online === false) return { cls: 'bad', text: T('state.offline') };
     return { cls: '', text: T('state.unknown') };
   }
   function problem(d) {
     if (d.enabled === false) return false;
-    return d.status.online === false || d.auth === 'failed' || !!d.listenerError || (d.credential && d.credential.readable === false) || !!d.rotationDue
+    return d.status.online === false || vpnDown(d) || d.auth === 'failed' || !!d.listenerError || (d.credential && d.credential.readable === false) || !!d.rotationDue
       || !!(d.core && coreTrouble(d.core.state) && d.core.state !== 'pending') || !!(d.gateway && d.gateway.setup !== 'ok') || !!(d.agentSsh && d.agentSsh.on && d.agentSsh.error);
   }
   function connectable(d) {
@@ -1073,7 +1076,7 @@
     // 1.10: a gateway — the core's terminal (its page asks for the confirmation)
     if (d.kind === 'gateway') return !!(d.enabled && d.gateway && d.gateway.canOpen);
     // 1.8: a Linux device of the agent with SSH „ohne Code“ connects like a device made here (the terminal, tmux)
-    if (h && h.platform === 'linux') return !!(d.enabled && h.connect === 'open' && h.registered && h.online && h.ssh && h.ssh.offered);
+    if (h && h.platform === 'linux') return !!(d.enabled && h.connect === 'open' && h.registered && h.online && !vpnDown(d) && h.ssh && h.ssh.offered);
     return !!(d.config.browser_enabled && d.enabled && (!h || (h.platform !== 'android' && d.protocol === 'rdp' && h.rdpOffered !== false && h.connect === 'open' && h.registered && h.online && h.rdpEnabled !== false)));
   }
   function busy(b, p) { if (b) b.disabled = true; return p.catch(P.warn).then(function () { if (b) b.disabled = false; }); }
@@ -1101,7 +1104,7 @@
     else A.open = { icon: h.allowOpen ? 'unlock' : 'lock', text: h.allowOpen ? T('dev.lock_open') : T('dev.allow_open'), label: (h.allowOpen ? T('dev.lock_open') : T('dev.allow_open')) + ' – ' + d.name, tone: h.allowOpen ? '' : 'ok',
       run: function (b) { return toggleOpen(d, b); } };
     // 1.11: ready, but „Nur mit Code“: not simply no button
-    if (h && !A.connect && d.enabled && h.registered && h.online && h.connect !== 'open') A.code = { icon: 'code', text: T('dev.with_code'), label: T('dev.with_code_n', n), run: function () { codeOnlyDialog(d); } };
+    if (h && !A.connect && d.enabled && h.registered && h.online && !vpnDown(d) && h.connect !== 'open') A.code = { icon: 'code', text: T('dev.with_code'), label: T('dev.with_code_n', n), run: function () { codeOnlyDialog(d); } };
     if (d.config.wol_enabled && d.config.wol_mac_address) A.wake = { icon: 'wake', text: T('dev.wake'), label: T('act.wake', n), run: function (b) { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/wake').then(function () { P.toast(T('dev.woken')); })); } };
     A.edit = { icon: 'edit', text: T('dev.edit'), label: T('act.edit', n), run: function () { openEditor(d.id); } };
     A.power = { icon: 'power', text: d.enabled ? T('dev.disable') : T('dev.enable'), label: (d.enabled ? T('act.disable', n) : T('act.enable', n)), tone: d.enabled ? '' : 'ok',
@@ -1256,6 +1259,11 @@
     if (d.enabled === false) return null;
     // 1.10: while the key changes, and Docker/Synology gateways without their line
     if (d.gateway && d.gateway.setup === 'open') return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', { text: T('gw.setup_open_text') })]);
+    // 1.11: online, but not reachable: the tunnel is missing
+    if (vpnDown(d)) {
+      var v = d.host.vpn;
+      return el('div', { class: 'rm-minote' }, [P.icon('warn', 14), el('span', { text: T('vpn.note.' + v.problem) + (v.lastHandshake ? ' ' + T('vpn.last', { when: P.when(v.lastHandshake) }) : '') })]);
+    }
     // 1.11: an agent takes a new line in: on its way, or why nothing happens and what to do
     if (d.agentSsh && d.agentSsh.on && d.agentSsh.error) return agentError(d);
     if (d.agentSsh && d.agentSsh.on && d.core && ['switching', 'stuck', 'agent_offline'].indexOf(d.core.state) >= 0) {

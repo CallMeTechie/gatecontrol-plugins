@@ -21,6 +21,11 @@ Mindestversion unverändert **GateControl 1.300.1**. Der Befehl in einer Zeile b
   Schlüssel fehlt“. Danach der Grund (Hilfsdienst aus, Gerät offline, Fehler des Agents) mit dem nächsten Schritt. Solange die
   Zeile nicht gilt, meldet das Plugin den Stand mit jedem Herzschlag statt alle 10 Minuten. Ausgeschaltet und entfernt zeigt
   die Karte keinen Fehler mehr.
+- **„VPN nicht verbunden“ statt online:** Meldet der Agent (ab 1.1.1), dass sein Tunnel fehlt, sagt die Karte das samt Grund
+  und bietet kein „Verbinden“ an (`vpn_down`). Seine Meldungen kommen über die öffentliche Adresse und sagten bisher nichts
+  über das VPN. Ältere Agenten verhalten sich wie bisher.
+- **Richtiger Text, wenn ein Gerät nicht antwortet:** „Der Name des Rechners lässt sich nicht auflösen“ stand für jede
+  Nichterreichbarkeit. Jetzt steht dort der nächste Schritt; echte Namensfehler sind getrennt (`name_unresolved`).
 - Der Dialog wartet mit „Fertig“ kurz auf die SSH-Freigabe (der Agent meldet sich vorher schon einmal an).
 
 ## 1.10.0

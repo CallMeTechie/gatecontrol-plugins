@@ -380,6 +380,7 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 - **Linux-Gerät mit Agent in einer Zeile** (GateControl mit Version 12): einfügen, fertig. Dazu ein eigenes Konto als Vorgabe, siehe [Linux-Gerät mit Agent](#agent-code).
 - **Die Geräteliste aktualisiert sich selbst**, sobald sich an einem Gerät etwas ändert.
 - **„Mit Code …“** auf der Karte zeigt, wie du ein Gerät mit „Nur mit Code“ erreichst und wie du es am Gerät umstellst. „Ohne Code“ schaltet nur das Gerät selbst ein. Nach dem Sperren und Wieder-Erlauben mit dem Schloss ist das am Gerät noch einmal nötig.
+- **„VPN nicht verbunden“** steht auf der Karte, wenn ein Linux-Gerät sich zwar meldet, sein VPN aber fehlt (Agent ab 1.1.1). Der Grund steht dabei; der Agent stellt die Verbindung von selbst wieder her.
 - **Umstellen auf den GateControl-Schlüssel** zeigt „wird umgestellt“ und nennt den Grund, wenn es hängt. Meist hilft am Gerät `sudo systemctl enable --now gatecontrol-agent-ssh.path`.
 
 ## Neu in 1.10.0 {#neu-1-10-0}
