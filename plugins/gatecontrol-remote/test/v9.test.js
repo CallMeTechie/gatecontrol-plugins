@@ -197,12 +197,13 @@ test('a code for the agent: the command, the live state in four steps, the place
     assert.equal(e.state, 'waiting');
     assert.equal(e.ownerId, ADMIN.id);
     assert.match(e.code, /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
-    assert.equal(e.command, `sudo gatecontrol-agent enroll https://gate.example.test ${e.code} --name nas-keller\nsudo gatecontrol-agent share ssh --as kim --tmux --install-tmux\nsudo gatecontrol-agent share open`);
+    assert.equal(e.command, `printf '%s\\n' ${e.code} | sudo gatecontrol-agent enroll https://gate.example.test --code-stdin --name nas-keller && \\\nsleep 3 && \\\nsudo gatecontrol-agent share ssh --as kim --tmux --install-tmux && \\\nsudo gatecontrol-agent share open`);
+    assert.equal(e.oneLine, null, 'needs gc.remote version 12');
     assert.ok(e.steps.created && !e.steps.redeemed);
     // the options change, the code stays
     const u = (await adminReq('PUT', 'enroll/' + e.ticket, { open: false, ssh: { user: 'kim', tmux: false } })).enrollment;
     assert.equal(u.code, e.code);
-    assert.equal(u.command, `sudo gatecontrol-agent enroll https://gate.example.test ${e.code} --name nas-keller\nsudo gatecontrol-agent share ssh --as kim`);
+    assert.equal(u.command, `printf '%s\\n' ${e.code} | sudo gatecontrol-agent enroll https://gate.example.test --code-stdin --name nas-keller && \\\nsleep 3 && \\\nsudo gatecontrol-agent share ssh --as kim --tmux=false`);
     assert.deepEqual((await adminReq('GET', 'enroll')).enrollments.map((x) => x.ticket), [e.ticket]);
     host.remoteEnrollRedeem(e.ticket, { tokenDeviceId: '901', vpnIp: '10.8.0.53' });
     let g = (await adminReq('GET', 'enroll/' + e.ticket)).enrollment;

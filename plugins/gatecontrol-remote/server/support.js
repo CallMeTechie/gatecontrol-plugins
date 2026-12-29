@@ -102,6 +102,7 @@ function checkReady(d, kind = 'rdp') {
   if (kind === 'desktop' && !(devices.desktopOffered(d) && d.host.desktop.ready)) throw fail('desktop_off');
   if (kind === 'rdp' && (!devices.rdpOffered(d) || d.host.rdpEnabled === false)) throw fail('rdp_off');
   if (!d.host.online) throw fail('offline');
+  if (devices.vpnDown(d)) throw fail('vpn_down');
 }
 
 /**

@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.11.0
+
+Mindestversion unverändert **GateControl 1.300.1**. Der Befehl in einer Zeile braucht `gc.remote` **Version 12**
+(`GET /agent.sh`); ohne sie zeigt der Dialog die Schritte wie bisher.
+
+- **Linux-Gerät mit Agent: eine Zeile.** `wget -qO- https://<server>/agent.sh | GC_CODE=<code> sh -s --` erledigt alles
+  (`gc.remote.enrollment.installer`, `oneLine` in den Antworten von `admin/enroll`). Dazu „Was macht der Befehl?“, die Zeile mit
+  curl und „Schritte einzeln ausführen“ zum Aufklappen.
+- **Eigenes Konto als Vorgabe:** `gcwartung`, ohne Passwort und ohne Administratorrechte (`ssh.own`). Ein vorhandenes Konto
+  ist wählbar, nie root.
+- **„Ohne Code für Berechtigte“ kommt zuverlässig an:** Erzeugt ein Administrator den Code für sich selbst und wählt es dabei
+  selbst, gilt es ab der Anmeldung des Geräts. Ändern kann einen Code nur, wer ihn erzeugt hat, und nur bis er
+  eingelöst ist; das steht im Protokoll (`remote_enroll_changed`). Die einzelnen Schritte sind jetzt ein zusammenhängender Befehl; vorher konnte die Passwortfrage von sudo die
+  folgenden Zeilen verschlucken. „Ohne tmux“ wird richtig übergeben (`--tmux=false`).
+- **Die Geräteliste aktualisiert sich selbst** (Ereignis `devices`, dazu einmal pro Minute, nie unter einem offenen Dialog).
+  Vorher blieb sie stehen, bis jemand die Seite neu lud.
+- **„Nur mit Code“ mit einem Weg:** Statt keines Knopfs steht dort „Mit Code …“ mit der Anleitung und dem Befehl zum Umstellen
+  am Gerät. Das Schloss fragt nach und sagt, dass Wieder-Erlauben allein nicht genügt.
+- **Umstellen auf den GateControl-Schlüssel:** in den ersten drei Minuten neutral „wird umgestellt“ statt rot „neuer
+  Schlüssel fehlt“. Danach der Grund (Hilfsdienst aus, Gerät offline, Fehler des Agents) mit dem nächsten Schritt. Solange die
+  Zeile nicht gilt, meldet das Plugin den Stand mit jedem Herzschlag statt alle 10 Minuten. Ausgeschaltet und entfernt zeigt
+  die Karte keinen Fehler mehr.
+- **„VPN nicht verbunden“ statt online:** Meldet der Agent (ab 1.1.1), dass sein Tunnel fehlt, sagt die Karte das samt Grund
+  und bietet kein „Verbinden“ an (`vpn_down`). Seine Meldungen kommen über die öffentliche Adresse und sagten bisher nichts
+  über das VPN. Ältere Agenten verhalten sich wie bisher.
+- **Richtiger Text, wenn ein Gerät nicht antwortet:** „Der Name des Rechners lässt sich nicht auflösen“ stand für jede
+  Nichterreichbarkeit. Jetzt steht dort der nächste Schritt; echte Namensfehler sind getrennt (`name_unresolved`).
+- Die einzelnen Schritte geben den Code über die Standardeingabe weiter (`--code-stdin`, Agent ab 1.2.0): Er steht nicht in der
+  Prozessliste und nicht im Protokoll von sudo.
+- Hinweise auf `status`, `code` und `requests` des Agents stehen mit `sudo` da: Der Dienst antwortet nur root.
+- Der Dialog wartet mit „Fertig“ kurz auf die SSH-Freigabe (der Agent meldet sich vorher schon einmal an).
+
 ## 1.10.0
 
 Mindestversion unverändert **GateControl 1.300.1**. Der GateControl-Schlüssel, die Gateways mit Fernwartung und die

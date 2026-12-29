@@ -243,9 +243,19 @@ function connectMode(d) {
   return d.host.shareMode === 'open' && d.host.allowOpen ? 'open' : 'code';
 }
 
+/**
+ * 1.11: the agent reports over the public address, so it is „online“ even while its tunnel is missing (`vpn` of its report,
+ * gatecontrol-agent 1.1.1; an older one says nothing → null). A tunnel that was just set up is no trouble yet.
+ */
+function vpnOf(d) {
+  const v = isLinux(d) ? d.config.agent_vpn : null;
+  return v && typeof v === 'object' ? { connected: v.connected === true, down: v.connected !== true && v.problem !== 'connecting', problem: v.problem || null, lastHandshake: v.lastHandshake || null } : null;
+}
+const vpnDown = (d) => !!(d.host.online && (vpnOf(d) || {}).down);
+
 /** Can a session reach the PC at all (switch on, Remote Desktop on in Windows or 1.5 the screen shared, the app reports)? */
 function hostReady(d) {
-  if (isLinux(d)) return !!(d.host.registered && d.host.online && (sshOffered(d) || (desktopOffered(d) && d.host.desktop.ready)));
+  if (isLinux(d)) return !!(d.host.registered && d.host.online && !vpnDown(d) && (sshOffered(d) || (desktopOffered(d) && d.host.desktop.ready)));
   return !!(d && d.host && d.host.registered && (d.host.rdpEnabled !== false || screenOffered(d)) && d.host.online);
 }
 
@@ -423,7 +433,7 @@ function hostView(d) {
     // 1.5: the two switches of a PC
     ...(h.platform === 'windows' ? { screenView: h.screenView, screenControl: h.screenControl, rdpOffered: h.rdpOffered } : {}),
     // 1.6: a Linux device
-    ...(h.platform === 'linux' ? { ssh: { offered: h.sshOffered, user: h.sshUser, tmux: h.tmux, tmuxVersion: h.tmuxVersion }, hostKey: h.hostKey, desktop: h.desktop, osId: h.osId } : {}) };
+    ...(h.platform === 'linux' ? { ssh: { offered: h.sshOffered, user: h.sshUser, tmux: h.tmux, tmuxVersion: h.tmuxVersion }, hostKey: h.hostKey, desktop: h.desktop, osId: h.osId, vpn: vpnOf(d) } : {}) };
 }
 
 /** The next id of a device made in the plugin (≥ 100000, never one of GateControl's rdp_routes). */
@@ -598,7 +608,7 @@ async function setStatus(gc, id, s, now = Date.now()) {
 
 module.exports = { KEYBOARD_LAYOUTS, CORE_REF, gatewayOf,
   PROTOCOLS, DEFAULT_PORT, ACCESS_MODES, FIELDS, KEPT, BOOLS, DEFAULTS, FIRST_OWN_ID, HOST_OFFLINE_MS, TMUX_RE, RECORDING, engineOf, tmuxOf,
-  hostOf, hostView, connectMode, hostReady, isPhone, isLinux, sshOffered, desktopOffered, phoneCanControl, screenOffered, rdpOffered, screenCanControl, PHONE_OFFLINE_MS,
+  hostOf, hostView, connectMode, hostReady, vpnOf, vpnDown, isPhone, isLinux, sshOffered, desktopOffered, phoneCanControl, screenOffered, rdpOffered, screenCanControl, PHONE_OFFLINE_MS,
   get, need, all, accessLists, emptyAccess, targetOf, listenerKey, vaultInfo, credentialView, adminView, rotationDue, wayKind, authKind,
   applyPatch, checkField, save, remove, rotated, setStatus, setAccess, write, fromRow, nextId,
 };

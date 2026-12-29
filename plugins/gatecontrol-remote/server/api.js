@@ -89,6 +89,7 @@ function deviceView(d, names, x = {}) {
     if (!devices.isPhone(d) && !devices.isLinux(d)) v.rdp = devices.rdpOffered(d);
     // 1.6: a Linux device — SSH (tmux) and / or its desktop
     if (devices.isLinux(d)) {
+      if (devices.vpnDown(d)) v.vpnDown = true;
       v.ssh = { offered: devices.sshOffered(d), tmux: d.host.tmux };
       v.desktop = d.host.desktop ? { protocol: d.host.desktop.protocol, kind: d.host.desktop.kind, ready: d.host.desktop.ready } : null;
     }

@@ -182,7 +182,8 @@ async function reportCore(gc, d, rep, now) {
   const account = d.host.sshUser || (d.config.agent_ssh && d.config.agent_ssh.account) || null;
   const sent = d.config.agent_report_sent || null;
   const sig = JSON.stringify([rep.applied, account, rep.helper, rep.error]);
-  if (sent && sent.sig === sig && now - (sent.at || 0) < REPORT_EVERY_MS) return d;
+  // (1.11: a line that is not in force yet is reported with every heartbeat, so the state never lags behind by 10 minutes)
+  if (sent && sent.sig === sig && sent.state === 'confirmed' && now - (sent.at || 0) < REPORT_EVERY_MS) return d;
   if (!rep.applied.length && !(sent && sent.n)) return d;
   if (rep.applied.length && (!account || account === 'root' || !LINUX_USER_RE.test(account))) return d;
   let r;
@@ -191,12 +192,15 @@ async function reportCore(gc, d, rep, now) {
   } catch (e) { gc.log.info('core key report failed', (e && e.code) || 'error'); return d; }
   const credential = r && r.credential === devices.CORE_REF ? devices.CORE_REF : null;
   const old = d.credential && d.credential !== devices.CORE_REF ? d.credential : null;
-  const config = { ...d.config, agent_report_sent: { sig, at: now, n: rep.applied.length, state: r && typeof r.state === 'string' ? r.state : null } };
+  const state = r && typeof r.state === 'string' ? r.state : null;
+  // since when the line is not in force (server/admin.js agentCoreState)
+  const since = state === 'confirmed' || state === 'removed' ? null : ((sent && sent.since) || now);
+  const config = { ...d.config, agent_report_sent: { sig, at: now, n: rep.applied.length, state, since } };
   const next = credential || (d.credential === devices.CORE_REF ? null : d.credential);
   await store.run(gc, 'UPDATE devices SET credential = ?, credential_unreadable = 0, config = ? WHERE id = ?', [next, JSON.stringify(config), d.id]);
   // the line of the device's own key was replaced (same marker gatecontrol-agent:<id>): its vault entry is useless now
   if (credential && old) { try { await gc.remote.vault.remove(old); } catch (e) { gc.log.debug('vault entry not removed', (e && e.code) || 'error'); } }
-  if (credential !== (d.credential === devices.CORE_REF ? devices.CORE_REF : null)) await changed(gc, [d.id]);
+  if (credential !== (d.credential === devices.CORE_REF ? devices.CORE_REF : null) || state !== ((sent && sent.state) || null)) await changed(gc, [d.id]);
   return devices.get(gc, d.id);
 }
 
@@ -228,6 +232,36 @@ async function setAgentSsh(gc, user, id, b, now = Date.now()) {
   await log.write(gc, 'remote_agent_ssh_changed', { device: d, userId: user.id, details: { on: x.on, account: x.on ? account : null } }, now);
   await changed(gc, [d.id]);
   return devices.get(gc, d.id);
+}
+
+// A tunnel that comes and goes: every event makes the open pages load their list. The first change is told at once, what follows
+// within this time together at its end — so the pages always end up with the last state.
+const VPN_NEWS_MS = 15000;
+const vpnToldOf = new WeakMap(); // gc → device id → { at, timer }
+function vpnNews(gc, id, now) {
+  if (!vpnToldOf.has(gc)) vpnToldOf.set(gc, new Map());
+  const told = vpnToldOf.get(gc);
+  const t = told.get(id);
+  if (!t || now - t.at >= VPN_NEWS_MS) {
+    if (told.size > 5000) told.clear();
+    told.set(id, { at: now, timer: null });
+    return true;
+  }
+  if (!t.timer) {
+    t.timer = setTimeout(() => { t.timer = null; t.at = Date.now(); changed(gc, [id]).catch(() => {}); }, VPN_NEWS_MS - (now - t.at));
+    if (t.timer.unref) t.timer.unref();
+  }
+  return false;
+}
+
+const VPN_PROBLEMS = ['dns', 'interface', 'connecting', 'no_handshake'];
+
+/** 1.11: whether the agent's tunnel stands → { connected, problem, lastHandshake } — null for an agent that does not say. */
+function agentVpnOf(b) {
+  const v = b && b.vpn && typeof b.vpn === 'object' ? b.vpn : null;
+  if (!v || typeof v.connected !== 'boolean') return null;
+  const at = typeof v.lastHandshake === 'string' && v.lastHandshake.length <= 40 ? Date.parse(v.lastHandshake) : NaN;
+  return { connected: v.connected, problem: v.connected ? null : (VPN_PROBLEMS.includes(v.problem) ? v.problem : 'interface'), lastHandshake: Number.isFinite(at) ? iso(at) : null };
 }
 
 /** 1.6: what a Linux agent reports → the columns (checked). */
@@ -288,9 +322,11 @@ async function registerLinux(gc, req, now = Date.now()) {
   const x = linuxOf(b);
   // 1.10: an agent with the root helper may register with nothing shared yet — the switch on the admin page turns SSH on
   const rep = agentSshOf(b);
+  const vpn = agentVpnOf(b);
   if (!x.offered && !x.desktop && !rep) throw fail('invalid', { field: 'ssh' });
   const name = clip(b.name, 100) || 'Linux';
-  const shareMode = b.shareMode === 'open' ? 'open' : (b.shareMode === 'code' || b.shareMode == null ? null : undefined);
+  // 1.11: a device that names „code“ means it
+  const shareMode = b.shareMode === 'open' || b.shareMode === 'code' ? b.shareMode : (b.shareMode == null ? null : undefined);
   if (shareMode === undefined) throw fail('invalid', { field: 'shareMode' });
   const protocol = x.offered || !x.desktop ? 'ssh' : x.desktop.protocol;
   const port = x.offered || !x.desktop ? 22 : x.desktop.port;
@@ -303,7 +339,7 @@ async function registerLinux(gc, req, now = Date.now()) {
     if (!d) {
       const id = await devices.nextId(gc);
       const config = { ...devices.DEFAULTS, host: dev.vpnIp, port, access_mode: 'internal', browser_enabled: true, health_check_enabled: false, credential_mode: 'full',
-        ssh_engine: 'term', tmux_enabled: x.tmux != null };
+        ssh_engine: 'term', tmux_enabled: x.tmux != null, ...(vpn ? { agent_vpn: vpn } : {}) };
       await store.run(gc, `INSERT INTO devices (id, name, protocol, enabled, source, config, kind, owner_user_id, token_device_id, platform, share_mode, allow_open, registered,
         last_seen, created_at, updated_at, ssh_offered, ssh_user, tmux_version, desktop_kind, desktop_protocol, desktop_port, desktop_ready, os_id, app_version)
         VALUES (?, ?, ?, 1, 'app', ?, 'host', ?, ?, 'linux', ?, 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -316,7 +352,7 @@ async function registerLinux(gc, req, now = Date.now()) {
       await store.run(gc, "INSERT INTO device_access (device_id, kind, principal_id) VALUES (?, 'user', ?)", [d.id, user.id]);
       await store.run(gc, 'DELETE FROM codes WHERE device_id = ?', [d.id]);
     }
-    const config = { ...d.config, host: dev.vpnIp, port, access_mode: 'internal', tmux_enabled: x.tmux != null };
+    const config = { ...d.config, host: dev.vpnIp, port, access_mode: 'internal', tmux_enabled: x.tmux != null, agent_vpn: vpn };
     await store.run(gc, `UPDATE devices SET name = ?, protocol = ?, config = ?, owner_user_id = ?, share_mode = COALESCE(?, share_mode), registered = 1, last_seen = ?, updated_at = ?,
       ssh_offered = ?, ssh_user = ?, tmux_version = ?, desktop_kind = ?, desktop_protocol = ?, desktop_port = ?, desktop_ready = ?, os_id = ?, app_version = ? WHERE id = ?`,
     [d.host.owner === user.id ? d.name : name, protocol, JSON.stringify(config), user.id, shareMode, now, now, ...cols, d.id]);
@@ -345,7 +381,7 @@ async function registerLinux(gc, req, now = Date.now()) {
     d = await byToken(gc, dev.id);
   }
   // 1.8: the code of an administrator — „Mit Agent verbinden“ takes the device made by hand over
-  if (!before) d = await afterEnroll(gc, d, dev, user, x, now);
+  if (!before) d = await afterEnroll(gc, d, dev, user, x, now, shareMode === 'code');
   if (first) await log.write(gc, 'remote_host_registered', { device: d, userId: user.id, details: { platform: 'linux', ssh: x.offered, ...(x.desktop ? { desktop: x.desktop.kind } : {}) } }, now);
   await changed(gc, [d.id]);
   return { host: await linuxAnswer(gc, d), codeRequired: devices.connectMode(d) !== 'open' };
@@ -361,11 +397,19 @@ async function pinnedOf(gc, d) {
 }
 
 /** 1.8: a new Linux device of a ticket of the admin page → the device it is now (the old one when taken over). */
-async function afterEnroll(gc, d, dev, user, x, now) {
+async function afterEnroll(gc, d, dev, user, x, now, strict = false) {
   const enroll = require('./enroll');
   let en = null;
   try { en = await enroll.forToken(gc, dev.id, user.id, now); } catch (e) { gc.log.debug('enrollment lookup failed', (e && e.code) || 'error'); }
   if (!en) return d;
+  // 1.11: „Ohne Code für Berechtigte“ was chosen by the administrator the device belongs to, with a code of their own: it counts
+  // from the sign-in on, not only once the last command on the computer got through. A lock (allow_open) and a device that says
+  // „code“ itself win.
+  if (!strict && d.host.allowOpen && d.host.shareMode !== 'open' && await enroll.opensOwn(gc, en)) {
+    await store.run(gc, "UPDATE devices SET share_mode = 'open' WHERE id = ?", [d.id]);
+    await log.write(gc, 'remote_share_changed', { device: d, userId: en.owner_user_id, details: { shareMode: 'open', by: 'enroll' } }, now);
+    d = await devices.get(gc, d.id);
+  }
   const old = en.adopt_device_id ? await devices.get(gc, en.adopt_device_id) : null;
   if (!old || old.kind !== 'target') { await enroll.settle(gc, en.ticket, d.id, null, now); return d; }
   const pinned = await pinnedOf(gc, old);
@@ -590,6 +634,8 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
   // 1.10: an agent with the root helper reports what is in force (the switch here or `share ssh` there: the last change
   // wins at the agent) — offered / user follow it; an older agent changes them only by registering again
   const rep = agentSshOf(b);
+  const vpn = agentVpnOf(b);
+  const vpnChanged = JSON.stringify([vpn && vpn.connected, vpn && vpn.problem]) !== JSON.stringify([d.config.agent_vpn && d.config.agent_vpn.connected, d.config.agent_vpn && d.config.agent_vpn.problem].map((v) => (v === undefined ? null : v)));
   let offered = d.host.sshOffered;
   let sshUser = d.host.sshUser;
   if (rep && b.ssh && typeof b.ssh.offered === 'boolean') {
@@ -607,7 +653,7 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
   const host = dev.vpnIp || d.config.host;
   const sshChanged = offered !== d.host.sshOffered || (offered && sshUser !== d.host.sshUser);
   const protocol = offered ? 'ssh' : (d.host.desktop ? d.host.desktop.protocol : d.protocol);
-  const config = { ...d.config, host, tmux_enabled: tmux != null, ...(offered && !d.host.desktop ? { port: 22 } : {}), ...(rep ? { agent_report: { ...rep, at: now } } : {}) };
+  const config = { ...d.config, host, tmux_enabled: tmux != null, agent_vpn: vpn, ...(offered && !d.host.desktop ? { port: 22 } : {}), ...(rep ? { agent_report: { ...rep, at: now } } : {}) };
   await store.run(gc, 'UPDATE devices SET last_seen = ?, tmux_version = ?, desktop_ready = ?, config = ?, ssh_offered = ?, ssh_user = ?, protocol = ? WHERE id = ?',
     [now, tmux, ready, JSON.stringify(config), offered ? 1 : 0, offered ? sshUser : d.host.sshUser, protocol, d.id]);
   if (x && x.hostKey) await pinHostKey(gc, d, x.hostKey, req.user.id, now);
@@ -618,7 +664,7 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
     if (offered && !(d2.config.agent_ssh && coreV11(gc))) { await sshKeyFor(gc, d2, sshUser, d.host.sshUser); d2 = await devices.get(gc, d.id); }
   }
   if (rep) d2 = await reportCore(gc, d2, rep, now);
-  if (sshChanged || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
+  if (sshChanged || (vpnChanged && vpnNews(gc, d.id, now)) || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
   return { shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, pending: await support.pendingFor(gc, d2, now), ...(rep || d2.config.agent_ssh ? { ssh: await sshAnswer(gc, d2) } : {}) };
 }
 

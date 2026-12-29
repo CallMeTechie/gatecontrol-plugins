@@ -20,6 +20,8 @@ const STATUS = {
   rate_limited: 429,
   not_allowed: 422,
   unreachable: 502,
+  name_unresolved: 502, // 1.11: the name of the computer does not resolve (GateControl says it with ERR_REMOTE_UNREACHABLE)
+  vpn_down: 503,        // 1.11: the agent reports, but its tunnel is missing
   wake_failed: 502,
   listener_failed: 502,
   offline: 503,
@@ -167,6 +169,7 @@ const HOST = {
 function fromHost(e, dflt = 'internal') {
   if (isKnown(e)) return e;
   let code = e && HOST[e.code];
+  if (code === 'unreachable' && /host name does not resolve/.test(String(e.message))) code = 'name_unresolved';
   // 1.8: the codes of gc.remote version 9 (ERR_REMOTE_TMUX_GONE → tmux_gone, ERR_FORBIDDEN → forbidden, …)
   if (!code && e && typeof e.code === 'string') {
     const m = /^ERR_(?:REMOTE_)?([A-Z_]{2,40})$/.exec(e.code);

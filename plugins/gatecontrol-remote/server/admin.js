@@ -148,13 +148,35 @@ async function coreInfo(gc) {
   return out;
 }
 
+// 1.11: how long an agent may take to put a new line in (a heartbeat brings the key, the next one reports it: up to 2 minutes)
+const AGENT_SWITCH_MS = 180000;
+
 /** 1.10: where a device stands with the core's key — null when it does not use it (and no line of it is pending). */
-function coreStateOf(d, core) {
+function coreStateOf(d, core, now = Date.now()) {
   const pending = d.config.key && d.config.key.core && d.config.key.pending;
   const agent = devices.isLinux(d) && d.config.agent_ssh;
   if (d.credential !== devices.CORE_REF && !pending && !agent) return null;
   const l = core.lines.get('dev-' + d.id) || null;
-  return { state: l ? l.state : 'not_installed', account: l ? l.account : null, keys: l ? l.keys : [], error: l ? l.error : null, rotating: core.rotating, allowed: core.allowed };
+  // 1.11: switched off and no line left: nothing is missing
+  if (agent && !d.config.agent_ssh.on && !l) return null;
+  const v = { state: l ? l.state : 'not_installed', account: l ? l.account : null, keys: l ? l.keys : [], error: l ? l.error : null, rotating: core.rotating, allowed: core.allowed };
+  return agent && d.config.agent_ssh.on && core.allowed && v.state !== 'confirmed' && v.state !== 'line_present' ? { ...v, ...agentCoreState(d, now) } : v;
+}
+
+/**
+ * 1.11: the line of an agent with the root helper is not in force yet. GateControl calls that „missing“ (the agent still reports
+ * the key of the device) — for the first minutes it is simply on its way: → { state, reason }
+ *   error      the helper refused (its own code)                 offline   the agent does not answer
+ *   switching  on its way                                        stuck     nothing happens — the helper unit does not run
+ */
+function agentCoreState(d, now) {
+  const rep = d.config.agent_report || {};
+  if (rep.error) return { state: 'error', error: rep.error };
+  if (!d.host.registered || !d.host.online) return { state: 'agent_offline', error: null };
+  const sent = d.config.agent_report_sent || {};
+  const since = Math.max(Date.parse(d.config.agent_ssh.at || '') || 0, sent.since || 0);
+  // no report since the key changed (sent: confirmed): the next heartbeat tells
+  return { state: sent.state === 'confirmed' || now - since < AGENT_SWITCH_MS ? 'switching' : 'stuck', error: null };
 }
 
 /** 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux device for the admin page (the switch and what the agent reports). */
@@ -179,7 +201,7 @@ async function deviceList(gc, user) {
     if (v.host) v.host.ownerName = names.get(v.host.owner) || null;
     if (v.lastAuthFailed && v.lastAuthFailed.userId) v.lastAuthFailed.userName = names.get(v.lastAuthFailed.userId) || null;
     if (v.key && v.key.installedBy) v.key.installedByName = names.get(v.key.installedBy) || null;
-    v.core = coreStateOf(d, core);
+    v.core = coreStateOf(d, core, now);
     v.agentSsh = agentSshView(d);
     return v;
   });
@@ -187,7 +209,7 @@ async function deviceList(gc, user) {
 
 /** 1.8: what GateControl offers the page (gc.remote version 9: key set-up, closing tmux sessions, codes for the agent). */
 function features(gc, core) {
-  return { keySetup: keys.v9(gc), tmuxKill: connect.tmuxV9(gc), enroll: enroll.v9(gc), remote: gc.remote ? gc.remote.version : null,
+  return { keySetup: keys.v9(gc), tmuxKill: connect.tmuxV9(gc), enroll: enroll.v9(gc), oneLine: enroll.v12(gc), remote: gc.remote ? gc.remote.version : null,
     // 1.10: the GateControl SSH key of the core and the gateways (gc.remote version 11)
     coreKey: core ? { available: core.available, allowed: core.allowed, fingerprint: core.fingerprint, next: core.next, rotating: core.rotating } : { available: false, allowed: false },
     gateways: gateways2.v11(gc) };
@@ -251,7 +273,7 @@ async function route(req, gc, seg, cfg) {
     if (m === 'GET' && seg.length === 2) return { enrollments: await enroll.list(gc), available: enroll.v9(gc) };
     if (m === 'POST' && seg.length === 2) return { enrollment: await enroll.create(gc, user, b) };
     if (seg.length === 3 && m === 'GET') return { enrollment: await enroll.get(gc, seg[2]) };
-    if (seg.length === 3 && m === 'PUT') return { enrollment: await enroll.update(gc, seg[2], b) };
+    if (seg.length === 3 && m === 'PUT') return { enrollment: await enroll.update(gc, user, seg[2], b) };
     if (seg.length === 3 && m === 'DELETE') return enroll.remove(gc, seg[2]);
     if (seg.length === 4 && m === 'POST' && (seg[3] === 'merge' || seg[3] === 'keep')) return { enrollment: await enroll.decide(gc, user, seg[2], seg[3]) };
   }
@@ -411,4 +433,4 @@ async function recordingStatus(gc) {
   try { return gc.remote ? await gc.remote.recordings.available() : { available: false, reason: 'not_yet' }; } catch { return { available: false, reason: 'not_yet' }; }
 }
 
-module.exports = { route, gateways, deviceList, candidateList, v7, features, coreInfo, coreStateOf };
+module.exports = { AGENT_SWITCH_MS, route, gateways, deviceList, candidateList, v7, features, coreInfo, coreStateOf };

@@ -11,7 +11,7 @@
   'use strict';
   var P = window.RM;
   var T = P.T, el = P.el, $ = P.$;
-  var S = { devices: [], gateways: [], pools: [], gwList: false, v3: false, wizard: false, features: {}, enroll: [], loaded: false };
+  var S = { loadedAt: 0, devices: [], gateways: [], pools: [], gwList: false, v3: false, wizard: false, features: {}, enroll: [], loaded: false };
 
   // ─── the editor: tabs and fields (the settings of the former Remote Desktops) ───
   var GRAPHIC = function (v) { return v.protocol === 'rdp' || v.protocol === 'vnc'; };
@@ -668,7 +668,7 @@
         if (!S.features.enroll) { window.RMA.fallback(box, dev.name); return; }
         var en = S.enroll.filter(function (e) { return e.adoptDeviceId === dev.id; })[0] || null;
         var go = function (full) {
-          ctl = window.RMA.panel(box, { adopt: dev, enrollment: full, me: S.me, name: dev.name, user: (dev.key && dev.key.account !== 'root' && dev.key.account) || '',
+          ctl = window.RMA.panel(box, { adopt: dev, enrollment: full, me: S.me, oneLine: !!S.features.oneLine, name: dev.name, user: (dev.key && dev.key.account !== 'root' && dev.key.account) || '',
             onRegistered: function () { P.toast(T('ag.adopted', { name: dev.name })); load(); } });
         };
         if (en) P.api('GET', 'admin/enroll/' + encodeURIComponent(en.ticket)).then(function (r) { go(r.enrollment); }).catch(function () { go(null); });
@@ -929,7 +929,7 @@
   }
   /** 1.10: the state of a line of the core's key in words (confirmed | pending | waiting | old | offline | missing | error | line_present | not_installed). */
   function coreStateText(st) { return T('core.st.' + (st || 'not_installed')) !== 'core.st.' + (st || 'not_installed') ? T('core.st.' + (st || 'not_installed')) : String(st); }
-  function coreTrouble(st) { return st === 'old' || st === 'missing' || st === 'error' || st === 'offline' || st === 'not_installed' || st === 'pending' || st === 'line_present'; }
+  function coreTrouble(st) { return st === 'old' || st === 'missing' || st === 'error' || st === 'offline' || st === 'not_installed' || st === 'pending' || st === 'line_present' || st === 'stuck'; }
 
   /** 1.10: a gateway of GateControl — what the core reported, „Terminal öffnen …“ and, while sharing is allowed, who may use it. */
   function gatewayDialog(d) {
@@ -1054,18 +1054,21 @@
     if (d.kind === 'gateway') return 'server';
     return d.protocol === 'ssh' ? 'server' : (d.protocol === 'telnet' ? 'shell' : 'pc');
   }
+  function vpnDown(d) { return !!(d.host && d.host.online && d.host.vpn && d.host.vpn.down); }
   function statusOf(d) {
     var st = d.status || {};
     if (d.enabled === false) return { cls: 'off', text: T('st.off') };
     if (d.host && !d.host.registered) return { cls: 'off', text: T('dev.unregistered') };
     if (d.maintenance) return { cls: 'warn', text: T('state.maintenance') };
+    // 1.11: the agent reports, but over the public address only
+    if (vpnDown(d)) return { cls: 'bad', text: T('st.vpn_down') };
     if (st.online === true) return { cls: 'ok', text: st.responseTime != null ? st.responseTime + ' ms' : T('state.online'), long: T('state.online') + (st.responseTime != null ? ' · ' + st.responseTime + ' ms' : '') };
     if (st.online === false) return { cls: 'bad', text: T('state.offline') };
     return { cls: '', text: T('state.unknown') };
   }
   function problem(d) {
     if (d.enabled === false) return false;
-    return d.status.online === false || d.auth === 'failed' || !!d.listenerError || (d.credential && d.credential.readable === false) || !!d.rotationDue
+    return d.status.online === false || vpnDown(d) || d.auth === 'failed' || !!d.listenerError || (d.credential && d.credential.readable === false) || !!d.rotationDue
       || !!(d.core && coreTrouble(d.core.state) && d.core.state !== 'pending') || !!(d.gateway && d.gateway.setup !== 'ok') || !!(d.agentSsh && d.agentSsh.on && d.agentSsh.error);
   }
   function connectable(d) {
@@ -1073,7 +1076,7 @@
     // 1.10: a gateway — the core's terminal (its page asks for the confirmation)
     if (d.kind === 'gateway') return !!(d.enabled && d.gateway && d.gateway.canOpen);
     // 1.8: a Linux device of the agent with SSH „ohne Code“ connects like a device made here (the terminal, tmux)
-    if (h && h.platform === 'linux') return !!(d.enabled && h.connect === 'open' && h.registered && h.online && h.ssh && h.ssh.offered);
+    if (h && h.platform === 'linux') return !!(d.enabled && h.connect === 'open' && h.registered && h.online && !vpnDown(d) && h.ssh && h.ssh.offered);
     return !!(d.config.browser_enabled && d.enabled && (!h || (h.platform !== 'android' && d.protocol === 'rdp' && h.rdpOffered !== false && h.connect === 'open' && h.registered && h.online && h.rdpEnabled !== false)));
   }
   function busy(b, p) { if (b) b.disabled = true; return p.catch(P.warn).then(function () { if (b) b.disabled = false; }); }
@@ -1099,7 +1102,9 @@
     if (d.kind === 'target' && d.protocol === 'ssh' && S.features.keySetup) A.key = { icon: 'key', text: d.auth === 'gc_key' || d.auth === 'core_key' ? T('ed.k_again') : T('act.key_setup'), label: T('act.key_setup_n', n), tone: 'key', run: function () { keySetup(d); } };
     if (!h) A.check = { icon: 'check', text: T('dev.check'), label: T('act.check', n), tip: T('act.check_tip'), run: function (b) { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/check').then(load)); } };
     else A.open = { icon: h.allowOpen ? 'unlock' : 'lock', text: h.allowOpen ? T('dev.lock_open') : T('dev.allow_open'), label: (h.allowOpen ? T('dev.lock_open') : T('dev.allow_open')) + ' – ' + d.name, tone: h.allowOpen ? '' : 'ok',
-      run: function (b) { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/allow-open', { allowOpen: !h.allowOpen }).then(load)); } };
+      run: function (b) { return toggleOpen(d, b); } };
+    // 1.11: ready, but „Nur mit Code“: not simply no button
+    if (h && !A.connect && d.enabled && h.registered && h.online && !vpnDown(d) && h.connect !== 'open') A.code = { icon: 'code', text: T('dev.with_code'), label: T('dev.with_code_n', n), run: function () { codeOnlyDialog(d); } };
     if (d.config.wol_enabled && d.config.wol_mac_address) A.wake = { icon: 'wake', text: T('dev.wake'), label: T('act.wake', n), run: function (b) { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/wake').then(function () { P.toast(T('dev.woken')); })); } };
     A.edit = { icon: 'edit', text: T('dev.edit'), label: T('act.edit', n), run: function () { openEditor(d.id); } };
     A.power = { icon: 'power', text: d.enabled ? T('dev.disable') : T('dev.enable'), label: (d.enabled ? T('act.disable', n) : T('act.enable', n)), tone: d.enabled ? '' : 'ok',
@@ -1150,6 +1155,11 @@
     return b;
   }
   function connectBtn(d, A, cls) {
+    if (!A.connect && A.code) {
+      var c = el('button', { type: 'button', class: 'btn btn-sm rm-conn ' + (cls || ''), 'aria-label': A.code.label }, [P.icon('code', 14), T('dev.with_code')]);
+      c.addEventListener('click', function () { A.code.run(); });
+      return c;
+    }
     if (!A.connect) return el('span', { class: 'rm-ib-gap ' + (cls || '') });
     var b = el('button', { type: 'button', class: 'btn btn-sm btn-primary rm-conn ' + (cls || ''), 'aria-label': A.connect.label }, [P.icon('connect', 14), T('dev.connect')]);
     b.addEventListener('click', function () { A.connect.run(b); });
@@ -1167,8 +1177,8 @@
     // 1.10: the gateways of GateControl, the agent with the core's key, the states while the key changes
     if (d.gateway && d.gateway.setup === 'open') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': 'warn', text: T('gw.setup.open') }));
     if (d.gateway && d.gateway.setup === 'update') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': 'warn', text: T('gw.setup.update') }));
-    if (d.agentSsh && d.agentSsh.on) box.appendChild(el('span', { class: 'rm-badge', 'data-tone': 'good', text: T('dev.agent_core') }));
-    if (d.core && d.core.state && d.core.state !== 'confirmed') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': coreTrouble(d.core.state) && d.core.state !== 'pending' ? 'crit' : 'warn', text: coreStateText(d.core.state) }));
+    if (d.agentSsh && d.agentSsh.on) box.appendChild(el('span', { class: 'rm-badge', 'data-tone': d.core && d.core.state !== 'confirmed' ? null : 'good', text: T('dev.agent_core') }));
+    if (d.core && d.core.state && d.core.state !== 'confirmed') box.appendChild(el('span', { class: 'rm-badge', 'data-tone': d.core.state === 'switching' ? null : coreTrouble(d.core.state) && d.core.state !== 'pending' ? 'crit' : 'warn', text: coreStateText(d.core.state) }));
     if (h) {
       if (h.platform === 'linux') box.appendChild(el('span', { class: 'rm-badge', text: T('dev.linux') }));
       if (h.platform === 'android') box.appendChild(el('span', { class: 'rm-badge', text: T('dev.phone') }));
@@ -1217,17 +1227,54 @@
     if (h) return (h.platform === 'android' ? T('dev.phone') : (h.platform === 'linux' ? (d.config.host + ':' + d.config.port) : T('dev.windows_pc'))) + ' · ' + T('dev.owner', { name: h.ownerName || '#' + h.owner });
     return address(d);
   }
+  function agentError(d) {
+    return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', { text: T('ag.ssh_err', { code: T('ag.ssh_e.' + d.agentSsh.error) !== 'ag.ssh_e.' + d.agentSsh.error ? T('ag.ssh_e.' + d.agentSsh.error) : d.agentSsh.error }) })]);
+  }
+  /** 1.11: the agent runs, but its helper does not write the line. */
+  function stuckDialog(d) {
+    P.dialog(el('div', { class: 'rm-sec' }, [el('b', { text: T('core.stuck_title', { name: d.name }) }), el('p', { text: T('core.stuck_text') }),
+      window.RMA.cmdBox('sudo systemctl enable --now gatecontrol-agent-ssh.path\nsudo systemctl start gatecontrol-agent-ssh.service\nsudo journalctl -n 20 -u gatecontrol-agent-ssh'), el('p', { class: 'rmx-small', text: T('core.stuck_more') })]));
+  }
+  /** 1.11: „Nur mit Code“ — how to connect anyway, and how to switch it at the device (never from here). */
+  function codeOnlyDialog(d) {
+    var h = d.host;
+    var linux = h.platform === 'linux';
+    var c = [el('b', { text: T('dev.code_title', { name: d.name }) }), el('p', { text: T(linux ? 'dev.code_linux' : 'dev.code_app') })];
+    if (linux) c.push(window.RMA.cmdBox('sudo gatecontrol-agent code\nsudo gatecontrol-agent requests\nsudo gatecontrol-agent allow <id>'));
+    if (!h.allowOpen) c.push(el('div', { class: 'rmx-note warn' }, [P.icon('lock', 18), el('div', null, [el('span', { class: 'rmx-small', text: T('dev.code_locked') })])]));
+    c.push(el('b', { text: T('dev.code_always') }), el('p', { text: T(linux ? 'dev.code_always_linux' : 'dev.code_always_app') }));
+    if (linux) c.push(window.RMA.cmdBox('sudo gatecontrol-agent share open'));
+    P.dialog(el('div', { class: 'rm-sec' }, c));
+  }
+  /** Lock or allow „Ohne Code“: say what it does. Allowing does not switch it on again — that happens only at the device. */
+  function toggleOpen(d, b) {
+    var h = d.host;
+    var on = !h.allowOpen;
+    var go = function () { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/allow-open', { allowOpen: on }).then(load).then(function () { if (on) P.toast(T('dev.allowed_open')); })); };
+    if (on || h.connect !== 'open') return go();
+    return P.confirmDialog(T(h.platform === 'linux' ? 'dev.lock_q_linux' : 'dev.lock_q', { name: d.name }), T('dev.lock_open')).then(function (ok) { return ok ? go() : null; });
+  }
   /** The short line of a problem with the fitting button (cards). */
   function problemNote(d, A) {
     if (d.enabled === false) return null;
     // 1.10: while the key changes, and Docker/Synology gateways without their line
     if (d.gateway && d.gateway.setup === 'open') return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', { text: T('gw.setup_open_text') })]);
+    // 1.11: online, but not reachable: the tunnel is missing
+    if (vpnDown(d)) {
+      var v = d.host.vpn;
+      return el('div', { class: 'rm-minote' }, [P.icon('warn', 14), el('span', { text: T('vpn.note.' + v.problem) + (v.lastHandshake ? ' ' + T('vpn.last', { when: P.when(v.lastHandshake) }) : '') })]);
+    }
+    // 1.11: an agent takes a new line in: on its way, or why nothing happens and what to do
+    if (d.agentSsh && d.agentSsh.on && d.agentSsh.error) return agentError(d);
+    if (d.agentSsh && d.agentSsh.on && d.core && ['switching', 'stuck', 'agent_offline'].indexOf(d.core.state) >= 0) {
+      if (d.core.state !== 'stuck') return el('div', { class: 'rm-minote info' }, [P.icon('info', 14), el('span', { text: T('core.note.' + d.core.state) })]);
+      return el('div', { class: 'rm-minote warn' }, [P.icon('key', 14), el('span', null, [T('core.note.stuck') + ' ', el('button', { type: 'button', class: 'rmx-lnk', text: T('core.stuck_go'), on: { click: function () { stuckDialog(d); } } })])]);
+    }
     if (d.core && coreTrouble(d.core.state) && d.core.state !== 'pending') {
-      return el('div', { class: 'rm-minote warn' }, [P.icon('key', 14), el('span', null, [T('core.note.' + (d.core.state === 'offline' || d.core.state === 'old' ? d.core.state : 'missing')) + ' ',
+      return el('div', { class: 'rm-minote warn' }, [P.icon('key', 14), el('span', null, [T('core.note.' + (['offline', 'old', 'error', 'line_present'].indexOf(d.core.state) >= 0 ? d.core.state : 'missing')) + ' ',
         A.corefix ? el('button', { type: 'button', class: 'rmx-lnk', text: T('ed.core_with_pw'), on: { click: function () { A.corefix.run(); } } }) : null,
         A.coreretry ? el('button', { type: 'button', class: 'rmx-lnk', text: T('ed.core_retry'), on: { click: function (ev) { A.coreretry.run(ev.currentTarget); } } }) : null])]);
     }
-    if (d.agentSsh && d.agentSsh.on && d.agentSsh.error) return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', { text: T('ag.ssh_err', { code: T('ag.ssh_e.' + d.agentSsh.error) !== 'ag.ssh_e.' + d.agentSsh.error ? T('ag.ssh_e.' + d.agentSsh.error) : d.agentSsh.error }) })]);
     if (d.auth === 'failed' && d.lastAuthFailed) {
       var f = d.lastAuthFailed;
       var t = f.username ? T('dev.auth_failed_as', { when: P.when(f.at), user: f.username }) : T('dev.auth_failed_at', { when: P.when(f.at) });
@@ -1319,7 +1366,7 @@
     m.addEventListener('click', function () {
       var items = [];
       if (A.connect) items.push({ icon: 'connect', label: A.connect.text, primary: true, run: function () { A.connect.run(); } });
-      ['corefix', 'coreretry', 'adopt', 'key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
+      ['code', 'corefix', 'coreretry', 'adopt', 'key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
       if (A.del) items.push({ icon: 'trash', label: A.del.text, danger: true, run: function () { A.del.run(); } });
       P.sheet(d.name, address(d) + ' · ' + wayOf(d).text, items);
     });
@@ -1381,7 +1428,7 @@
       var dlg = P.bigDialog({ title: T('ag.title'), sub: en.name, size: 'xl', onClose: function () { if (ctl) ctl.stop(); loadEnroll(); } });
       var box = el('div', { class: 'rm-agbox' });
       dlg.body.appendChild(box);
-      var ctl = window.RMA.panel(box, { adopt: adopt, enrollment: en, me: S.me, name: en.name, user: en.options && en.options.ssh ? en.options.ssh.user : '',
+      var ctl = window.RMA.panel(box, { adopt: adopt, enrollment: en, me: S.me, oneLine: !!S.features.oneLine, name: en.name, user: en.options && en.options.ssh ? en.options.ssh.user : '',
         onRegistered: function (x) { load(); if (x.state === 'registered') { P.toast(T('ag.registered', { name: x.name })); } } });
       if (expired) setTimeout(function () { var b = box.querySelector('.rm-ag-right .btn-primary'); if (b) b.focus(); }, 0);
       dlg.foot.appendChild(el('span', { class: 'rmx-small', text: T('ag.close_ok') }));
@@ -1594,6 +1641,7 @@
       S.wizard = r.wizard === true;
       S.features = r.features || {};
       S.loaded = true;
+      S.loadedAt = Date.now();
       gatewayNotice(r.gatewayNotice);
       draw();
       return loadEnroll();
@@ -1626,4 +1674,27 @@
   if (P.CTX.userId) S.me = P.CTX.userId;
   P.api('GET', 'admin/whoami').then(function (r) { if (r && r.user) S.me = r.user.id; }).catch(function () {});
   load();
+
+  // ── 1.11: the list follows the devices: GateControl's events of this plugin (a device registered, shared, went off), and
+  // once a minute while the page is seen. Never under an open dialog, menu or field — then right after it. ──
+  var LIVE_MS = 60000;
+  var LIVE_GAP_MS = 5000; // many events in a row: at most one load in this time
+  var liveTimer = null;
+  function occupied() {
+    var a = document.activeElement;
+    return !!document.querySelector('.modal-overlay, .rm-sheet-ov, .rm-menu, .rm-pop') || !!(a && a !== document.body && a.closest && a.closest('#rm-devices') && a.matches(':focus-visible'));
+  }
+  function refreshSoon(ms) {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(function () {
+      if (document.hidden) return;
+      if (occupied()) { refreshSoon(3000); return; }
+      load().then(function () { refreshSoon(LIVE_MS); });
+    }, ms);
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshSoon(400); });
+  if (window.GC && typeof window.GC.on === 'function') {
+    try { window.GC.on('event', function (ev) { if (ev && ev.type === 'devices') refreshSoon(Math.max(400, LIVE_GAP_MS - (Date.now() - S.loadedAt))); }); } catch (e) { /* the minute stays */ }
+  }
+  refreshSoon(LIVE_MS);
 })();

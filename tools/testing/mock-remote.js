@@ -123,6 +123,7 @@ const HANDLE_RE = /^rv_[0-9a-f]{32}$/;
 const HUB = '10.8.0.1';
 // GateControl with gc.remote version 10 (opt-in opts.remote.v10 — implies v9): gc.remote.version 10, session options.keyboard_layout
 //   (one of KEYBOARD_LAYOUTS; an older version refuses the unknown option with ERR_INVALID like GateControl)
+// GateControl with gc.remote version 12 (opt-in opts.remote.v12 — implies v11): enrollment.installer, the one line for a Linux computer
 // GateControl with gc.remote version 11 (opt-in opts.remote.v11 — implies v10): „GateControl-Schlüssel im Fernzugriff“
 //   (src/services/gatewaySsh/coreKey.js, forPlugin.js, remote/keySetup.js). opts.remote.coreKey = { allowed (default true),
 //   rotating (default false: one key; true: two), share (default false), gatewaysAllowed (default true), gateways: [{ peerId,
@@ -163,7 +164,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const next = !!(o && (o.gateways || o.pools || o.connectHost)) || atLeast(283);
   const v2 = !!(o && o.v2) || atLeast(284);
   const v3 = !!(o && o.v3) || atLeast(285);
-  const v11 = !!(o && o.v11);
+  const v12 = !!(o && o.v12);
+  const v11 = v12 || !!(o && o.v11);
   const v10 = v11 || !!(o && o.v10);
   const v9 = v10 || !!(o && o.v9);
   const v7 = v9 || !!(o && o.v7);
@@ -774,6 +776,21 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         if (e.state === 'waiting') e.state = 'revoked';
         return { revoked: e.state === 'revoked', state: e.state };
       },
+      // v12: the one line (GateControl services/remote/agentScript) — null without an https address
+      'remote.enrollment.installer': async (a) => {
+        need();
+        if (!v12) throw hostError('ERR_UNKNOWN_API', 'unknown host API');
+        const base = (o && o.serverUrl) || 'https://gate.example.test';
+        if (!base.startsWith('https://')) return null;
+        if (!/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/.test(String(a.code)) || (a.ssh === false && a.desktop !== true)) throw hostError('ERR_INVALID', 'code');
+        if (a.account != null && (!/^[a-z_][a-z0-9_-]{0,31}$/.test(a.account) || a.account === 'root')) throw hostError('ERR_INVALID', 'account');
+        const word = (s) => (/^[A-Za-z0-9._:/@%+=,-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'");
+        const args = [...(a.ssh !== false && a.account && a.account !== 'gcwartung' ? ['--user', a.account] : []), ...(a.name ? ['--name', word(a.name)] : []),
+          ...(a.ssh === false ? ['--no-ssh'] : (a.tmux === false ? ['--no-tmux'] : [])), ...(a.desktop === true ? ['--desktop'] : []), ...(a.open === true ? ['--open'] : [])];
+        const url = base + '/agent.sh';
+        const run = [`| GC_CODE=${a.code} sh -s --`, ...args].join(' ');
+        return { url, wget: `wget -qO- ${url} ${run}`, curl: `curl -fsSL ${url} ${run}` };
+      },
     } : {}),
     'remote.gateways': async () => { need(); return { gateways: cfg.gateways.map((g) => ({ peerId: g.peerId, name: g.name, online: g.online !== false })), pools: cfg.pools.map((p) => ({ poolId: p.poolId, name: p.name })) }; },
   };
@@ -980,7 +997,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     listener.remove = (key) => call('remote.listener.remove', { key });
     const ob = (x) => (x && typeof x === 'object' ? x : {});
     return Object.freeze({
-      version: v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
+      version: v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
       ...(v4 ? { screen: (x) => call('remote.screen', ob(x)) } : {}),
       session: (x) => call('remote.session', ob(x)),
       end: (x) => call('remote.end', ob(x)),
@@ -1021,6 +1038,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
           create: (x) => call('remote.enrollment.create', ob(x)),
           status: (ticket) => call('remote.enrollment.status', { ticket }),
           revoke: (ticket) => call('remote.enrollment.revoke', { ticket }),
+          ...(v12 ? { installer: (x) => call('remote.enrollment.installer', ob(x)) } : {}),
         }),
       } : {}),
       probe: (target) => call('remote.probe', { target: ob(target) }),
