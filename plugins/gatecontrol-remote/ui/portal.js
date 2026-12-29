@@ -324,9 +324,9 @@
       el('p', { class: 'rm-hint', text: T('linux.step2') }),
       cmd('sudo gatecontrol-agent enroll https://<server> <code>'),
       el('p', { class: 'rm-hint', text: T('linux.step3') }),
-      cmd('sudo gatecontrol-agent share ssh --as <konto> --tmux\nsudo gatecontrol-agent share desktop\ngatecontrol-agent code'),
+      cmd('sudo gatecontrol-agent share ssh --as <konto> --tmux\nsudo gatecontrol-agent share desktop\nsudo gatecontrol-agent code'),
       el('p', { class: 'rm-hint', text: T('linux.step4') }),
-      cmd('gatecontrol-agent requests\nsudo gatecontrol-agent allow <id>    # oder: deny <id>'),
+      cmd('sudo gatecontrol-agent requests\nsudo gatecontrol-agent allow <id>    # oder: deny <id>'),
     ]);
     var list = $('#rm-list');
     list.parentNode.insertBefore(box, list.nextSibling);

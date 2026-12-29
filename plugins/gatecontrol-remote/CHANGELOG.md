@@ -26,6 +26,7 @@ Mindestversion unverändert **GateControl 1.300.1**. Der Befehl in einer Zeile b
   über das VPN. Ältere Agenten verhalten sich wie bisher.
 - **Richtiger Text, wenn ein Gerät nicht antwortet:** „Der Name des Rechners lässt sich nicht auflösen“ stand für jede
   Nichterreichbarkeit. Jetzt steht dort der nächste Schritt; echte Namensfehler sind getrennt (`name_unresolved`).
+- Hinweise auf `status`, `code` und `requests` des Agents stehen mit `sudo` da: Der Dienst antwortet nur root.
 - Der Dialog wartet mit „Fertig“ kurz auf die SSH-Freigabe (der Agent meldet sich vorher schon einmal an).
 
 ## 1.10.0
