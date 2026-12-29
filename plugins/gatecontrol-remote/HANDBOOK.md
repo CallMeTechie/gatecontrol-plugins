@@ -1,4 +1,4 @@
-<!-- version: 1.10.0 -->
+<!-- version: 1.11.0 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -211,9 +211,25 @@ With GateControl from remote access interface version 9 you make the code for th
 2. On the left choose name, **owner** (default: yourself; else a person with the right “Share own devices” – they then see the device in the portal), SSH with the account (not root), tmux, “install tmux when it is missing”, desktop and **who may connect**. The default is **“Without a code for people with access”** – on a server without a screen nobody would confirm otherwise; for another person's device with a desktop “Only with a code”.
 3. **“Make a code”**: on the right the code (10 minutes, once), the finished command to copy and the **live state** in four steps – code made, redeemed, VPN connected, registered in Remote access. Every change on the left builds the command again, the code stays. “New code” makes the old one invalid. You can close the dialog; the code stays a placeholder in the list.
 
+With GateControl from remote access interface version 12 it is **one line**. Paste it on the Linux device, as root or with an account that may use sudo:
+
 ```
-sudo gatecontrol-agent enroll https://gate.example.org 4C2E-8A17-D3F0-5B96 --name nas-keller
-sudo gatecontrol-agent share ssh --as kim --tmux --install-tmux
+wget -qO- https://gate.example.org/agent.sh | sh -s -- 4C2E-8A17-D3F0-5B96 --name nas-keller --open
+```
+
+- **What it does:** it checks the system, downloads the agent and compares its checksum, installs what is missing (SSH, nftables, tmux), redeems the code and shares SSH. The default is an account of its own, **gcwartung**, without a password and without administrator rights. “Existing account” takes another one, never root. The normal internet connection stays.
+- **SSH:** if no SSH was running on the device so far, it then takes keys only, no passwords (`/etc/ssh/sshd_config.d/01-gatecontrol.conf`).
+- **Systems:** Debian 12, Ubuntu 22.04, Raspberry Pi OS 12 or later, CachyOS and Arch, Fedora without a promise. The kernel needs WireGuard.
+- **Running it again** does no harm. With the same code it repairs the set-up, with a new code it signs the device in anew (then delete the old entry).
+- **The code** works once and for 10 minutes. It is shortly in the process list and in the shell history of the device. If you do not want that, leave it out (`… | sh`), then the line asks for it.
+- **No wget?** The dialog shows the same line with curl.
+
+“Run the steps one by one” and older versions of GateControl show the detailed way ([install](#linux) the agent first):
+
+```
+sudo gatecontrol-agent enroll https://gate.example.org 4C2E-8A17-D3F0-5B96 --name nas-keller && \
+sleep 3 && \
+sudo gatecontrol-agent share ssh --as kim --tmux --install-tmux && \
 sudo gatecontrol-agent share open
 ```
 
@@ -358,6 +374,13 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.11.0 {#neu-1-11-0}
+
+- **Linux device with agent in one line** (GateControl with version 12): paste it, done. With an account of its own by default, see [Linux device with agent](#agent-code).
+- **The device list keeps itself up to date** as soon as something changes at a device.
+- **“With a code …”** on the card shows how to reach a device with “Code only” and how to switch it at the device. Only the device itself switches “without a code” on. After locking and allowing it again with the lock, that is needed at the device once more.
+- **Switching to the GateControl key** shows “being switched” and names the reason when it hangs. Mostly `sudo systemctl enable --now gatecontrol-agent-ssh.path` at the device helps.
 
 ## New in 1.10.0 {#neu-1-10-0}
 

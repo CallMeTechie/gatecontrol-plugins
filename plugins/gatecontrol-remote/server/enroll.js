@@ -10,13 +10,16 @@
 //   vpn         the first WireGuard handshake of the peer (handshakeAt)
 //   registered  host/register of the agent's token reached the plugin (server/hosts.js registerLinux)
 //
-//   POST   admin/enroll            { ownerId, name, ssh: { user, tmux, install } | null, desktop, open, adoptDeviceId?, replaces? }
+//   POST   admin/enroll            { ownerId, name, ssh: { user | own: true, tmux, install } | null, desktop, open, adoptDeviceId?, replaces? }
 //                                  → { enrollment } (replaces: „Neuer Code“ — the old ticket is revoked)
 //   GET    admin/enroll            { enrollments } — the codes not registered yet (placeholders of the list, 24 hours)
 //   GET    admin/enroll/<ticket>   { enrollment } with the live state
 //   PUT    admin/enroll/<ticket>   { name?, ssh?, desktop?, open? } — the options of the command (the code stays)
 //   DELETE admin/enroll/<ticket>   the code is revoked, the placeholder goes
 //   POST   admin/enroll/<ticket>/merge | keep   another host key than the pinned one: merge anyway or keep two devices
+//
+// 1.11 (gc.remote version 12): `oneLine` { wget, curl } — one line does it all (GateControl's /agent.sh); `command` keeps the single
+// steps. `ssh.own`: an account of its own, gcwartung, made on the computer without a password and administrator rights.
 //
 // Without version 9 the page shows the way through „Benutzer › Gerät hinzufügen“ (Weg A) instead.
 
@@ -32,6 +35,9 @@ const KEEP_MS = 24 * 3600000;          // a placeholder that was not registered 
 const NO_HANDSHAKE_MS = 120000;        // redeemed, but no handshake after 2 minutes: the hint
 const OPEN = ['waiting', 'redeemed'];
 
+const OWN_ACCOUNT = 'gcwartung';      // what the agent and agent.sh make (ssh account create)
+
+const v12 = (gc) => !!(gc.remote && gc.remote.version >= 12 && gc.remote.enrollment && typeof gc.remote.enrollment.installer === 'function');
 const v9 = (gc) => !!(gc.remote && gc.remote.version >= 9 && gc.remote.enrollment && typeof gc.remote.enrollment.create === 'function');
 
 function parse(s, fb) { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : fb; } catch { return fb; } }
@@ -44,10 +50,11 @@ function optionsOf(b, before) {
     if (x.ssh === null || x.ssh === false) o.ssh = null;
     else {
       if (typeof x.ssh !== 'object') throw fail('invalid', { field: 'ssh' });
-      const user = typeof x.ssh.user === 'string' ? x.ssh.user.trim() : '';
+      const own = x.ssh.own === true;
+      const user = own ? OWN_ACCOUNT : (typeof x.ssh.user === 'string' ? x.ssh.user.trim() : '');
       if (user === 'root') throw fail('invalid', { field: 'ssh.user', reason: 'root' });
       if (!LINUX_USER_RE.test(user)) throw fail('invalid', { field: 'ssh.user' });
-      o.ssh = { user, tmux: x.ssh.tmux !== false, install: x.ssh.install === true && x.ssh.tmux !== false };
+      o.ssh = { user, ...(own ? { own: true } : {}), tmux: x.ssh.tmux !== false, install: x.ssh.install === true && x.ssh.tmux !== false };
     }
   }
   if (x.desktop !== undefined) o.desktop = x.desktop === true;
@@ -62,13 +69,26 @@ function shq(s) {
   return /^[A-Za-z0-9._:/@%+=,-]+$/.test(v) ? v : "'" + v.replace(/'/g, "'\\''") + "'";
 }
 
-/** The command for the Linux device (one line per step; the agent 1.0 takes them as they are). */
+/**
+ * The single steps for the Linux device (the agent 1.0 takes them as they are). One command over several lines: typed in one
+ * go, the password question of sudo would swallow the lines after it. The service needs a moment after „enroll“.
+ */
 function command(url, code, name, o) {
-  const lines = ['sudo gatecontrol-agent enroll ' + shq(url || 'https://<server>') + ' ' + shq(code || '<code>') + ' --name ' + shq(name)];
-  if (o.ssh) lines.push('sudo gatecontrol-agent share ssh --as ' + shq(o.ssh.user) + (o.ssh.tmux ? ' --tmux' : '') + (o.ssh.install ? ' --install-tmux' : ''));
-  if (o.desktop) lines.push('sudo gatecontrol-agent share desktop');
-  if (o.open) lines.push('sudo gatecontrol-agent share open');
-  return lines.join('\n');
+  const steps = ['sudo gatecontrol-agent enroll ' + shq(url || 'https://<server>') + ' ' + shq(code || '<code>') + ' --name ' + shq(name), 'sleep 3'];
+  if (o.ssh && o.ssh.own) steps.push('{ id ' + o.ssh.user + ' >/dev/null 2>&1 || sudo gatecontrol-agent ssh account create ' + o.ssh.user + '; }');
+  if (o.ssh) steps.push('sudo gatecontrol-agent share ssh --as ' + shq(o.ssh.user) + (o.ssh.tmux ? ' --tmux' : ' --tmux=false') + (o.ssh.install ? ' --install-tmux' : ''));
+  if (o.desktop) steps.push('sudo gatecontrol-agent share desktop');
+  if (o.open) steps.push('sudo gatecontrol-agent share open');
+  return steps.join(' && \\\n');
+}
+
+/** 1.11: the one line, built and checked by GateControl → { wget, curl } | null (older GateControl, no https address, an account the agent refuses). */
+async function oneLine(gc, code, name, o) {
+  if (!v12(gc)) return null;
+  try {
+    const r = await gc.remote.enrollment.installer({ code, name, ssh: !!o.ssh, ...(o.ssh ? { tmux: o.ssh.tmux !== false } : {}), ...(o.ssh && !o.ssh.own ? { account: o.ssh.user } : {}), desktop: o.desktop, open: o.open });
+    return r && typeof r.wget === 'string' && typeof r.curl === 'string' ? { wget: r.wget, curl: r.curl } : null;
+  } catch (e) { gc.log.debug('installer line failed', (e && e.code) || 'error'); return null; }
 }
 
 async function row(gc, ticket) {
@@ -141,6 +161,7 @@ async function view(gc, r, now = Date.now()) {
     ticket: r.ticket, state: r.state, name: r.name, ownerId: r.owner_user_id, ownerName: await nameOf(gc, r.owner_user_id), options: o,
     adoptDeviceId: r.adopt_device_id || null, createdAt: iso(r.created_at), createdBy: r.created_by, createdByName: await nameOf(gc, r.created_by),
     expiresAt: iso(r.expires_at), code: waiting ? r.code : null, url: r.url || null, command: waiting ? command(r.url, r.code, r.name, o) : null,
+    oneLine: waiting ? await oneLine(gc, r.code, r.name, o) : null,
     steps: { created: iso(r.created_at), redeemed: r.redeemed_at ? iso(r.redeemed_at) : (r.token_device_id ? iso(r.updated_at) : null), vpn: r.handshake_at ? iso(r.handshake_at) : null,
       registered: r.state === 'registered' ? iso(r.updated_at) : null },
     peerName: r.peer_name || null, vpnIp: r.vpn_ip || null, deviceId: r.device_id || null,
@@ -262,4 +283,9 @@ async function sweep(gc, now = Date.now()) {
   await store.run(gc, "UPDATE enrollments SET state = 'expired', code = NULL, updated_at = ? WHERE state = 'waiting' AND expires_at < ?", [now, now]);
 }
 
-module.exports = { v9, optionsOf, command, shq, create, list, get, update, remove, forToken, settle, decide, sweep, refresh };
+/** 1.11: did the administrator choose „Ohne Code für Berechtigte“ with this code, for a device of their own? */
+function opensOwn(r) {
+  return r.owner_user_id === r.created_by && parse(r.options, {}).open === true;
+}
+
+module.exports = { v9, v12, oneLine, opensOwn, optionsOf, command, shq, create, list, get, update, remove, forToken, settle, decide, sweep, refresh };

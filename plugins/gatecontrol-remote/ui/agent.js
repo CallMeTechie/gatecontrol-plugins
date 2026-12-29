@@ -3,7 +3,8 @@
    the code stays), right the code with its countdown, the finished command and the live state in four steps (asked every
    3 seconds while it is shown). Closing is fine: the code stays a placeholder in the list. With adopt (5b) the device made
    by hand is taken over when the agent registers. Without version 9: the way through „Benutzer › Gerät hinzufügen“.
-   window.RMA.panel(box, { adopt?, enrollment?, me, name?, user?, onRegistered?, onChange?, auto? }) → { stop(), get() } */
+   1.11: with gc.remote version 12 the command is one line (GateControl's /agent.sh); the single steps stay below it.
+   window.RMA.panel(box, { adopt?, enrollment?, me, name?, user?, oneLine?, onRegistered?, onChange?, auto? }) → { stop(), get() } */
 (function () {
   'use strict';
   var P = window.RM;
@@ -11,6 +12,10 @@
   var LINUX_USER_RE = /^[a-z_][a-z0-9_.-]{0,31}$/;
   var STEPS = ['created', 'redeemed', 'vpn', 'registered'];
   var people = null;
+  // the agent registers once before SSH is shared: wait this long for it before „Fertig“
+  var SHARE_WAIT_MS = 45000;
+  var DL = 'https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/';
+  var INSTALL = '# Debian, Ubuntu, Raspberry Pi OS\ncurl -LO ' + DL + 'gatecontrol-agent_$(dpkg --print-architecture).deb\nsudo apt install ./gatecontrol-agent_$(dpkg --print-architecture).deb\n# CachyOS, Arch\ncurl -LO ' + DL + 'gatecontrol-agent_x86_64.pkg.tar.zst\nsudo pacman -U gatecontrol-agent_x86_64.pkg.tar.zst';
 
   function loadPeople() {
     if (people) return Promise.resolve(people);
@@ -40,12 +45,12 @@
     var o = opts || {};
     var adopt = o.adopt || null;
     var S = {
-      e: o.enrollment || null, name: o.name || (adopt ? adopt.name : ''), owner: o.me, user: o.user || '', ssh: true, tmux: true, install: true, desktop: false,
-      open: true, openTouched: false, err: null, busy: false, stopped: false, timer: null, putTimer: null, tick: null,
+      e: o.enrollment || null, name: o.name || (adopt ? adopt.name : ''), owner: o.me, user: o.user || '', own: !o.user, ssh: true, tmux: true, install: true, desktop: false,
+      open: true, openTouched: false, err: null, busy: false, stopped: false, timer: null, putTimer: null, tick: null, unfold: {}, seenAt: 0,
     };
     if (S.e) {
       var op = S.e.options || {};
-      S.name = S.e.name; S.owner = S.e.ownerId; S.ssh = !!op.ssh; S.user = op.ssh ? op.ssh.user : S.user; S.tmux = !!(op.ssh && op.ssh.tmux); S.install = !!(op.ssh && op.ssh.install);
+      S.name = S.e.name; S.owner = S.e.ownerId; S.ssh = !!op.ssh; S.own = !!(op.ssh && op.ssh.own); S.user = op.ssh && !op.ssh.own ? op.ssh.user : S.user; S.tmux = !!(op.ssh && op.ssh.tmux); S.install = !!(op.ssh && op.ssh.install);
       S.desktop = !!op.desktop; S.open = !!op.open; S.openTouched = true;
     }
     var left = el('div', { class: 'rm-ag-left' });
@@ -54,14 +59,14 @@
     box.appendChild(el('div', { class: 'rm-ag' }, [left, right]));
 
     function body() {
-      var b = { name: S.name.trim(), ownerId: S.owner, ssh: S.ssh ? { user: S.user.trim(), tmux: S.tmux, install: S.tmux && S.install } : null, desktop: S.desktop, open: S.open };
+      var b = { name: S.name.trim(), ownerId: S.owner, ssh: S.ssh ? { user: S.own ? undefined : S.user.trim(), own: S.own, tmux: S.tmux, install: S.tmux && S.install } : null, desktop: S.desktop, open: S.open };
       if (adopt) b.adoptDeviceId = adopt.id;
       return b;
     }
     function valid() {
       if (!S.name.trim()) return T('ag.need_name');
-      if (S.ssh && S.user.trim() === 'root') return T('ag.no_root');
-      if (S.ssh && !LINUX_USER_RE.test(S.user.trim())) return T('ag.need_user');
+      if (S.ssh && !S.own && S.user.trim() === 'root') return T('ag.no_root');
+      if (S.ssh && !S.own && !LINUX_USER_RE.test(S.user.trim())) return T('ag.need_user');
       if (!S.ssh && !S.desktop) return T('ag.need_share');
       return null;
     }
@@ -87,18 +92,24 @@
         P.api('PUT', 'admin/enroll/' + encodeURIComponent(S.e.ticket), b).then(function (r) { S.e = r.enrollment; drawRight(); }).catch(function (e) { S.err = P.errText(e); drawRight(); });
       }, 350);
     }
+    /** Registered, but the SSH share asked for has not arrived yet. */
+    function sharePending(e) {
+      if (e.state !== 'registered' || !e.options || !e.options.ssh || !e.device || e.device.ssh) return false;
+      if (!S.seenAt) S.seenAt = Date.now();
+      return Date.now() - S.seenAt < SHARE_WAIT_MS;
+    }
     function poll() {
       clearTimeout(S.timer);
       if (S.stopped || !S.e || !box.isConnected) return;
-      if (['waiting', 'redeemed'].indexOf(S.e.state) < 0) return;
+      if (['waiting', 'redeemed'].indexOf(S.e.state) < 0 && !sharePending(S.e)) return;
       S.timer = setTimeout(function () {
         if (S.stopped || !box.isConnected) return;
         P.api('GET', 'admin/enroll/' + encodeURIComponent(S.e.ticket)).then(function (r) {
-          var was = S.e.state;
+          var was = S.e.state === 'registered' && !sharePending(S.e);
           S.e = r.enrollment;
           drawRight();
           if (o.onChange) o.onChange(S.e);
-          if (S.e.state === 'registered' && was !== 'registered' && o.onRegistered) o.onRegistered(S.e);
+          if (S.e.state === 'registered' && !was && !sharePending(S.e) && o.onRegistered) o.onRegistered(S.e);
         }).catch(function () { /* next time */ }).then(poll);
       }, 3000);
     }
@@ -127,11 +138,21 @@
       left.appendChild(el('div', { class: 'rm-ctitle', text: T('ag.share') }));
       left.appendChild(chk('ssh', T('ag.ssh'), T('ag.ssh_sub')));
       if (S.ssh) {
+        var acc = el('div', { class: 'rmx-radio', role: 'radiogroup', 'aria-label': T('ag.account') });
+        [[true, T('ag.acc_own'), T('ag.acc_own_sub')], [false, T('ag.acc_there'), T('ag.acc_there_sub')]].forEach(function (x) {
+          acc.appendChild(el('button', { type: 'button', class: 'rmx-ropt', role: 'radio', 'aria-checked': S.own === x[0] ? 'true' : 'false', 'aria-pressed': S.own === x[0] ? 'true' : 'false',
+            on: { click: function () { S.own = x[0]; S.err = null; drawLeft(); if (S.own || S.user.trim()) update(); else { drawRight(); var f = left.querySelector('#rma-user'); if (f) f.focus(); } } } }, [el('span', { class: 'dot' }), el('div', null, [el('b', { text: x[1] }), el('span', { text: x[2] })])]));
+        });
+        left.appendChild(el('div', { class: 'rm-indent' }, [el('span', { class: 'rmx-flabel', text: T('ag.account') }), acc]));
+      }
+      if (S.ssh && !S.own) {
         var u = el('input', { class: 'form-input', type: 'text', id: 'rma-user', maxlength: '32', value: S.user, autocomplete: 'off', spellcheck: 'false' });
         u.addEventListener('input', function () { S.user = u.value; update(); });
         left.appendChild(el('div', { class: 'rmx-field rm-indent' }, [el('label', { for: 'rma-user', text: T('ag.account') }), u, el('span', { class: 'rmx-small', text: T(adopt && o.user ? 'ag.account_taken' : 'ag.account_hint') })]));
-        left.appendChild(el('div', { class: 'rm-indent' }, [chk('tmux', T('ag.tmux'), T('ag.tmux_sub'))]));
-        if (S.tmux) left.appendChild(el('div', { class: 'rm-indent' }, [chk('install', T('ag.install_tmux'), T('ag.install_tmux_sub'))]));
+      }
+      if (S.ssh) {
+        left.appendChild(el('div', { class: 'rm-indent' }, [chk('tmux', T('ag.tmux'), T(o.oneLine ? 'ag.tmux_sub_one' : 'ag.tmux_sub'))]));
+        if (S.tmux && !o.oneLine) left.appendChild(el('div', { class: 'rm-indent' }, [chk('install', T('ag.install_tmux'), T('ag.install_tmux_sub'))]));
       }
       if (!adopt) left.appendChild(chk('desktop', T('ag.desktop'), T('ag.desktop_sub')));
       left.appendChild(el('div', { class: 'rm-ctitle', text: T('ag.who') }));
@@ -204,16 +225,32 @@
         if (!expired) S.tick = setInterval(function () { if (!tick.isConnected) { clearInterval(S.tick); return; } var c = countdown(); if (c.s <= 0) { clearInterval(S.tick); drawRight(); return; } tick.textContent = T('ag.valid', { t: c.text, owner: ownerName() }); }, 1000);
         if (expired) right.appendChild(el('div', { class: 'acts' }, [el('button', { type: 'button', class: 'btn btn-primary btn-sm', text: T('ag.new_code'), on: { click: function () { create(e.ticket); } } })]));
       }
-      if (e.command && !expired) {
+      if (e.oneLine && !expired) {
+        right.appendChild(el('span', { class: 'rmx-flabel', text: T('ag.one_line') }));
+        right.appendChild(cmdBox(e.oneLine.wget));
+        right.appendChild(el('p', { class: 'rmx-small', text: T('ag.one_line_hint') }));
+        var what = el('ul', { class: 'rm-howto' });
+        [T('ag.what1'), T('ag.what2'), S.ssh ? (S.own ? T('ag.what3_own') : T('ag.what3', { user: S.user.trim() })) : T('ag.what3_desktop'), S.ssh ? T('ag.what4') : null, T('ag.what5'), S.open ? T('ag.what6_open') : T('ag.what6_code')]
+          .forEach(function (t) { if (t) what.appendChild(el('li', { text: t })); });
+        right.appendChild(det('what', T('ag.what'), [what]));
+        right.appendChild(det('curl', T('ag.no_wget'), [cmdBox(e.oneLine.curl), el('p', { class: 'rmx-small', text: T('ag.no_wget_hint') })]));
+        right.appendChild(det('steps', T('ag.steps'), [el('span', { class: 'rmx-flabel', text: T('ag.steps_install') }), cmdBox(INSTALL), el('span', { class: 'rmx-flabel', text: T('ag.steps_run') }), cmdBox(e.command)]));
+      } else if (e.command && !expired) {
         right.appendChild(el('span', { class: 'rmx-flabel', text: T('ag.on_device') }));
         right.appendChild(cmdBox(e.command));
         right.appendChild(el('p', { class: 'rmx-small', text: e.url ? T('ag.server_hint') : T('ag.server_missing') }));
-        right.appendChild(el('details', { class: 'rm-inst' }, [el('summary', { text: T('ag.install') }), cmdBox('# Debian, Ubuntu, Raspberry Pi OS\ncurl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_$(dpkg --print-architecture).deb\nsudo apt install ./gatecontrol-agent_$(dpkg --print-architecture).deb\n# CachyOS, Arch\ncurl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_x86_64.pkg.tar.zst\nsudo pacman -U gatecontrol-agent_x86_64.pkg.tar.zst')]));
+        right.appendChild(det('steps', T('ag.install'), [cmdBox(INSTALL)]));
       }
       right.appendChild(el('div', { class: 'rm-ctitle', text: T('ag.live') }));
       right.appendChild(liveList(e));
-      if (e.hint) right.appendChild(el('div', { class: 'rmx-note warn' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('ag.h.' + e.hint) }), el('span', { class: 'rmx-small', text: T('ag.h.' + e.hint + '_text', { user: S.user || '<konto>' }) })])]));
+      if (e.hint) right.appendChild(el('div', { class: 'rmx-note warn' }, [P.icon('warn', 18), el('div', null, [el('b', { text: T('ag.h.' + e.hint) }), el('span', { class: 'rmx-small', text: T('ag.h.' + e.hint + '_text', { user: (S.own ? 'gcwartung' : S.user) || '<konto>' }) })])]));
       if (e.state === 'conflict' && e.conflict) right.appendChild(conflictBox(e));
+    }
+    /** A fold that stays open while the pane is drawn again (every 3 seconds). */
+    function det(key, title, nodes) {
+      var x = el('details', { class: 'rm-inst', open: !!S.unfold[key] }, [el('summary', { text: title })].concat(nodes));
+      x.addEventListener('toggle', function () { if (x.isConnected) S.unfold[key] = x.open; });
+      return x;
     }
     function liveList(e) {
       var ol = el('ol', { class: 'rm-steps-list live' });
@@ -226,7 +263,7 @@
         if (k === 'created') detail = T('ag.s_created_by', { name: e.createdByName || '' });
         if (k === 'redeemed') detail = at ? T('ag.s_redeemed', { name: e.peerName || e.name, ip: e.vpnIp || '' }) : T('ag.s_redeem_wait');
         if (k === 'vpn') detail = at ? (e.vpnIp || '') : T('ag.s_vpn_wait');
-        if (k === 'registered') detail = at ? T(adopt ? 'ag.s_merged' : 'ag.s_registered', { user: S.user }) : (e.state === 'conflict' ? T('ag.s_conflict') : T(adopt ? 'ag.s_merge_wait' : 'ag.s_register_wait'));
+        if (k === 'registered') detail = at ? (sharePending(e) ? T('ag.s_share_wait') : T(adopt ? 'ag.s_merged' : 'ag.s_registered', { user: S.own ? 'gcwartung' : S.user })) : (e.state === 'conflict' ? T('ag.s_conflict') : T(adopt ? 'ag.s_merge_wait' : 'ag.s_register_wait'));
         var mark = state === 'done' ? P.icon('ok', 14, 2.6) : (state === 'run' ? el('span', { class: 'rm-spin' }) : el('b', { text: state === 'ask' ? '!' : String(i + 1) }));
         ol.appendChild(el('li', { class: 'st-' + state }, [el('span', { class: 'mk' }, [mark]), el('div', null, [el('b', { text: T('ag.s.' + k + (adopt && k === 'registered' ? '_adopt' : '')) }), detail ? el('small', { text: detail }) : null]),
           at ? el('span', { class: 'ms', text: new Date(at).toLocaleTimeString(P.CTX.lang === 'en' ? 'en-GB' : 'de-DE', { hour: '2-digit', minute: '2-digit' }) }) : null]));

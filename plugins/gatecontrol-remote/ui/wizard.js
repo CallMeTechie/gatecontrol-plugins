@@ -938,13 +938,13 @@
       body.appendChild(el('div', { class: 'rmx-panehead' }, [el('span', { class: 'rmx-ico ag' }, [svg('chip')]), el('b', { text: T('ag.row') })]));
       if (!F.enroll) { var fb = el('div', { class: 'rmx-fallback' }); body.appendChild(fb); window.RMA.fallback(fb, ''); return; }
       var how = el('ol', { class: 'rm-howto' });
-      ['ag.how1', 'ag.how2', 'ag.how3'].forEach(function (k) { how.appendChild(el('li', { text: T(k) })); });
+      ['ag.how1', F.oneLine ? 'ag.how2_one' : 'ag.how2', 'ag.how3'].forEach(function (k) { how.appendChild(el('li', { text: T(k) })); });
       body.appendChild(el('div', null, [el('span', { class: 'rmx-flabel', text: T('ag.how') }), how]));
       body.appendChild(el('div', { class: 'rmx-kv rm-kv-left' }, [
         el('span', { text: T('ag.kv_way') }), el('b', { text: T('ag.kv_way_v') }), el('span', { text: T('ag.kv_login') }), el('b', { text: T('ag.kv_login_v') }),
         el('span', { text: T('ag.kv_hostkey') }), el('b', { text: T('ag.kv_hostkey_v') }), el('span', { text: T('ag.kv_code') }), el('b', { text: T('ag.kv_code_v') }),
       ]));
-      body.appendChild(el('details', { class: 'rmx-adv' }, [el('summary', { text: T('ag.install') }), el('div', { class: 'advb' }, [window.RMA.cmdBox('curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_$(dpkg --print-architecture).deb\nsudo apt install ./gatecontrol-agent_$(dpkg --print-architecture).deb'),
+      if (!F.oneLine) body.appendChild(el('details', { class: 'rmx-adv' }, [el('summary', { text: T('ag.install') }), el('div', { class: 'advb' }, [window.RMA.cmdBox('curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_$(dpkg --print-architecture).deb\nsudo apt install ./gatecontrol-agent_$(dpkg --print-architecture).deb'),
         el('span', { class: 'rmx-small', text: T('ag.install_more') })])]));
       // the device was made by hand already: better „Bearbeiten › Agent“ (one device instead of two)
       var ssh = (o.devices || []).filter(function (d) { return d.kind === 'target' && d.protocol === 'ssh'; });
@@ -963,8 +963,8 @@
     function stepAgent() {
       var box = el('div', { class: 'rm-agbox' });
       body.appendChild(box);
-      if (S.agentCtl && S.agent) { S.agentCtl = window.RMA.panel(box, { enrollment: S.agent, me: o.me, onRegistered: agentDone, onChange: function (e) { S.agent = e; } }); return; }
-      S.agentCtl = window.RMA.panel(box, { me: o.me, auto: false, onRegistered: agentDone, onChange: function (e) { S.agent = e; S.saved = S.saved || true; } });
+      if (S.agentCtl && S.agent) { S.agentCtl = window.RMA.panel(box, { enrollment: S.agent, me: o.me, oneLine: !!F.oneLine, onRegistered: agentDone, onChange: function (e) { S.agent = e; } }); return; }
+      S.agentCtl = window.RMA.panel(box, { me: o.me, oneLine: !!F.oneLine, auto: false, onRegistered: agentDone, onChange: function (e) { S.agent = e; S.saved = S.saved || true; } });
     }
     function agentDone(e) {
       S.agent = e;

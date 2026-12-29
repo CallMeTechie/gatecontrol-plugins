@@ -182,7 +182,8 @@ async function reportCore(gc, d, rep, now) {
   const account = d.host.sshUser || (d.config.agent_ssh && d.config.agent_ssh.account) || null;
   const sent = d.config.agent_report_sent || null;
   const sig = JSON.stringify([rep.applied, account, rep.helper, rep.error]);
-  if (sent && sent.sig === sig && now - (sent.at || 0) < REPORT_EVERY_MS) return d;
+  // (1.11: a line that is not in force yet is reported with every heartbeat, so the state never lags behind by 10 minutes)
+  if (sent && sent.sig === sig && sent.state === 'confirmed' && now - (sent.at || 0) < REPORT_EVERY_MS) return d;
   if (!rep.applied.length && !(sent && sent.n)) return d;
   if (rep.applied.length && (!account || account === 'root' || !LINUX_USER_RE.test(account))) return d;
   let r;
@@ -191,12 +192,15 @@ async function reportCore(gc, d, rep, now) {
   } catch (e) { gc.log.info('core key report failed', (e && e.code) || 'error'); return d; }
   const credential = r && r.credential === devices.CORE_REF ? devices.CORE_REF : null;
   const old = d.credential && d.credential !== devices.CORE_REF ? d.credential : null;
-  const config = { ...d.config, agent_report_sent: { sig, at: now, n: rep.applied.length, state: r && typeof r.state === 'string' ? r.state : null } };
+  const state = r && typeof r.state === 'string' ? r.state : null;
+  // since when the line is not in force (server/admin.js agentCoreState)
+  const since = state === 'confirmed' || state === 'removed' ? null : ((sent && sent.since) || now);
+  const config = { ...d.config, agent_report_sent: { sig, at: now, n: rep.applied.length, state, since } };
   const next = credential || (d.credential === devices.CORE_REF ? null : d.credential);
   await store.run(gc, 'UPDATE devices SET credential = ?, credential_unreadable = 0, config = ? WHERE id = ?', [next, JSON.stringify(config), d.id]);
   // the line of the device's own key was replaced (same marker gatecontrol-agent:<id>): its vault entry is useless now
   if (credential && old) { try { await gc.remote.vault.remove(old); } catch (e) { gc.log.debug('vault entry not removed', (e && e.code) || 'error'); } }
-  if (credential !== (d.credential === devices.CORE_REF ? devices.CORE_REF : null)) await changed(gc, [d.id]);
+  if (credential !== (d.credential === devices.CORE_REF ? devices.CORE_REF : null) || state !== ((sent && sent.state) || null)) await changed(gc, [d.id]);
   return devices.get(gc, d.id);
 }
 
@@ -366,6 +370,13 @@ async function afterEnroll(gc, d, dev, user, x, now) {
   let en = null;
   try { en = await enroll.forToken(gc, dev.id, user.id, now); } catch (e) { gc.log.debug('enrollment lookup failed', (e && e.code) || 'error'); }
   if (!en) return d;
+  // 1.11: „Ohne Code für Berechtigte“ was chosen with the administrator's own code: it counts from the sign-in on, not only once
+  // the last command on the computer got through. A lock (allow_open) still wins; for another person's device its command decides.
+  if (enroll.opensOwn(en) && d.host.allowOpen && d.host.shareMode !== 'open') {
+    await store.run(gc, "UPDATE devices SET share_mode = 'open' WHERE id = ?", [d.id]);
+    await log.write(gc, 'remote_share_changed', { device: d, userId: user.id, details: { shareMode: 'open', by: 'enroll' } }, now);
+    d = await devices.get(gc, d.id);
+  }
   const old = en.adopt_device_id ? await devices.get(gc, en.adopt_device_id) : null;
   if (!old || old.kind !== 'target') { await enroll.settle(gc, en.ticket, d.id, null, now); return d; }
   const pinned = await pinnedOf(gc, old);

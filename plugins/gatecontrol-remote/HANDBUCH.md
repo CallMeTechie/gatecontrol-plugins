@@ -1,4 +1,4 @@
-<!-- version: 1.10.0 -->
+<!-- version: 1.11.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -211,9 +211,25 @@ Mit GateControl ab Fernzugriff-Schnittstelle Version 9 erzeugst du den Code für
 2. Links Name, **Besitzer** (Vorgabe: du selbst; sonst eine Person mit dem Recht „Eigene Geräte freigeben“ – sie sieht das Gerät dann im Portal), SSH mit Konto (nicht root), tmux, „tmux installieren, falls es fehlt“, Desktop und **wer verbinden darf** wählen. Vorgabe ist **„Ohne Code für Berechtigte“** – an einem Server ohne Bildschirm bestätigt sonst niemand; beim Gerät einer anderen Person mit Desktop „Nur mit Code“.
 3. **„Code erzeugen“**: rechts stehen der Code (10 Minuten, einmal), der fertige Befehl zum Kopieren und der **Live-Status** in vier Schritten – Code erzeugt, eingelöst, VPN verbunden, im Fernzugriff angemeldet. Jede Änderung links baut den Befehl neu, der Code bleibt. „Neuer Code“ macht den alten ungültig. Du kannst den Dialog schließen; der Code bleibt als Platzhalter in der Liste.
 
+Mit GateControl ab der Fernzugriff-Schnittstelle Version 12 ist es **eine Zeile**. Füge sie auf dem Linux-Gerät ein, als root oder mit einem Konto, das sudo darf:
+
 ```
-sudo gatecontrol-agent enroll https://gate.example.org 4C2E-8A17-D3F0-5B96 --name nas-keller
-sudo gatecontrol-agent share ssh --as kim --tmux --install-tmux
+wget -qO- https://gate.example.org/agent.sh | sh -s -- 4C2E-8A17-D3F0-5B96 --name nas-keller --open
+```
+
+- **Was sie macht:** Sie prüft das System, lädt den Agent und vergleicht seine Prüfsumme, installiert Fehlendes (SSH, nftables, tmux), löst den Code ein und gibt SSH frei. Vorgabe ist ein eigenes Konto **gcwartung**, ohne Passwort und ohne Administratorrechte. „Vorhandenes Konto“ nimmt ein anderes, nie root. Die normale Internetverbindung bleibt.
+- **SSH:** Lief auf dem Gerät bisher kein SSH, geht es danach nur mit Schlüsseln an, nicht mit Passwort (`/etc/ssh/sshd_config.d/01-gatecontrol.conf`).
+- **Systeme:** Debian ab 12, Ubuntu ab 22.04, Raspberry Pi OS ab 12, CachyOS und Arch, Fedora ohne Zusage. Der Kernel braucht WireGuard.
+- **Noch einmal ausführen** schadet nicht. Mit demselben Code repariert sie die Einrichtung, mit einem neuen Code meldet sie das Gerät neu an (den alten Eintrag löschst du dann).
+- **Der Code** gilt einmal und 10 Minuten. Er steht kurz in der Prozessliste und im Verlauf des Geräts. Wer das nicht möchte, lässt ihn weg (`… | sh`), dann fragt die Zeile danach.
+- **Kein wget?** Der Dialog zeigt dieselbe Zeile mit curl.
+
+„Schritte einzeln ausführen“ und ältere Versionen von GateControl zeigen den ausführlichen Weg (den Agent vorher [installieren](#linux)):
+
+```
+sudo gatecontrol-agent enroll https://gate.example.org 4C2E-8A17-D3F0-5B96 --name nas-keller && \
+sleep 3 && \
+sudo gatecontrol-agent share ssh --as kim --tmux --install-tmux && \
 sudo gatecontrol-agent share open
 ```
 
@@ -358,6 +374,13 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.11.0 {#neu-1-11-0}
+
+- **Linux-Gerät mit Agent in einer Zeile** (GateControl mit Version 12): einfügen, fertig. Dazu ein eigenes Konto als Vorgabe, siehe [Linux-Gerät mit Agent](#agent-code).
+- **Die Geräteliste aktualisiert sich selbst**, sobald sich an einem Gerät etwas ändert.
+- **„Mit Code …“** auf der Karte zeigt, wie du ein Gerät mit „Nur mit Code“ erreichst und wie du es am Gerät umstellst. „Ohne Code“ schaltet nur das Gerät selbst ein. Nach dem Sperren und Wieder-Erlauben mit dem Schloss ist das am Gerät noch einmal nötig.
+- **Umstellen auf den GateControl-Schlüssel** zeigt „wird umgestellt“ und nennt den Grund, wenn es hängt. Meist hilft am Gerät `sudo systemctl enable --now gatecontrol-agent-ssh.path`.
 
 ## Neu in 1.10.0 {#neu-1-10-0}
 
