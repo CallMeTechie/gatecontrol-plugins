@@ -123,7 +123,8 @@ async function refresh(gc, r, now = Date.now()) {
     const hs = Date.parse(st.handshakeAt || '');
     if (Number.isFinite(hs)) set.handshake_at = hs;
   }
-  if ((set.state || r.state) === 'waiting' && now > r.expires_at) set.state = 'expired';
+  // by the clock only without an answer: GateControl lets a code wait on that is being redeemed this very moment
+  if ((set.state || r.state) === 'waiting' && now > r.expires_at && !(st && st.state === 'waiting')) set.state = 'expired';
   // the agent registered already (host/register before the page asked)
   const token = set.token_device_id || r.token_device_id;
   if (token && (set.state || r.state) === 'redeemed') {
@@ -316,7 +317,8 @@ async function decide(gc, user, ticket, what, now = Date.now()) {
 /** Background: placeholders older than 24 hours go, revoked ones at once; codes of expired tickets are cleared. */
 async function sweep(gc, now = Date.now()) {
   await store.run(gc, "DELETE FROM enrollments WHERE created_at < ? OR state = 'revoked'", [now - KEEP_MS]);
-  await store.run(gc, "UPDATE enrollments SET state = 'expired', code = NULL, updated_at = ? WHERE state = 'waiting' AND expires_at < ?", [now, now]);
+  // GateControl knows whether one was used in its last seconds, before the agent reported here
+  for (const r of await store.all(gc, "SELECT * FROM enrollments WHERE state = 'waiting' AND expires_at < ? LIMIT 50", [now])) await refresh(gc, r, now);
 }
 
 /**

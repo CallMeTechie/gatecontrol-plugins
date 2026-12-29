@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { setup, ADMIN } = require('./helpers');
 const store = require('../server/store');
+const enroll = require('../server/enroll');
 const manifest = require('../plugin.json');
 
 const KEY = { alg: 'ssh-ed25519', sha256: 'k9QwJ4nV0kR4o2dQ8m1VZ7mWJkQw6m8bK2a3x5Y7z1A' };
@@ -90,6 +91,39 @@ test('P1: taken back a day later, the row of the code is gone here as well: the 
     await store.run(host.gc, 'DELETE FROM enrollments');
     await act('end', { ticket: c.ticket, reason: 'undone', device: { tokenDeviceId: '901' } });
     assert.deepEqual((await store.all(host.gc, 'SELECT token_device_id AS t, enabled FROM devices ORDER BY t')).map((x) => [x.t, x.enabled]), [['901', 0], ['902', 1]]);
+  } finally { await host.close(); }
+});
+
+test('Q2: used in the last seconds, swept before the agent reported: still followed, by hand as well', async () => {
+  for (const byHand of [false, true]) {
+    const { host, act, begin, register, adminReq } = await start();
+    try {
+      const ticket = byHand ? (await adminReq('POST', 'enroll', { name: 'webserver', ssh: { own: true } })).enrollment.ticket : (await begin()).ticket;
+      host.remoteEnrollRedeem(ticket, { tokenDeviceId: '901', vpnIp: '10.8.0.53' });
+      await store.run(host.gc, 'UPDATE enrollments SET expires_at = ?', [Date.now() - 1000]);
+      await enroll.sweep(host.gc);
+      const row = await store.one(host.gc, 'SELECT state, code FROM enrollments');
+      assert.deepEqual([row.state, row.code], ['redeemed', null], String(byHand));
+      await register({});
+      if (byHand) assert.equal((await adminReq('GET', 'enroll/' + ticket)).enrollment.state, 'registered');
+      else assert.equal((await act('state', { ticket })).state, 'registered');
+    } finally { await host.close(); }
+  }
+});
+
+test('Q2: being used while it runs out: GateControl says it still waits, so it does; unused it expires', async () => {
+  const { host, begin } = await start();
+  try {
+    const c = await begin();
+    await store.run(host.gc, 'UPDATE enrollments SET expires_at = ?', [Date.now() - 1000]);
+    const state = async () => { await enroll.sweep(host.gc); return (await store.one(host.gc, 'SELECT state FROM enrollments')).state; };
+    assert.equal(await state(), 'waiting');
+    await host.gc.remote.enrollment.revoke(c.ticket);
+    const d = await begin({ params: { ...params, name: 'zwei' } });
+    host.remoteEnrollExpire(d.ticket);
+    await store.run(host.gc, 'UPDATE enrollments SET expires_at = ?', [Date.now() - 1000]);
+    await enroll.sweep(host.gc);
+    assert.deepEqual((await store.all(host.gc, 'SELECT ticket, state FROM enrollments')).map((x) => [x.ticket === d.ticket, x.state]).filter((x) => x[1] !== 'revoked'), [[true, 'expired']]);
   } finally { await host.close(); }
 });
 

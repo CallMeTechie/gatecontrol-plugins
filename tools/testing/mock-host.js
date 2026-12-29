@@ -4597,6 +4597,8 @@ async function createHost(pluginDir, opts = {}) {
     remoteEnrollRedeem: (ticket, x) => rm.enrollRedeem(ticket, x),
     /** the code of a plan, made by GateControl: { ticket, code } */
     remoteEnrollIssue: (userId, name) => rm.enrollIssue(userId, name),
+    /** the code of a ticket ran out unused */
+    remoteEnrollExpire: (ticket) => rm.enrollExpire(ticket),
     remoteEnrollHandshake: (ticket) => rm.enrollHandshake(ticket),
     remoteUnreadable: (handle) => rm.setUnreadable(handle),
     /** gc.remote version 11: fire the hooks gatewaySshChanged / coreKeyChanged (state in host.remote.core) */
