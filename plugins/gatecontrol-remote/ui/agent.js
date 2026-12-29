@@ -37,7 +37,7 @@
     box.appendChild(el('b', { text: T('ag.weg_a') }));
     box.appendChild(ol);
     box.appendChild(el('span', { class: 'rmx-flabel', text: T('ag.on_device') }));
-    box.appendChild(cmdBox('sudo gatecontrol-agent enroll https://<server> <code> --name ' + (name || 'linux') + '\nsudo gatecontrol-agent share ssh --as <konto> --tmux\nsudo gatecontrol-agent share open'));
+    box.appendChild(cmdBox('echo <code> | sudo gatecontrol-agent enroll https://<server> --code-stdin --name ' + (name || 'linux') + '\nsudo gatecontrol-agent share ssh --as <konto> --tmux\nsudo gatecontrol-agent share open'));
     box.appendChild(el('p', { class: 'rmx-small', text: T('ag.old_more') }));
   }
 

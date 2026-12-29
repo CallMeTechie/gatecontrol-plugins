@@ -214,20 +214,20 @@ Mit GateControl ab Fernzugriff-Schnittstelle Version 9 erzeugst du den Code für
 Mit GateControl ab der Fernzugriff-Schnittstelle Version 12 ist es **eine Zeile**. Füge sie auf dem Linux-Gerät ein, als root oder mit einem Konto, das sudo darf:
 
 ```
-wget -qO- https://gate.example.org/agent.sh | sh -s -- 4C2E-8A17-D3F0-5B96 --name nas-keller --open
+wget -qO- https://gate.example.org/agent.sh | GC_CODE=4C2E-8A17-D3F0-5B96 sh -s -- --name nas-keller --open
 ```
 
 - **Was sie macht:** Sie prüft das System, lädt den Agent und vergleicht seine Prüfsumme, installiert Fehlendes (SSH, nftables, tmux), löst den Code ein und gibt SSH frei. Vorgabe ist ein eigenes Konto **gcwartung**, ohne Passwort und ohne Administratorrechte. „Vorhandenes Konto“ nimmt ein anderes, nie root. Die normale Internetverbindung bleibt.
-- **SSH:** Lief auf dem Gerät bisher kein SSH, geht es danach nur mit Schlüsseln an, nicht mit Passwort (`/etc/ssh/sshd_config.d/01-gatecontrol.conf`).
+- **SSH:** Lief auf dem Gerät bisher kein SSH, geht es danach nur mit Schlüsseln an, nicht mit Passwort (`/etc/ssh/sshd_config.d/01-gatecontrol.conf`). Lassen die vorhandenen Einstellungen doch Passwörter zu, bleibt SSH aus und die Zeile sagt, was zu ändern ist. Scheitert die Anmeldung, geht SSH wieder aus.
 - **Systeme:** Debian ab 12, Ubuntu ab 22.04, Raspberry Pi OS ab 12, CachyOS und Arch, Fedora ohne Zusage. Der Kernel braucht WireGuard.
-- **Noch einmal ausführen** schadet nicht. Mit demselben Code repariert sie die Einrichtung, mit einem neuen Code meldet sie das Gerät neu an (den alten Eintrag löschst du dann).
-- **Der Code** gilt einmal und 10 Minuten. Er steht kurz in der Prozessliste und im Verlauf des Geräts. Wer das nicht möchte, lässt ihn weg (`… | sh`), dann fragt die Zeile danach.
+- **Noch einmal ausführen** schadet nicht. Mit einem benutzten oder falschen Code endet sie mit einem Fehler und ändert nichts an Anmeldung und Freigaben. Mit einem neuen Code meldet sie das Gerät neu an (den alten Eintrag löschst du dann).
+- **Der Code** gilt einmal und 10 Minuten. Andere Konten des Geräts können ihn nicht mitlesen. Er steht danach nur im Verlauf der Eingaben. Wer das nicht möchte, lässt `GC_CODE=…` weg, dann fragt die Zeile danach.
 - **Kein wget?** Der Dialog zeigt dieselbe Zeile mit curl.
 
 „Schritte einzeln ausführen“ und ältere Versionen von GateControl zeigen den ausführlichen Weg (den Agent vorher [installieren](#linux)):
 
 ```
-sudo gatecontrol-agent enroll https://gate.example.org 4C2E-8A17-D3F0-5B96 --name nas-keller && \
+printf '%s\n' 4C2E-8A17-D3F0-5B96 | sudo gatecontrol-agent enroll https://gate.example.org --code-stdin --name nas-keller && \
 sleep 3 && \
 sudo gatecontrol-agent share ssh --as kim --tmux --install-tmux && \
 sudo gatecontrol-agent share open
@@ -245,7 +245,7 @@ Ein Linux-Rechner – mit oder ohne Desktop (Debian, Ubuntu, Raspberry Pi OS, Ca
    - Debian, Ubuntu, Raspberry Pi OS: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_amd64.deb && sudo apt install ./gatecontrol-agent_amd64.deb` – statt `amd64` je nach Rechner `arm64` oder `armhf` (`dpkg --print-architecture` nennt sie).
    - CachyOS, Arch: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_x86_64.pkg.tar.zst && sudo pacman -U gatecontrol-agent_x86_64.pkg.tar.zst` (ARM: `aarch64`).
    - Fedora, openSUSE (ohne Zusage): `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_x86_64.rpm && sudo dnf install ./gatecontrol-agent_x86_64.rpm`.
-2. Einen Code erzeugen – als Administrator unter **Fernzugriff › Geräte › Gerät hinzufügen › „Linux-Gerät mit Agent“** (GateControl mit Version 9, siehe [Linux-Gerät mit Agent](#agent-code)), sonst unter **Meine Geräte › Gerät hinzufügen** bzw. **Benutzer › Gerät hinzufügen** („App auf einem Gerät“, Rechte „Alles für die App“, VPN-Peer „Neuer Peer (automatisch)“) – und anmelden: `sudo gatecontrol-agent enroll https://<server> <code>`. Der Agent baut WireGuard nur für das VPN-Netz auf (keine Standardroute, kein DNS).
+2. Einen Code erzeugen – als Administrator unter **Fernzugriff › Geräte › Gerät hinzufügen › „Linux-Gerät mit Agent“** (GateControl mit Version 9, siehe [Linux-Gerät mit Agent](#agent-code)), sonst unter **Meine Geräte › Gerät hinzufügen** bzw. **Benutzer › Gerät hinzufügen** („App auf einem Gerät“, Rechte „Alles für die App“, VPN-Peer „Neuer Peer (automatisch)“) – und anmelden: `echo <code> | sudo gatecontrol-agent enroll https://<server> --code-stdin`. Der Agent baut WireGuard nur für das VPN-Netz auf (keine Standardroute, kein DNS).
 3. Freigeben: `sudo gatecontrol-agent share ssh --as <konto> --tmux` und – mit Desktop – `sudo gatecontrol-agent share desktop`. `sudo gatecontrol-agent code` zeigt den Code für die helfende Person, `sudo gatecontrol-agent status` den Zustand.
 
 - **SSH:** GateControl erzeugt für jedes Linux-Gerät einen eigenen Schlüssel im Tresor; der Agent trägt den öffentlichen Teil in `authorized_keys` des Kontos ein, gültig nur vom Server aus. Der **Host-Schlüssel** des Rechners wird bei der Anmeldung angeheftet – schon die erste Verbindung wird geprüft. Ist tmux da, läuft die Sitzung in tmux weiter, wenn die Verbindung abreißt.
@@ -379,7 +379,7 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 
 - **Linux-Gerät mit Agent in einer Zeile** (GateControl mit Version 12): einfügen, fertig. Dazu ein eigenes Konto als Vorgabe, siehe [Linux-Gerät mit Agent](#agent-code).
 - **Die Geräteliste aktualisiert sich selbst**, sobald sich an einem Gerät etwas ändert.
-- **„Mit Code …“** auf der Karte zeigt, wie du ein Gerät mit „Nur mit Code“ erreichst und wie du es am Gerät umstellst. „Ohne Code“ schaltet nur das Gerät selbst ein. Nach dem Sperren und Wieder-Erlauben mit dem Schloss ist das am Gerät noch einmal nötig.
+- **„Mit Code …“** auf der Karte zeigt, wie du ein Gerät mit „Nur mit Code“ erreichst und wie du es am Gerät umstellst. „Ohne Code“ schaltet das Gerät selbst ein. Einzige Ausnahme: Ein Administrator erzeugt den Code für sich selbst und wählt dabei „Ohne Code für Berechtigte“. Dann gilt das für sein Gerät schon ab der Anmeldung. Was ein anderer Administrator am Code ändert, zählt dafür nicht. Nach dem Sperren und Wieder-Erlauben mit dem Schloss ist das am Gerät noch einmal nötig.
 - **„VPN nicht verbunden“** steht auf der Karte, wenn ein Linux-Gerät sich zwar meldet, sein VPN aber fehlt (Agent ab 1.1.1). Der Grund steht dabei; der Agent stellt die Verbindung von selbst wieder her.
 - **Umstellen auf den GateControl-Schlüssel** zeigt „wird umgestellt“ und nennt den Grund, wenn es hängt. Meist hilft am Gerät `sudo systemctl enable --now gatecontrol-agent-ssh.path`.
 

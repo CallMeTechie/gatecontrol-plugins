@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { setup, ADMIN, MARC } = require('./helpers');
+const { setup, ADMIN, MARC, SABINE } = require('./helpers');
 const enroll = require('../server/enroll');
 const store = require('../server/store');
 
@@ -44,8 +44,8 @@ test('the one line: from GateControl, with the options; the single steps stay', 
     assert.equal((await adminReq('GET', 'devices')).features.oneLine, true);
     const e = (await adminReq('POST', 'enroll', { name: 'appserver', ssh: { own: true, tmux: true, install: true }, open: true })).enrollment;
     assert.deepEqual(e.options.ssh, { user: 'gcwartung', own: true, tmux: true, install: true });
-    assert.deepEqual(e.oneLine, { wget: `wget -qO- https://gate.example.test/agent.sh | sh -s -- ${e.code} --name appserver --open`,
-      curl: `curl -fsSL https://gate.example.test/agent.sh | sh -s -- ${e.code} --name appserver --open` });
+    assert.deepEqual(e.oneLine, { wget: `wget -qO- https://gate.example.test/agent.sh | GC_CODE=${e.code} sh -s -- --name appserver --open`,
+      curl: `curl -fsSL https://gate.example.test/agent.sh | GC_CODE=${e.code} sh -s -- --name appserver --open` });
     assert.match(e.command, /ssh account create gcwartung/);
     const u = (await adminReq('PUT', 'enroll/' + e.ticket, { ssh: { user: 'kim', tmux: false }, open: false })).enrollment;
     assert.match(u.oneLine.wget, / --user kim --name appserver --no-tmux$/);
@@ -61,15 +61,16 @@ test('without an https address there is no line, the steps as before', async () 
   try {
     const e = (await adminReq('POST', 'enroll', { name: 'pi', ssh: { own: true } })).enrollment;
     assert.equal(e.oneLine, null);
-    assert.match(e.command, /^sudo gatecontrol-agent enroll /);
+    assert.match(e.command, /\| sudo gatecontrol-agent enroll .* --code-stdin /);
   } finally { await host.close(); }
 });
 
 test('the single steps are one command: a password question of sudo cannot swallow the rest', () => {
   const c = enroll.command('https://gate.example.test', '7F3A-91C2-0B5D-E448', "Kim's PC", { ssh: { user: 'gcwartung', own: true, tmux: true, install: true }, desktop: false, open: true });
+  assert.match(c, /^printf '%s\\n' 7F3A-91C2-0B5D-E448 \| sudo /, 'the code is no argument of a program: not in the process list, not in the log of sudo');
   // a sudo that reads everything waiting on the terminal, an agent that only notes what it was asked
   const r = spawnSync('sh', { encoding: 'utf8', input: 'sudo() { cat >/dev/null; echo "$*"; }\nsleep() { :; }\n' + c + '\n' });
-  assert.deepEqual(r.stdout.trim().split('\n'), ["gatecontrol-agent enroll https://gate.example.test 7F3A-91C2-0B5D-E448 --name Kim's PC", 'gatecontrol-agent ssh account create gcwartung',
+  assert.deepEqual(r.stdout.trim().split('\n'), ["gatecontrol-agent enroll https://gate.example.test --code-stdin --name Kim's PC", 'gatecontrol-agent ssh account create gcwartung',
     'gatecontrol-agent share ssh --as gcwartung --tmux --install-tmux', 'gatecontrol-agent share open'], r.stderr);
 });
 
@@ -136,7 +137,7 @@ test('the pages: every state has a text, the list keeps up with the devices, no 
     for (const l of ['de', 'en']) { assert.ok(texts[l]['core.st.' + s], s); assert.ok(texts[l]['core.note.' + s], s); }
   }
   const js = fs.readFileSync(path.join(__dirname, '..', 'ui', 'devices.js'), 'utf8');
-  assert.match(js, /window\.GC\.on\('event', function \(ev\) \{ if \(ev && ev\.type === 'devices'\) refreshSoon\(400\)/);
+  assert.match(js, /window\.GC\.on\('event', function \(ev\) \{ if \(ev && ev\.type === 'devices'\) refreshSoon\(/);
   assert.match(js, /A\.code = \{ icon: 'code'/);
 });
 
@@ -175,4 +176,67 @@ test('no answer is not „the name does not resolve“', () => {
   assert.doesNotMatch(texts.de['error.unreachable'], /auflösen/);
   assert.match(texts.de['error.name_unresolved'], /auflösen/);
   for (const p of ['dns', 'interface', 'no_handshake']) for (const l of ['de', 'en']) assert.ok(texts[l]['vpn.note.' + p]);
+});
+
+test('„Ohne Code“ with the sign-in only by the choice of the very administrator the device belongs to', async () => {
+  const BOSS2 = { ...SABINE, role: 'admin' };
+  const put = (host, user, ticket, body) => host.request({ method: 'PUT', path: '/admin/enroll/' + ticket, body, user, lang: 'de' }).then((r) => ({ status: r.status || 200, ...r.json }));
+  const run = async (first, change, { redeemFirst = false, before = async () => {} } = {}) => {
+    const s = await start();
+    try {
+      const e = (await s.adminReq('POST', 'enroll', { name: 'appserver', ssh: { own: true }, open: first })).enrollment;
+      assert.equal('openBy' in e.options, false, 'who chose it is nobody\'s business on the page');
+      if (redeemFirst) s.host.remoteEnrollRedeem(e.ticket, { tokenDeviceId: '901', vpnIp: '10.8.0.53' });
+      const answers = [];
+      for (const [user, body] of change) answers.push(await put(s.host, user, e.ticket, body));
+      if (!redeemFirst) s.host.remoteEnrollRedeem(e.ticket, { tokenDeviceId: '901', vpnIp: '10.8.0.53' });
+      await before(s);
+      const r = await s.app(ADMIN, 'POST', '/host/register', REG());
+      const log = (await s.adminReq('GET', 'sessions/shares')).entries;
+      return { mode: r.host.shareMode, answers, log };
+    } finally { await s.host.close(); }
+  };
+  // another administrator switches it on: the command says so, the server does nothing by itself
+  let r = await run(false, [[BOSS2, { open: true }]]);
+  assert.equal(r.mode, 'code');
+  const changed = r.log.find((x) => x.type === 'remote_enroll_changed');
+  assert.deepEqual([changed.userId, changed.details.open], [BOSS2.id, true], 'the log names who did it');
+  // … also when the owner's page sends its unchanged form afterwards
+  assert.equal((await run(false, [[BOSS2, { open: true }], [ADMIN, { open: true, name: 'server' }]])).mode, 'code');
+  // the owner's own choice counts, whoever changes something else
+  r = await run(true, [[BOSS2, { open: true, name: 'server' }]]);
+  assert.equal(r.mode, 'open');
+  assert.equal(r.log.find((x) => x.type === 'remote_share_changed').userId, ADMIN.id);
+  assert.equal((await run(false, [[ADMIN, { open: true }]])).mode, 'open');
+  // off and on again by another one
+  assert.equal((await run(true, [[BOSS2, { open: false }], [BOSS2, { open: true }]])).mode, 'code');
+  // after the code was redeemed nothing changes any more
+  r = await run(false, [[ADMIN, { open: true }]], { redeemFirst: true });
+  assert.deepEqual([r.answers[0].status, r.answers[0].code, r.mode], [400, 'invalid', 'code']);
+});
+
+test('a device that says „code“ itself stays with it', async () => {
+  const { host, adminReq, app } = await start();
+  try {
+    const e = (await adminReq('POST', 'enroll', { name: 'appserver', ssh: { own: true }, open: true })).enrollment;
+    host.remoteEnrollRedeem(e.ticket, { tokenDeviceId: '901', vpnIp: '10.8.0.53' });
+    assert.equal((await app(ADMIN, 'POST', '/host/register', { ...REG(), shareMode: 'code' })).host.shareMode, 'code');
+    await app(ADMIN, 'PUT', '/host/share', { shareMode: 'open' });
+    assert.equal((await app(ADMIN, 'POST', '/host/register', { ...REG(), shareMode: 'code' })).host.shareMode, 'code');
+  } finally { await host.close(); }
+});
+
+test('a tunnel that comes and goes does not make every open page load the list again and again', async () => {
+  const { host, app } = await start();
+  try {
+    await app(ADMIN, 'POST', '/host/register', { ...REG(), vpn: { connected: true } });
+    const n = host.events.length;
+    for (let i = 0; i < 50; i++) await app(ADMIN, 'POST', '/host/state', { platform: 'linux', ssh: ssh(), vpn: { connected: i % 2 === 1, problem: 'dns' } });
+    const more = host.events.length - n;
+    assert.ok(more >= 1 && more <= 2, `${more} events`);
+  } finally { await host.close(); }
+  const js = fs.readFileSync(path.join(__dirname, '..', 'ui', 'devices.js'), 'utf8');
+  assert.match(js, /Math\.max\(400, LIVE_GAP_MS - \(Date\.now\(\) - S\.loadedAt\)\)/);
+  // the hints of a card in the portal: one of them, the first that fits
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'ui', 'portal.js'), 'utf8'), /host_rdp_off'\);\n    else if \(d\.vpnDown\)/);
 });

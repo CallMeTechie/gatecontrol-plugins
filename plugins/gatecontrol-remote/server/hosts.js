@@ -234,6 +234,19 @@ async function setAgentSsh(gc, user, id, b, now = Date.now()) {
   return devices.get(gc, d.id);
 }
 
+// A tunnel that comes and goes: every event makes the open pages load their list. One per device in this time is enough, they look
+// once a minute anyway.
+const VPN_NEWS_MS = 15000;
+const vpnToldOf = new WeakMap(); // gc → device id → when
+function vpnNews(gc, id, now) {
+  if (!vpnToldOf.has(gc)) vpnToldOf.set(gc, new Map());
+  const vpnTold = vpnToldOf.get(gc);
+  if (now - (vpnTold.get(id) || 0) < VPN_NEWS_MS) return false;
+  if (vpnTold.size > 5000) vpnTold.clear();
+  vpnTold.set(id, now);
+  return true;
+}
+
 const VPN_PROBLEMS = ['dns', 'interface', 'connecting', 'no_handshake'];
 
 /** 1.11: whether the agent's tunnel stands → { connected, problem, lastHandshake } — null for an agent that does not say. */
@@ -305,7 +318,8 @@ async function registerLinux(gc, req, now = Date.now()) {
   const vpn = agentVpnOf(b);
   if (!x.offered && !x.desktop && !rep) throw fail('invalid', { field: 'ssh' });
   const name = clip(b.name, 100) || 'Linux';
-  const shareMode = b.shareMode === 'open' ? 'open' : (b.shareMode === 'code' || b.shareMode == null ? null : undefined);
+  // 1.11: a device that names „code“ means it
+  const shareMode = b.shareMode === 'open' || b.shareMode === 'code' ? b.shareMode : (b.shareMode == null ? null : undefined);
   if (shareMode === undefined) throw fail('invalid', { field: 'shareMode' });
   const protocol = x.offered || !x.desktop ? 'ssh' : x.desktop.protocol;
   const port = x.offered || !x.desktop ? 22 : x.desktop.port;
@@ -360,7 +374,7 @@ async function registerLinux(gc, req, now = Date.now()) {
     d = await byToken(gc, dev.id);
   }
   // 1.8: the code of an administrator — „Mit Agent verbinden“ takes the device made by hand over
-  if (!before) d = await afterEnroll(gc, d, dev, user, x, now);
+  if (!before) d = await afterEnroll(gc, d, dev, user, x, now, shareMode === 'code');
   if (first) await log.write(gc, 'remote_host_registered', { device: d, userId: user.id, details: { platform: 'linux', ssh: x.offered, ...(x.desktop ? { desktop: x.desktop.kind } : {}) } }, now);
   await changed(gc, [d.id]);
   return { host: await linuxAnswer(gc, d), codeRequired: devices.connectMode(d) !== 'open' };
@@ -376,16 +390,17 @@ async function pinnedOf(gc, d) {
 }
 
 /** 1.8: a new Linux device of a ticket of the admin page → the device it is now (the old one when taken over). */
-async function afterEnroll(gc, d, dev, user, x, now) {
+async function afterEnroll(gc, d, dev, user, x, now, strict = false) {
   const enroll = require('./enroll');
   let en = null;
   try { en = await enroll.forToken(gc, dev.id, user.id, now); } catch (e) { gc.log.debug('enrollment lookup failed', (e && e.code) || 'error'); }
   if (!en) return d;
-  // 1.11: „Ohne Code für Berechtigte“ was chosen with the administrator's own code: it counts from the sign-in on, not only once
-  // the last command on the computer got through. A lock (allow_open) still wins; for another person's device its command decides.
-  if (enroll.opensOwn(en) && d.host.allowOpen && d.host.shareMode !== 'open') {
+  // 1.11: „Ohne Code für Berechtigte“ was chosen by the administrator the device belongs to, with a code of their own: it counts
+  // from the sign-in on, not only once the last command on the computer got through. A lock (allow_open) and a device that says
+  // „code“ itself win.
+  if (!strict && d.host.allowOpen && d.host.shareMode !== 'open' && await enroll.opensOwn(gc, en)) {
     await store.run(gc, "UPDATE devices SET share_mode = 'open' WHERE id = ?", [d.id]);
-    await log.write(gc, 'remote_share_changed', { device: d, userId: user.id, details: { shareMode: 'open', by: 'enroll' } }, now);
+    await log.write(gc, 'remote_share_changed', { device: d, userId: en.owner_user_id, details: { shareMode: 'open', by: 'enroll' } }, now);
     d = await devices.get(gc, d.id);
   }
   const old = en.adopt_device_id ? await devices.get(gc, en.adopt_device_id) : null;
@@ -642,7 +657,7 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
     if (offered && !(d2.config.agent_ssh && coreV11(gc))) { await sshKeyFor(gc, d2, sshUser, d.host.sshUser); d2 = await devices.get(gc, d.id); }
   }
   if (rep) d2 = await reportCore(gc, d2, rep, now);
-  if (sshChanged || vpnChanged || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
+  if (sshChanged || (vpnChanged && vpnNews(gc, d.id, now)) || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
   return { shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, pending: await support.pendingFor(gc, d2, now), ...(rep || d2.config.agent_ssh ? { ssh: await sshAnswer(gc, d2) } : {}) };
 }
 
