@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.0
+
+Mindestversion unverändert **GateControl 1.300.1**. Der KI-Assistent nutzt das erst mit einem GateControl, das `assistantActions` kennt; ältere
+übergehen den Abschnitt.
+
+- **Der KI-Assistent kann einen Linux-Server aufnehmen:** Aktion `linux_device` in `plugin.json` (`assistantActions`) und der Hook
+  `assistantAction` (`server/assistant.js`). Freigabe, „Bist du es?“, Befehl, Not-Aus und das Sperren macht GateControl, das Plugin
+  erzeugt den Code und sagt, wann sich das Gerät mit seinem Konto angemeldet hat. Das Gerät gehört der Person, die den Plan
+  freigegeben hat. „Ohne Code für Berechtigte“ gilt nur, wenn sie es selbst gewählt hat und sich den Befehl selbst anzeigen lässt.
+- Wird der Schritt zurückgenommen, ist das Gerät ausgeschaltet, nicht gelöscht (`remote_assistant_closed`).
+
 ## 1.11.0
 
 Mindestversion unverändert **GateControl 1.300.1**. Der Befehl in einer Zeile braucht `gc.remote` **Version 12**
