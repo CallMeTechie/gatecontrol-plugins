@@ -15,6 +15,7 @@
 //   GET    admin/enroll            { enrollments } — the codes not registered yet (placeholders of the list, 24 hours)
 //   GET    admin/enroll/<ticket>   { enrollment } with the live state
 //   PUT    admin/enroll/<ticket>   { name?, ssh?, desktop?, open? } — the options of the command (the code stays), only while it waits
+//                                  and only by whom made the code (forbidden)
 //   DELETE admin/enroll/<ticket>   the code is revoked, the placeholder goes
 //   POST   admin/enroll/<ticket>/merge | keep   another host key than the pinned one: merge anyway or keep two devices
 //
@@ -220,9 +221,11 @@ async function get(gc, ticket, now = Date.now()) {
   return view(gc, await refresh(gc, await row(gc, ticket), now), now);
 }
 
-/** PUT admin/enroll/<ticket> — the options of the command; the code stays. Once it is redeemed nothing changes any more. */
+/** PUT admin/enroll/<ticket> — the options of the command; the code stays. Only by whom made it, only until it is redeemed. */
 async function update(gc, user, ticket, b, now = Date.now()) {
   const r = await refresh(gc, await row(gc, ticket), now);
+  // the line is pasted by whom made it, in the belief that it says what they chose: nobody else changes it (they may make their own)
+  if (r.created_by !== user.id) throw fail('forbidden', { field: 'createdBy' });
   if (r.state !== 'waiting' || now > r.expires_at) throw fail('invalid', { field: 'state' });
   const x = b && typeof b === 'object' ? b : {};
   const before = parse(r.options, { ssh: null, desktop: false, open: false });

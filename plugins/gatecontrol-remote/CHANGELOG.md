@@ -11,8 +11,8 @@ Mindestversion unverändert **GateControl 1.300.1**. Der Befehl in einer Zeile b
 - **Eigenes Konto als Vorgabe:** `gcwartung`, ohne Passwort und ohne Administratorrechte (`ssh.own`). Ein vorhandenes Konto
   ist wählbar, nie root.
 - **„Ohne Code für Berechtigte“ kommt zuverlässig an:** Erzeugt ein Administrator den Code für sich selbst und wählt es dabei
-  selbst, gilt es ab der Anmeldung des Geräts. Was ein anderer am Code ändert, steht nur im Befehl und im Protokoll
-  (`remote_enroll_changed`). Ein eingelöster Code lässt sich nicht mehr ändern. Die einzelnen Schritte sind jetzt ein zusammenhängender Befehl; vorher konnte die Passwortfrage von sudo die
+  selbst, gilt es ab der Anmeldung des Geräts. Ändern kann einen Code nur, wer ihn erzeugt hat, und nur bis er
+  eingelöst ist; das steht im Protokoll (`remote_enroll_changed`). Die einzelnen Schritte sind jetzt ein zusammenhängender Befehl; vorher konnte die Passwortfrage von sudo die
   folgenden Zeilen verschlucken. „Ohne tmux“ wird richtig übergeben (`--tmux=false`).
 - **Die Geräteliste aktualisiert sich selbst** (Ereignis `devices`, dazu einmal pro Minute, nie unter einem offenen Dialog).
   Vorher blieb sie stehen, bis jemand die Seite neu lud.
