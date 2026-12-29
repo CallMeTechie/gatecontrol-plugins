@@ -234,17 +234,24 @@ async function setAgentSsh(gc, user, id, b, now = Date.now()) {
   return devices.get(gc, d.id);
 }
 
-// A tunnel that comes and goes: every event makes the open pages load their list. One per device in this time is enough, they look
-// once a minute anyway.
+// A tunnel that comes and goes: every event makes the open pages load their list. The first change is told at once, what follows
+// within this time together at its end — so the pages always end up with the last state.
 const VPN_NEWS_MS = 15000;
-const vpnToldOf = new WeakMap(); // gc → device id → when
+const vpnToldOf = new WeakMap(); // gc → device id → { at, timer }
 function vpnNews(gc, id, now) {
   if (!vpnToldOf.has(gc)) vpnToldOf.set(gc, new Map());
-  const vpnTold = vpnToldOf.get(gc);
-  if (now - (vpnTold.get(id) || 0) < VPN_NEWS_MS) return false;
-  if (vpnTold.size > 5000) vpnTold.clear();
-  vpnTold.set(id, now);
-  return true;
+  const told = vpnToldOf.get(gc);
+  const t = told.get(id);
+  if (!t || now - t.at >= VPN_NEWS_MS) {
+    if (told.size > 5000) told.clear();
+    told.set(id, { at: now, timer: null });
+    return true;
+  }
+  if (!t.timer) {
+    t.timer = setTimeout(() => { t.timer = null; t.at = Date.now(); changed(gc, [id]).catch(() => {}); }, VPN_NEWS_MS - (now - t.at));
+    if (t.timer.unref) t.timer.unref();
+  }
+  return false;
 }
 
 const VPN_PROBLEMS = ['dns', 'interface', 'connecting', 'no_handshake'];

@@ -226,14 +226,19 @@ test('a device that says „code“ itself stays with it', async () => {
   } finally { await host.close(); }
 });
 
-test('a tunnel that comes and goes does not make every open page load the list again and again', async () => {
+test('a tunnel that comes and goes does not make every open page load the list again and again', async (t) => {
   const { host, app } = await start();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await app(ADMIN, 'POST', '/host/register', { ...REG(), vpn: { connected: true } });
     const n = host.events.length;
     for (let i = 0; i < 50; i++) await app(ADMIN, 'POST', '/host/state', { platform: 'linux', ssh: ssh(), vpn: { connected: i % 2 === 1, problem: 'dns' } });
     const more = host.events.length - n;
-    assert.ok(more >= 1 && more <= 2, `${more} events`);
+    assert.equal(more, 1, 'the first change at once');
+    t.mock.timers.tick(15000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(host.events.length - n, 2, 'the last state once at the end');
+    t.mock.timers.reset();
   } finally { await host.close(); }
   const js = fs.readFileSync(path.join(__dirname, '..', 'ui', 'devices.js'), 'utf8');
   assert.match(js, /Math\.max\(400, LIVE_GAP_MS - \(Date\.now\(\) - S\.loadedAt\)\)/);
