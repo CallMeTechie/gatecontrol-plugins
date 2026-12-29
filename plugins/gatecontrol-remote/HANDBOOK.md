@@ -385,7 +385,7 @@ The right is checked again on every connect.
 
 - **Linux device with agent in one line** (GateControl with version 12): paste it, done. With an account of its own by default, see [Linux device with agent](#agent-code).
 - **The device list keeps itself up to date** as soon as something changes at a device.
-- **“With a code …”** on the card shows how to reach a device with “Code only” and how to switch it at the device. The device itself switches “without a code” on. The only exception: an administrator makes the code for themselves and chooses “Without a code for permitted people”. Then it counts for their device from the sign-in on. What another administrator changes at the code does not count for that. After locking and allowing it again with the lock, that is needed at the device once more.
+- **“With a code …”** on the card shows how to reach a device with “Code only” and how to switch it at the device. The device itself switches “without a code” on. The only exception: an administrator makes the code for themselves and chooses “Without a code for permitted people”. Then it counts for their device from the sign-in on. Only the person who made a code can change it. After locking and allowing it again with the lock, that is needed at the device once more.
 - **“VPN not connected”** is on the card when a Linux device reports but its VPN is missing (agent 1.1.1 or later). The reason is next to it; the agent restores the connection by itself.
 - **Switching to the GateControl key** shows “being switched” and names the reason when it hangs. Mostly `sudo systemctl enable --now gatecontrol-agent-ssh.path` at the device helps.
 

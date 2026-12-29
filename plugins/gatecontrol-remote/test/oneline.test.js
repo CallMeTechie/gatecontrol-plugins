@@ -196,20 +196,20 @@ test('„Ohne Code“ with the sign-in only by the choice of the very administra
       return { mode: r.host.shareMode, answers, log };
     } finally { await s.host.close(); }
   };
-  // another administrator switches it on: the command says so, the server does nothing by itself
-  let r = await run(false, [[BOSS2, { open: true }]]);
+  // the line belongs to whom made it: another administrator changes nothing in it, neither before the owner copies it nor after
+  let r = await run(false, [[BOSS2, { open: true, ssh: { user: 'kim' } }], [ADMIN, { name: 'server' }]]);
+  assert.deepEqual([r.answers[0].status, r.answers[0].code], [403, 'forbidden']);
+  assert.deepEqual([r.answers[1].status, r.answers[1].enrollment.oneLine.wget.split(' -- ')[1]], [200, '--name server'], 'the line of the owner is as chosen');
   assert.equal(r.mode, 'code');
-  const changed = r.log.find((x) => x.type === 'remote_enroll_changed');
-  assert.deepEqual([changed.userId, changed.details.open], [BOSS2.id, true], 'the log names who did it');
-  // … also when the owner's page sends its unchanged form afterwards
-  assert.equal((await run(false, [[BOSS2, { open: true }], [ADMIN, { open: true, name: 'server' }]])).mode, 'code');
-  // the owner's own choice counts, whoever changes something else
-  r = await run(true, [[BOSS2, { open: true, name: 'server' }]]);
+  assert.equal(r.log.some((x) => x.type === 'remote_enroll_changed'), false);
+  r = await run(true, [[BOSS2, { open: false }]]);
+  assert.deepEqual([r.answers[0].code, r.mode], ['forbidden', 'open']);
+  // the owner's own choice counts, and the log names who made it
+  r = await run(false, [[ADMIN, { open: true }]]);
   assert.equal(r.mode, 'open');
   assert.equal(r.log.find((x) => x.type === 'remote_share_changed').userId, ADMIN.id);
-  assert.equal((await run(false, [[ADMIN, { open: true }]])).mode, 'open');
-  // off and on again by another one
-  assert.equal((await run(true, [[BOSS2, { open: false }], [BOSS2, { open: true }]])).mode, 'code');
+  const changed = r.log.find((x) => x.type === 'remote_enroll_changed');
+  assert.deepEqual([changed.userId, changed.details.open], [ADMIN.id, true]);
   // after the code was redeemed nothing changes any more
   r = await run(false, [[ADMIN, { open: true }]], { redeemFirst: true });
   assert.deepEqual([r.answers[0].status, r.answers[0].code, r.mode], [400, 'invalid', 'code']);
