@@ -39,6 +39,7 @@ const ALL = Object.freeze({ rdp: true, ssh: true, support: true, share: true });
 const CACHE_MS = 30000;
 let groupCache = new Map();
 
+/** Forget the groups — also an answer that is still on its way (it goes into the old map). */
 function reset() { groupCache = new Map(); }
 
 /**
@@ -46,7 +47,8 @@ function reset() { groupCache = new Map(); }
  * again the next time; `strict` (recheck.js) throws instead, so a hiccup ends no session.
  */
 async function groupsOf(gc, userId, now = Date.now(), { strict = false } = {}) {
-  const c = groupCache.get(userId);
+  const cache = groupCache;
+  const c = cache.get(userId);
   if (c && now - c.at < CACHE_MS) return c.ids;
   let ids = [];
   try {
@@ -56,8 +58,8 @@ async function groupsOf(gc, userId, now = Date.now(), { strict = false } = {}) {
     if (strict) throw e;
     return [];
   }
-  groupCache.set(userId, { at: now, ids });
-  if (groupCache.size > 2000) groupCache.delete(groupCache.keys().next().value);
+  cache.set(userId, { at: now, ids });
+  if (cache.size > 2000) cache.delete(cache.keys().next().value);
   return ids;
 }
 

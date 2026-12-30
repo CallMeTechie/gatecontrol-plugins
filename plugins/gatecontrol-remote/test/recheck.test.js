@@ -172,6 +172,75 @@ run('a shared screen: the helper loses the right, the phone hears it; a waiting 
   assert.equal((await s.adminReq('GET', 'sessions/shares')).entries.filter((e) => e.type === 'remote_screen_ended').length, 1, 'once in the protocol');
 });
 
+run('a phone is switched off and renamed like any device; its app no longer to be operated ends a session that controls', async (s) => {
+  const reg = (control) => s.app(LEA, PHONE, 'POST', '/host/register', { platform: 'android', name: 'Pixel', appVersion: '1', screen: { view: true, control } });
+  const id = (await reg(true)).host.deviceId;
+  await s.adminReq('PUT', 'rights/user/' + MARC.id, { support: true });
+  const watch = async (mode) => {
+    const { code } = await s.app(LEA, PHONE, 'POST', '/host/code');
+    const rq = (await s.req(MARC, 'POST', '/code/redeem', { code, mode: 'control', via: 'browser' })).request.id;
+    await s.app(LEA, PHONE, 'POST', '/host/requests/' + rq, { decision: 'allow', mode });
+    const ref = (await s.req(MARC, 'POST', `/requests/${rq}/connect`, {})).session.ref;
+    await s.host.remoteScreenStart(ref, { via: 'browser' });
+    return ref;
+  };
+  // as the page sends it: every field of the editor
+  const dev = (await s.adminReq('GET', 'devices/' + id)).device;
+  const named = await s.adminReq('PUT', 'devices/' + id, { name: 'Leas Handy', protocol: 'screen', enabled: true, config: { host: '', port: 0, notes: 'blau' } });
+  assert.equal(named.ok, true, JSON.stringify(named));
+  assert.deepEqual([named.device.name, named.device.protocol, named.device.config.notes, named.device.config.host], ['Leas Handy', 'screen', 'blau', dev.config.host]);
+  let [ctl, view] = [await watch('control'), null];
+  await reg(false);
+  s.gone(ctl, 'access_revoked');
+  await reg(true);
+  view = await watch('view');
+  await reg(false);
+  s.stays(view);
+  await reg(true);
+  await s.host.remoteScreenEnd(view, 'viewer');
+  ctl = await watch('control');
+  await s.host.remoteScreenMode(ctl, 'service_off');
+  await reg(false);
+  s.stays(ctl); // the phone went down to view itself
+  const off = await s.adminReq('POST', `devices/${id}/toggle`);
+  assert.equal(off.ok, true, JSON.stringify(off));
+  assert.equal(off.device.enabled, false);
+  s.gone(ctl, 'device_blocked');
+  // a device made by hand still needs an address
+  assert.equal((await s.adminReq('POST', 'devices', { name: 'x', protocol: 'ssh', config: { port: 22 } })).code, 'invalid');
+});
+
+run('the desktop of a Linux device goes on when its owner shares SSH as well', async (s) => {
+  const desk = () => ({ ...LINUX({ offered: false, user: '' }) });
+  const id = (await s.app(LEA, PI, 'POST', '/host/register', desk())).host.deviceId;
+  await s.adminReq('PUT', 'rights/user/' + MARC.id, { rdp: true });
+  await s.adminReq('PUT', `devices/${id}/access`, { users: [LEA.id, MARC.id], groups: [] });
+  const p = s.req(MARC, 'POST', `/devices/${id}/connect`, {});
+  let row = null;
+  for (let i = 0; i < 100 && !row; i++) { row = await store.one(s.host.gc, "SELECT session_key FROM firewall WHERE state = 'pending'"); await new Promise((r) => setTimeout(r, 10)); }
+  await s.app(LEA, PI, 'POST', '/host/firewall', { sessionKey: row.session_key, state: 'open' });
+  const ref = (await p).session.ref;
+  await s.app(LEA, PI, 'POST', '/host/register', LINUX());
+  await s.host.tick();
+  s.stays(ref);
+  await s.adminReq('PUT', 'rights/user/' + MARC.id, { rdp: false });
+  s.gone(ref, 'access_revoked');
+});
+
+test('groups asked before a change and answered after it are not kept', async () => {
+  const rights = require('../server/rights');
+  let answer;
+  const gc = (list) => ({ groups: { list }, log: { debug() {} } });
+  rights.reset();
+  const slow = rights.groupsOf(gc(() => new Promise((r) => { answer = r; })), 2);
+  await new Promise((r) => setImmediate(r));
+  rights.reset();
+  answer([{ id: 10 }]);
+  await slow;
+  assert.deepEqual(await rights.groupsOf(gc(async () => []), 2), []);
+  rights.reset();
+});
+
 run('Remote Desktop on a PC "Ohne Code": the firewall closes, browser and app', async (s) => {
   const id = (await s.app(LEA, PC, 'POST', '/host/register', { name: 'PC', edition: 'pro', rdp: { available: true, enabled: true, port: 3389 }, shareMode: 'open' })).host.deviceId;
   await s.adminReq('PUT', 'rights/user/' + MARC.id, { rdp: true });

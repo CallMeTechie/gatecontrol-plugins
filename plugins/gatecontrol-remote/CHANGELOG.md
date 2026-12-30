@@ -13,6 +13,9 @@ Mindestversion jetzt **GateControl 1.372.1** (`gc.remote` Version 13).
 - **Verlauf** nennt die Gründe „Zugang entzogen“, „Gerät gesperrt oder entfernt“ und „in GateControl abgemeldet“.
 - **Firewall und Bildschirm schließen mit der Sitzung:** GateControl nennt das Ticket einer Sitzung nur beim Start. Das Plugin merkt es sich
   jetzt, sonst blieb die Regel am PC nach einer Browser-Sitzung bis zu 8 Stunden offen.
+- **Handys lassen sich auf der Admin-Seite ausschalten und umbenennen.** Bisher scheiterte das an der fehlenden Adresse. Was App oder Agent
+  meldet (Adresse, Port, Protokoll), ändert die Seite bei diesen Geräten nicht.
+- **Kann die App eines Handys nicht mehr gesteuert werden,** endet eine Sitzung, die steuert. „Nur ansehen“ am Handy stuft wie bisher nur herab.
 - **„gesperrt“ statt „aus“** bei Geräten, die der KI-Assistent beim Zurücknehmen eines Schritts ausgeschaltet hat.
 
 ## 1.12.1

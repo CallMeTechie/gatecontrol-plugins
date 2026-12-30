@@ -95,6 +95,9 @@ async function whyRequest(gc, read, r) {
   if (!d || !d.enabled) return BLOCKED;
   if (!d.host || !d.host.registered) return REVOKED;
   if (r.kind === 'screen' && !devices.screenOffered(d)) return REVOKED;
+  // the app can no longer be operated. (The person's "Nur ansehen" comes over the relay, the request is "view" then.)
+  // GateControl offers a plugin no way down to view, so the session ends; a new request may watch.
+  if (r.kind === 'screen' && r.state === 'allowed' && r.mode === 'control' && !devices.screenCanControl(gc, d)) return REVOKED;
   const user = await read.user(r.helper_user_id);
   return user && (await mayAsk(gc, read, user, d)) ? null : REVOKED;
 }
@@ -108,7 +111,11 @@ async function whyRule(gc, read, f) {
   const user = await read.user(f.helper_user_id);
   if (!user) return REVOKED;
   if (f.request_id) return (await mayAsk(gc, read, user, d)) ? null : REVOKED;
-  return devices.connectMode(d) === 'open' && (await mayUse(gc, read, user, d, { tokenId: f.helper_token_id })) ? null : REVOKED;
+  if (devices.connectMode(d) !== 'open') return REVOKED;
+  // a desktop: measured by its own protocol too — SSH that the owner shares later makes the device an SSH device, but not this session
+  const desktop = { ...d, protocol: devices.isLinux(d) && d.host.desktop ? d.host.desktop.protocol : 'rdp' };
+  const o = { tokenId: f.helper_token_id };
+  return (await mayUse(gc, read, user, desktop, o)) || (await mayUse(gc, read, user, d, o)) ? null : REVOKED;
 }
 
 /** Remember a ticket of gc.remote.session. */
