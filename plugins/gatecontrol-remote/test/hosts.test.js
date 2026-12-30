@@ -243,14 +243,14 @@ test('"Ohne Code für Berechtigte": direct for people with right and access, nev
     assert.equal(r2.ok, true, JSON.stringify(r2));
     assert.equal(lastSignal(host, 'remote.firewall.open').data.allow, '10.8.0.62');
     assert.deepEqual([r2.connection.host, r2.connection.port, r2.connection.credential_mode], ['10.8.0.61', 3389, 'none']);
-    // the administrator locks "ohne Code": back to the code
+    // the administrator locks "ohne Code": back to the code, and what ran without one ends (1.13)
+    const before = signals(host, 'remote.firewall.close').length;
     await adminReq('POST', 'devices/' + h.deviceId + '/allow-open', { allowOpen: false });
     assert.equal((await req(SABINE, 'POST', '/devices/' + h.deviceId + '/connect')).code, 'code_required');
     assert.equal((await app(MARC, PC, 'PUT', '/host/share', { shareMode: 'open' })).code, 'not_allowed');
     // the administrator, too, needs the code for a PC
     assert.equal((await adminReq('POST', 'devices/' + h.deviceId + '/connect', {})).code, 'code_required');
     // the switch goes off: abgemeldet, rules close, gone from the portal
-    const before = signals(host, 'remote.firewall.close').length;
     assert.equal((await app(MARC, PC, 'DELETE', '/host')).removed, true);
     assert.ok(signals(host, 'remote.firewall.close').length > before);
     const d = (await adminReq('GET', 'devices/' + h.deviceId)).device;

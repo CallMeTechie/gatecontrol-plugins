@@ -454,6 +454,7 @@ async function adopt(gc, old, fresh, userId, now = Date.now()) {
     await store.run(gc, `UPDATE devices SET ${HOST_COLS.map((k) => k + ' = ?').join(', ')}, protocol = ?, config = ?, credential = ?, credential_unreadable = 0, listener = NULL,
       listener_error = NULL, updated_at = ? WHERE id = ?`, [...HOST_COLS.map((k) => (nr[k] === undefined ? null : nr[k])), nr.protocol, JSON.stringify(config), nr.credential || null, now, old.id]);
     await store.run(gc, 'UPDATE sessions SET device_id = ? WHERE device_id = ?', [old.id, fresh.id]);
+    await store.run(gc, 'UPDATE tickets SET device_id = ? WHERE device_id = ?', [old.id, fresh.id]);
     // a device shared with some people: its new owner keeps seeing it
     if ((access.users.length || access.groups.length) && !access.users.includes(nr.owner_user_id)) {
       await store.run(gc, "INSERT OR IGNORE INTO device_access (device_id, kind, principal_id) VALUES (?, 'user', ?)", [old.id, nr.owner_user_id]);

@@ -41,14 +41,21 @@ let groupCache = new Map();
 
 function reset() { groupCache = new Map(); }
 
-/** The groups of a person (with the ones above their subgroups) — [] without gc.groups. */
-async function groupsOf(gc, userId, now = Date.now()) {
+/**
+ * The groups of a person (with the ones above their subgroups) — [] without gc.groups. When they cannot be read: none, asked
+ * again the next time; `strict` (recheck.js) throws instead, so a hiccup ends no session.
+ */
+async function groupsOf(gc, userId, now = Date.now(), { strict = false } = {}) {
   const c = groupCache.get(userId);
   if (c && now - c.at < CACHE_MS) return c.ids;
   let ids = [];
   try {
     if (gc.groups && typeof gc.groups.list === 'function') ids = ((await gc.groups.list({ userId, includeInherited: true })) || []).map((g) => g.id).filter(Number.isSafeInteger);
-  } catch (e) { gc.log.debug('groups unavailable', (e && e.code) || 'error'); }
+  } catch (e) {
+    gc.log.debug('groups unavailable', (e && e.code) || 'error');
+    if (strict) throw e;
+    return [];
+  }
   groupCache.set(userId, { at: now, ids });
   if (groupCache.size > 2000) groupCache.delete(groupCache.keys().next().value);
   return ids;
@@ -57,11 +64,11 @@ async function groupsOf(gc, userId, now = Date.now()) {
 const rowValue = (v) => (v == null ? null : v === 1 || v === true);
 
 /** Effective rights → { rdp, ssh, support, share, source: { key: 'admin'|'person'|'group'|'default' } } */
-async function of(gc, user) {
+async function of(gc, user, o = {}) {
   if (!user || !Number.isSafeInteger(user.id)) return { rdp: false, ssh: false, support: false, share: false, recording: null, source: {} };
   if (user.role === 'admin') return { ...ALL, recording: null, source: { ...Object.fromEntries(KEYS.map((k) => [k, 'admin'])), recording: 'admin' } };
   const own = await store.one(gc, "SELECT * FROM rights WHERE kind = 'user' AND principal_id = ?", [user.id]);
-  const groups = await groupsOf(gc, user.id);
+  const groups = await groupsOf(gc, user.id, undefined, o);
   const rows = groups.length
     ? await store.all(gc, `SELECT * FROM rights WHERE kind = 'group' AND principal_id IN (${store.marks(groups.length)})`, groups)
     : [];
@@ -103,7 +110,7 @@ async function canReach(gc, user, access, o = {}) {
     if (!user || !Number.isSafeInteger(user.id)) return false;
     if (a.users.includes(user.id)) return true;
     if (!a.groups.length) return false;
-    const mine = await groupsOf(gc, user.id);
+    const mine = await groupsOf(gc, user.id, undefined, o);
     return a.groups.some((g) => mine.includes(g));
   }
   if (a.tokens.length) return o.tokenId != null && a.tokens.includes(Number(o.tokenId));
@@ -118,7 +125,7 @@ async function mayUse(gc, user, device, access, o = {}) {
   if (!device || !device.enabled) return false;
   const a = access || { users: [], groups: [], tokens: [] };
   if (!user || !Number.isSafeInteger(user.id)) return o.tokenId != null && !a.users.length && !a.groups.length && a.tokens.includes(Number(o.tokenId));
-  const r = o.rights || await of(gc, user);
+  const r = o.rights || await of(gc, user, o);
   if (!r[rightFor(device.protocol)]) return false;
   return canReach(gc, user, a, o);
 }

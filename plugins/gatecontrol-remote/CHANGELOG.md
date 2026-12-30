@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.13.0
+
+Mindestversion jetzt **GateControl 1.372.1** (`gc.remote` Version 13).
+
+- **Wird der Zugang entzogen, enden offene Sitzungen sofort:** Recht oder Freigabe weg, Gerät ausgeschaltet oder gelöscht, Person nicht mehr in
+  der Gruppe, „Ohne Code“ aus oder gesperrt, SSH am Linux-Gerät nicht mehr freigegeben (`server/recheck.js`). Das gilt für Terminal, RDP/VNC im
+  Browser, geteilte Bildschirme und die Firewall-Regeln der Windows-PCs, auch für noch nicht geöffnete Tickets. Geprüft wird nach jeder
+  Änderung, beim Hook `groupsChanged` und einmal je Hintergrundlauf.
+- **Jede Sitzung wird an dem gemessen, was sie erlaubt hat** (Migration 011, `tickets`): Eine am Gerät mit Code bestätigte Sitzung läuft
+  weiter, wenn sich nur Freigabe oder „Ohne Code“ ändern. Sind die Gruppen gerade nicht lesbar, endet nichts.
+- **Verlauf** nennt die Gründe „Zugang entzogen“, „Gerät gesperrt oder entfernt“ und „in GateControl abgemeldet“.
+- **Firewall und Bildschirm schließen mit der Sitzung:** GateControl nennt das Ticket einer Sitzung nur beim Start. Das Plugin merkt es sich
+  jetzt, sonst blieb die Regel am PC nach einer Browser-Sitzung bis zu 8 Stunden offen.
+- **„gesperrt“ statt „aus“** bei Geräten, die der KI-Assistent beim Zurücknehmen eines Schritts ausgeschaltet hat.
+
 ## 1.12.1
 
 Mindestversion unverändert **GateControl 1.300.1**.

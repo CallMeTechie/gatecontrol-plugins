@@ -75,9 +75,9 @@ async function onEvent(gc, ev, now = Date.now()) {
     const rec = REC_RE.test(String(ev.recordingId || '')) ? ev.recordingId : null;
     await store.tx(gc, async () => {
       if (await store.one(gc, 'SELECT id FROM sessions WHERE host_session_id = ?', [ev.sessionId])) return;
-      await store.run(gc, `INSERT INTO sessions (id, device_id, device_name, user_id, status, protocol, mode, via, started_at, host_session_id, engine, recording_id)
-        VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
-      [await nextId(gc), deviceId || 0, d ? d.name : null, ev.userId || null, ev.protocol || 'rdp', ev.mode || 'control', via, started, ev.sessionId, engine, rec]);
+      await store.run(gc, `INSERT INTO sessions (id, device_id, device_name, user_id, status, protocol, mode, via, started_at, host_session_id, engine, recording_id, ref)
+        VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [await nextId(gc), deviceId || 0, d ? d.name : null, ev.userId || null, ev.protocol || 'rdp', ev.mode || 'control', via, started, ev.sessionId, engine, rec, typeof ev.ref === 'string' ? ev.ref : null]);
     });
     return;
   }
@@ -94,6 +94,13 @@ async function onEvent(gc, ev, now = Date.now()) {
     await store.run(gc, "UPDATE sessions SET status = 'ended', ended_at = ?, duration_seconds = ?, end_reason = ? WHERE id = ? AND status = 'active'",
       [ended, dur, String(ev.reason || (ev.phase === 'abort' ? 'aborted' : 'normal')).slice(0, 40), row.id]);
   }
+}
+
+/** 1.13: GateControl names the ticket of a session at its start only — the event of its end with the ticket. */
+async function withRef(gc, ev) {
+  if (!ev || typeof ev.ref === 'string' || !Number.isSafeInteger(ev.sessionId)) return ev;
+  const row = await store.one(gc, 'SELECT ref FROM sessions WHERE host_session_id = ?', [ev.sessionId]);
+  return row && row.ref ? { ...ev, ref: row.ref } : ev;
 }
 
 /** An app reports a session start (POST /api/v1/client/rdp/:id/session) → { id, status, started_at } */
@@ -223,4 +230,4 @@ async function activeCounts(gc) {
   return m;
 }
 
-module.exports = { onEvent, nativeStart, heartbeat, nativeEnd, sweep, reconcile, list, csv, purge, activeCounts, devIdOf, nextId, FIRST_OWN_ID };
+module.exports = { onEvent, withRef, nativeStart, heartbeat, nativeEnd, sweep, reconcile, list, csv, purge, activeCounts, devIdOf, nextId, FIRST_OWN_ID };

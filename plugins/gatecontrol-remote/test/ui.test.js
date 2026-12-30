@@ -72,7 +72,7 @@ describe('pages and texts', () => {
       const want = new RegExp('(?:^|;)' + prop + ':max\\(300px,calc\\(var\\(--gc-viewport-height,100vh\\) - ' + off + 'px\\)\\)');
       assert.ok(rules.some((r) => want.test(r)), sel);
     }
-    assert.equal(require('../plugin.json').gatecontrol, '>=1.300.1');
+    assert.equal(require('../plugin.json').gatecontrol, '>=1.372.1');
   });
 
   it('1.7.1: the Linux set-up names the fixed download links of the agent, no placeholders', () => {
@@ -130,7 +130,7 @@ describe('pages and texts', () => {
   it('plugin.json: the permissions of the contract, an own licence, the profile section', () => {
     const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     assert.equal(m.id, 'gatecontrol-remote');
-    assert.equal(m.version, '1.12.1');
+    assert.equal(m.version, '1.13.0');
     assert.equal(m.name.de, 'Fernzugriff');
     assert.equal(m.permissions.remote, true);
     assert.equal(m.license.required, true);

@@ -87,9 +87,11 @@
     if (m < 60) return T('dur.m', { n: m });
     return T('dur.hm', { h: Math.floor(m / 60), m: m % 60 });
   }
+  /** A device that is switched off; 1.13: „gesperrt“ when the KI-Assistent locked it (a step taken back). */
+  function offText(d) { return T(d.config && d.config.assistant_closed ? 'state.locked' : 'state.disabled'); }
   /** State of a device: online / offline / not checked, maintenance */
   function stateBadge(d) {
-    if (d.enabled === false) return el('span', { class: 'rm-badge', text: T('state.disabled') });
+    if (d.enabled === false) return el('span', { class: 'rm-badge', text: offText(d) });
     if (d.maintenance) return el('span', { class: 'rm-badge', 'data-tone': 'warn', text: T('state.maintenance') });
     var on = d.online != null ? d.online : (d.status ? d.status.online : null);
     if (on === true) return el('span', { class: 'rm-badge', 'data-tone': 'good', text: T('state.online') });
@@ -467,6 +469,6 @@
     return dlg;
   }
 
-  window.RM = { CTX: CTX, T: T, $: $, el: el, clear: clear, api: api, toast: toast, warn: warn, errText: errText, dialog: dialog, confirmDialog: confirmDialog, when: when, ago: ago, duration: duration, stateBadge: stateBadge, protoBadge: protoBadge, openSession: openSession,
+  window.RM = { CTX: CTX, T: T, $: $, el: el, clear: clear, api: api, toast: toast, warn: warn, errText: errText, dialog: dialog, confirmDialog: confirmDialog, when: when, ago: ago, duration: duration, offText: offText, stateBadge: stateBadge, protoBadge: protoBadge, openSession: openSession,
     icon: icon, iconBtn: iconBtn, menu: menu, closeMenu: closeMenu, sheet: sheet, bigDialog: bigDialog, copy: copy, ask: ask, tmuxDialog: tmuxDialog, hideTip: hideTip };
 })();

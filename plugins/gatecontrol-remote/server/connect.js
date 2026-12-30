@@ -16,6 +16,7 @@ const devices = require('./devices');
 const rights = require('./rights');
 const { TMUX_RE } = require('./devices');
 const maintenance = require('./maintenance');
+const recheck = require('./recheck');
 const { fail, fromHost } = require('./util');
 
 /**
@@ -137,14 +138,18 @@ async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', 
   const rec = gc.remote.version >= 3 ? await decideRecording(gc, user, d, term ? 'term' : 'guac', { record, via }) : false;
   const options = optionsOf(d, gc);
   if (t2) options.tmux = t2;
+  let t;
   try {
-    const t = await gc.remote.session({
+    t = await gc.remote.session({
       user: user.id, target: devices.targetOf(d), protocol: d.protocol, mode: mode === 'view' ? 'view' : 'control',
       ...(d.credential ? { credential: d.credential } : {}), options, ttlS: 120,
       ...(gc.remote.version >= 3 ? { engine, record: rec } : {}),
     });
-    return { ref: t.ref, expiresAt: t.expiresAt, protocol: t.protocol, mode: t.mode, engine, recording: rec, tmux: t2, device: { id: d.id, name: d.name } };
   } catch (e) { throw fromHost(e); }
+  // 1.13: why this session is allowed (recheck.js), and whether it still is
+  const row = await recheck.add(gc, { ref: t.ref, deviceId: d.id, userId: user.id, basis: granted ? 'code' : (d.kind === 'host' ? 'open' : 'right'), sshUser: devices.isLinux(d) ? d.host.sshUser : null });
+  if (await recheck.admit(gc, row)) throw fail('no_right');
+  return { ref: t.ref, expiresAt: t.expiresAt, protocol: t.protocol, mode: t.mode, engine, recording: rec, tmux: t2, device: { id: d.id, name: d.name } };
 }
 
 /** 1.8: GateControl can list the windows and close sessions and windows (gc.remote version 9). */

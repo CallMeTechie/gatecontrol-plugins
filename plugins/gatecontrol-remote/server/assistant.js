@@ -55,6 +55,7 @@ async function end(gc, a) {
   if (d) {
     const now = Date.now();
     await store.run(gc, "UPDATE devices SET enabled = 0, config = json_set(config, '$.assistant_closed', 1), updated_at = ? WHERE id = ?", [now, d.id]);
+    await require('./recheck').run(gc, { deviceId: d.id });
     await log.write(gc, 'remote_assistant_closed', { device: d, userId: null, details: { reason: a.reason === 'undone' ? 'undone' : 'canceled' } }, now);
   }
   if (r) await enroll.remove(gc, a.ticket, { byPlan: true });

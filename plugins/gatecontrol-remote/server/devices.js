@@ -452,7 +452,7 @@ function applyPatch(d, b) {
     if (!d && (!b.config || b.config.port === undefined)) next.config.port = DEFAULT_PORT[b.protocol];
     next.protocol = b.protocol;
   }
-  if (b.enabled !== undefined) { if (typeof b.enabled !== 'boolean') throw fail('invalid', { field: 'enabled' }); next.enabled = b.enabled; }
+  if (b.enabled !== undefined) { if (typeof b.enabled !== 'boolean') throw fail('invalid', { field: 'enabled' }); next.enabled = b.enabled; if (b.enabled) delete next.config.assistant_closed; }
   const c = b.config && typeof b.config === 'object' && !Array.isArray(b.config) ? b.config : {};
   for (const [k, v] of Object.entries(c)) {
     if (!(k in FIELDS)) throw fail('invalid', { field: k });

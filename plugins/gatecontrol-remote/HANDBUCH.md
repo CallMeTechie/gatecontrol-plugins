@@ -1,4 +1,4 @@
-<!-- version: 1.12.1 -->
+<!-- version: 1.13.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -30,7 +30,7 @@ Passwörter und SSH-Schlüssel speichert nicht das Plugin, sondern der verschlü
 
 ## Voraussetzungen {#voraussetzungen}
 
-- GateControl **1.300.1** oder neuer. Ab dieser Version dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
+- GateControl **1.372.1** oder neuer. Damit enden offene Sitzungen, sobald der Zugang entzogen wird. Seit 1.300.1 dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
 - Für die Tastaturbelegung je Gerät und Browser-Sitzungen zu einem Windows-PC ohne hinterlegte Zugangsdaten: GateControl mit der Fernzugriff-Schnittstelle **Version 10** (gatecontrol#580). Mit einem älteren GateControl wählt die Sitzung immer die US-Belegung, und ohne Zugangsdaten kann die Anmeldung im Browser scheitern (siehe [Fehlersuche](#fehlersuche)).
 - Für den GateControl-Schlüssel, die Gateways mit Fernwartung und die Wartung über den Linux-Agent: GateControl mit der Fernzugriff-Schnittstelle **Version 11** (GateControl **1.355.0** oder neuer) und in Einstellungen › Fernwartung „Fernwartung der Gateways erlauben“ und „Auch im Fernzugriff verwenden“. Für die Wartung über den Agent zusätzlich ein Linux-Agent mit Root-Helfer. Mit einem älteren GateControl fehlen diese Teile, alles andere bleibt wie bisher.
 - Für „Schlüssel automatisch einrichten“, das Beenden von tmux-Sitzungen und Codes für den Linux-Agent auf der Admin-Seite: GateControl mit der Fernzugriff-Schnittstelle **Version 9** (GateControl **1.297.0** oder neuer). Mit einem älteren GateControl fehlen diese Knöpfe; „SSH-Schlüssel erzeugen“ bleibt, und den Code für den Agent erzeugst du wie bisher unter Benutzer › Gerät hinzufügen.
@@ -374,6 +374,17 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.13.0 {#neu-1-13-0}
+
+- **Zugang entzogen heißt sofort beendet:** Nimmst du ein Recht oder eine Freigabe weg, schaltest ein Gerät aus oder löschst es, sperrst du „Ohne
+  Code“ oder verlässt jemand die Gruppe, enden die offenen Sitzungen, die das nicht mehr dürfen. Andere laufen weiter. Eine Sitzung, die am Gerät
+  mit Code bestätigt wurde, endet erst, wenn die Person gar keine Anfrage mehr stellen darf.
+- **Abmelden beendet auch die Terminals:** Meldest du dich im Browser ab, enden die Sitzungen, die du dort geöffnet hast. Was in **tmux** läuft,
+  läuft auf dem Gerät weiter, und du kannst es später fortsetzen.
+- **Nicht betroffen:** Verbindungen der Windows-App, die direkt zu einem von Hand angelegten Gerät gehen, laufen nicht über GateControl. Sie
+  enden erst mit dem Gerät oder der App.
+- Braucht GateControl **1.372.1** oder neuer.
 
 ## Neu in 1.12.1 {#neu-1-12-1}
 
