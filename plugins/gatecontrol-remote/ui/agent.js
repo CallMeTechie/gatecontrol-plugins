@@ -115,9 +115,15 @@
     }
 
     // ── left: for whom and how ──
+    /** 1.14: the computer shows a code itself (its set-up page). It is typed on GateControl's page, never here. */
+    function showsCode() {
+      return el('div', { class: 'rmx-note info', id: 'rma-shows-code' }, [P.icon('info', 18), el('div', null, [el('b', { text: T('ag.shows_code') }), el('span', { class: 'rmx-small', text: T('ag.shows_code_sub') }),
+        el('button', { type: 'button', class: 'rmx-lnk', text: T('ag.shows_code_go'), on: { click: function () { window.GC.openLinuxPairing(); } } })])]);
+    }
     function drawLeft() {
       P.clear(left);
       if (adopt) left.appendChild(adoptInfo());
+      else if (!S.e && typeof (window.GC || {}).openLinuxPairing === 'function') left.appendChild(showsCode());
       left.appendChild(el('div', { class: 'rm-ctitle', text: T('ag.device') }));
       var nm = el('input', { class: 'form-input', type: 'text', id: 'rma-name', maxlength: '100', value: S.name, autocomplete: 'off', spellcheck: 'false', disabled: !!adopt });
       nm.addEventListener('input', function () { S.name = nm.value; update(); });

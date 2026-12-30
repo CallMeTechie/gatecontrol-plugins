@@ -130,11 +130,21 @@ describe('pages and texts', () => {
   it('plugin.json: the permissions of the contract, an own licence, the profile section', () => {
     const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     assert.equal(m.id, 'gatecontrol-remote');
-    assert.equal(m.version, '1.13.1');
+    assert.equal(m.version, '1.14.0');
     assert.equal(m.name.de, 'Fernzugriff');
     assert.equal(m.permissions.remote, true);
     assert.equal(m.license.required, true);
     assert.equal(m.ui.pages[0].id, 'devices');
     assert.equal(m.ui.portal.profileSections[0].id, 'rights');
+  });
+});
+
+describe('1.14.0: the computer shows a code', () => {
+  it('leads to the page of GateControl, only where there is one, and takes no code itself', () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../ui/agent.js'), 'utf8');
+    assert.match(src, /typeof \(window\.GC \|\| \{\}\)\.openLinuxPairing === 'function'\) left\.appendChild\(showsCode\(\)\)/);
+    const part = src.slice(src.indexOf('function showsCode'), src.indexOf('function drawLeft'));
+    assert.match(part, /window\.GC\.openLinuxPairing\(\);/);
+    assert.ok(!/el\('input'/.test(part), 'no field: the code is typed there');
   });
 });

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0
+
+Mindestversion unverändert **GateControl 1.372.1**. Der Weg erscheint erst mit einem GateControl, das die Seite „Rechner verbinden“ hat.
+
+- **„Zeigt dir der Rechner einen Code?“** in „Linux-Gerät mit Agent“ öffnet die Seite „Rechner verbinden“ von GateControl. Der Code wird nur dort
+  eingegeben, das Plugin sieht ihn nicht.
+
 ## 1.13.1
 
 Mindestversion unverändert **GateControl 1.372.1**. Die Gateway-Terminals enden erst mit einem GateControl, dessen `gc.remote` **Version 14** hat.

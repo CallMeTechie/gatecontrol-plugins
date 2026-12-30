@@ -1,4 +1,4 @@
-<!-- version: 1.13.1 -->
+<!-- version: 1.14.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -211,6 +211,8 @@ Mit GateControl ab Fernzugriff-Schnittstelle Version 9 erzeugst du den Code für
 2. Links Name, **Besitzer** (Vorgabe: du selbst; sonst eine Person mit dem Recht „Eigene Geräte freigeben“ – sie sieht das Gerät dann im Portal), SSH mit Konto (nicht root), tmux, „tmux installieren, falls es fehlt“, Desktop und **wer verbinden darf** wählen. Vorgabe ist **„Ohne Code für Berechtigte“** – an einem Server ohne Bildschirm bestätigt sonst niemand; beim Gerät einer anderen Person mit Desktop „Nur mit Code“.
 3. **„Code erzeugen“**: rechts stehen der Code (10 Minuten, einmal), der fertige Befehl zum Kopieren und der **Live-Status** in vier Schritten – Code erzeugt, eingelöst, VPN verbunden, im Fernzugriff angemeldet. Jede Änderung links baut den Befehl neu, der Code bleibt. „Neuer Code“ macht den alten ungültig. Du kannst den Dialog schließen; der Code bleibt als Platzhalter in der Liste.
 
+**Zeigt dir der Rechner selbst einen Code** (Einrichtungsseite oder Konsole des Agents)? Dann fülle hier nichts aus: „Code eingeben“ öffnet die Seite **Rechner verbinden** von GateControl. Dort gibst du den Code ein, siehst, was der Rechner über sich meldet, und bestätigst.
+
 Mit GateControl ab der Fernzugriff-Schnittstelle Version 12 ist es **eine Zeile**. Füge sie auf dem Linux-Gerät ein, als root oder mit einem Konto, das sudo darf:
 
 ```
@@ -374,6 +376,10 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.14.0 {#neu-1-14-0}
+
+- **Zeigt dir der Rechner einen Code?** „Linux-Gerät mit Agent“ führt dann mit einem Klick auf die Seite „Rechner verbinden“ von GateControl ([mehr](#agent-code)).
 
 ## Neu in 1.13.1 {#neu-1-13-1}
 
