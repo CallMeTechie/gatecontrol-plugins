@@ -111,10 +111,26 @@ describe('pages and texts', () => {
     assert.match((await plugin.render({ view: 'portal', lang: 'en' })).html, /tmuxDialog/);
   });
 
+  it('1.12.1: „Code eingeben“ says where the code of this kind of device is, never the app of a PC for a Linux server', () => {
+    const portal = fs.readFileSync(path.join(UI, 'portal.js'), 'utf8');
+    const src = /function codeFrom\(dev\) \{[\s\S]*?\n {2}\}/.exec(portal);
+    assert.ok(src, 'portal.js: codeFrom');
+    const codeFrom = new Function(`${src[0]}; return codeFrom;`)();
+    assert.deepEqual([null, { platform: 'linux' }, { platform: 'android' }, { platform: 'windows' }].map(codeFrom), ['any', 'linux', 'phone', 'pc']);
+    for (const l of ['de', 'en']) {
+      for (const k of ['any', 'linux', 'phone', 'pc']) assert.ok(texts[l]['portal.code_label.' + k] && texts[l]['portal.code_hint.' + k], `${l} ${k}`);
+      assert.doesNotMatch(texts[l]['portal.code_hint.linux'] + texts[l]['portal.code_label.linux'], /\bPC\b|App\b/i);
+    }
+    assert.match(portal, /linux \? el\('pre'[^\n]+sudo gatecontrol-agent code/);
+    // no placeholder to fill in by hand on the device page
+    assert.doesNotMatch(fs.readFileSync(path.join(UI, 'devices.js'), 'utf8'), /gatecontrol-agent allow <id>/);
+    assert.match(portal, /portal\.allowed_tap/);
+  });
+
   it('plugin.json: the permissions of the contract, an own licence, the profile section', () => {
     const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     assert.equal(m.id, 'gatecontrol-remote');
-    assert.equal(m.version, '1.12.0');
+    assert.equal(m.version, '1.12.1');
     assert.equal(m.name.de, 'Fernzugriff');
     assert.equal(m.permissions.remote, true);
     assert.equal(m.license.required, true);

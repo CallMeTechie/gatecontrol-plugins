@@ -1240,7 +1240,7 @@
     var h = d.host;
     var linux = h.platform === 'linux';
     var c = [el('b', { text: T('dev.code_title', { name: d.name }) }), el('p', { text: T(linux ? 'dev.code_linux' : 'dev.code_app') })];
-    if (linux) c.push(window.RMA.cmdBox('sudo gatecontrol-agent code\nsudo gatecontrol-agent requests\nsudo gatecontrol-agent allow <id>'));
+    if (linux) c.push(window.RMA.cmdBox('sudo gatecontrol-agent code'), el('p', { text: T('dev.code_linux_then') }));
     if (!h.allowOpen) c.push(el('div', { class: 'rmx-note warn' }, [P.icon('lock', 18), el('div', null, [el('span', { class: 'rmx-small', text: T('dev.code_locked') })])]));
     c.push(el('b', { text: T('dev.code_always') }), el('p', { text: T(linux ? 'dev.code_always_linux' : 'dev.code_always_app') }));
     if (linux) c.push(window.RMA.cmdBox('sudo gatecontrol-agent share open'));

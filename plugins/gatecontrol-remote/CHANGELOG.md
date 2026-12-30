@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.12.1
+
+Mindestversion unverändert **GateControl 1.300.1**.
+
+- **„Code eingeben“ sagt beim richtigen Gerät, wo der Code steht:** Bei Linux zeigt der Dialog im Portal den Befehl
+  `sudo gatecontrol-agent code` statt „in der GateControl-App auf dem PC“. Für Handys und ohne gewähltes Gerät passt der Text auch.
+- **„Mit Code …“ auf der Geräteseite** nennt nur noch den Befehl für den Code und sagt, dass im Portal verbunden wird. Den fertigen
+  Befehl zum Erlauben zeigt das Portal, der Platzhalter `<id>` ist weg.
+- Öffnet der Browser die Sitzung nicht von selbst, steht dort „Tippe auf ‚Sitzung öffnen‘“ statt „wird geöffnet …“.
+
 ## 1.12.0
 
 Mindestversion unverändert **GateControl 1.300.1**. Der KI-Assistent nutzt das erst mit einem GateControl, das `assistantActions` kennt; ältere

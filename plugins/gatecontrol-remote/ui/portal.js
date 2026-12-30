@@ -24,6 +24,11 @@
    * "Code eingeben": code and kind → the request → "Warte auf Bestätigung am Gerät …" → the session (dev: a PC or phone of
    * the list, or none). pending (1.3): a request that exists already ("Verbinden" of a phone ohne Code) — straight to waiting.
    */
+  /** Where the person finds the code: 'linux' | 'phone' | 'pc', 'any' while the device is not known. */
+  function codeFrom(dev) {
+    if (!dev) return 'any';
+    return dev.platform === 'linux' ? 'linux' : (dev.platform === 'android' ? 'phone' : 'pc');
+  }
   function codeDialog(dev, pending, pendingMode, pendingKind) {
     var phone = !!(dev && dev.platform === 'android');
     // 1.5: a PC that shares its screen; with Remote Desktop besides it the helper chooses the kind
@@ -63,9 +68,11 @@
     var host = el('div', { class: 'rm-actions' });
     var ask = el('button', { class: 'btn btn-primary', type: 'button', text: T('portal.redeem') });
     var cancel = el('button', { class: 'btn', type: 'button', text: T('common.close') });
+    var from = codeFrom(dev);
     var form = el('div', { class: 'rm-code-form' }, [
-      el('label', { class: 'form-label', for: 'rm-code-in', text: T('portal.code_label') }), input,
-      el('p', { class: 'rm-hint', text: T('portal.code_hint') }),
+      linux ? el('pre', { class: 'rm-cmd' }, [el('code', { text: 'sudo gatecontrol-agent code' })]) : null,
+      el('label', { class: 'form-label', for: 'rm-code-in', text: T('portal.code_label.' + from) }), input,
+      el('p', { class: 'rm-hint', text: T('portal.code_hint.' + from) }),
       kindSel ? el('label', { class: 'form-label', for: 'rm-code-kind', text: T('portal.kind') }) : null, kindSel,
       el('label', { class: 'form-label', for: 'rm-code-mode', text: T('portal.mode') }), mode, hint,
     ]);
@@ -92,7 +99,12 @@
           // a phone may allow less than asked: say so before the page opens
           status.textContent = (r.request.kind === 'screen' && asked === 'control' && r.request.mode === 'view' ? T('portal.granted_view') + ' ' : '') + T('portal.allowed');
           return P.api('POST', 'requests/' + encodeURIComponent(id) + '/connect', {}).then(function (c) {
-            return P.openSession(c.session.ref, host).then(function (ok) { if (ok) done(); });
+            return P.openSession(c.session.ref, host).then(function (ok) {
+              if (ok) { done(); return; }
+              // the browser wants a tap of its own: the button is there, say so; the command has done its part
+              linuxHint.hidden = true;
+              if (host.firstChild) status.textContent = T('portal.allowed_tap', { button: T('connect.open_now') });
+            });
           });
         }
         var screen = r.request.kind === 'screen';
