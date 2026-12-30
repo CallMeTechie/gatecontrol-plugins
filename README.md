@@ -21,6 +21,7 @@ plugins/<id>/               one folder per plugin (folder name = plugin.json id)
 tools/                      validate, test, pack, verify, release metadata, catalog
 tools/testing/mock-host.js  mock of the host API (gc.*) for plugin tests
 tools/testing/sql-cost.js   speed tests without a time limit: query plans, statement counts, time against a unit of the same run
+tools/audit.js              npm audit over the tooling, the bundle build and the vendored libraries (tools/vendored)
 plugins.config.json         repo-level flags per plugin (release: false = never released)
 catalog-meta.json           store metadata per plugin for catalog.json (category, icon, summary, …)
 gatecontrol.ref             GateControl commit whose packer/validator is used (40-char SHA)

@@ -1,0 +1,37 @@
+{
+  "plugins/gatecontrol-drive/vendor/pdfjs/pdf.min.mjs": {
+    "package": "pdfjs-dist",
+    "version": "6.4.299",
+    "sha256": "bccc24ea711db8e44503629519904a5292d73b9daaa214bbe7cdcc282b0f4259"
+  },
+  "plugins/gatecontrol-drive/vendor/pdfjs/pdf.worker.min.mjs": {
+    "package": "pdfjs-dist",
+    "version": "6.4.299",
+    "sha256": "145d2dd3ab0c86151011dba95acfa2d5336e2accd59388ea43dbee0efddaaec6"
+  },
+  "plugins/gatecontrol-familie/server/vendor/uqr.js": {
+    "package": "uqr",
+    "version": "0.1.2",
+    "sha256": "ab1eea2d02c696e6fdd39b857de4909ea8eec1ed04bcf1694b69d6d03413e0e1"
+  },
+  "plugins/gatecontrol-mail/server/vendor/ical.cjs": {
+    "package": "ical.js",
+    "version": "2.2.1",
+    "sha256": "1567bd14111c379d9c4c3154e771eb4810355c2b376139c0ec8db1e8a85b825b"
+  },
+  "plugins/gatecontrol-mail/server/vendor/tzlib.cjs": {
+    "package": "timezones-ical-library",
+    "version": "2.3.2",
+    "sha256": "38e6aecf854e45f7edc8758637d1ff663a12ba22749e8e465ab1632ec60059f1"
+  },
+  "plugins/gatecontrol-messenger/server/vendor/uqr.js": {
+    "package": "uqr",
+    "version": "0.1.2",
+    "sha256": "ab1eea2d02c696e6fdd39b857de4909ea8eec1ed04bcf1694b69d6d03413e0e1"
+  },
+  "plugins/gatecontrol-schule/ui/vendor/jsqr/jsQR.js": {
+    "package": "jsqr",
+    "version": "1.4.0",
+    "sha256": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859"
+  }
+}

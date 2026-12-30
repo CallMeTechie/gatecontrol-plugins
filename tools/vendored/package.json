@@ -1,0 +1,13 @@
+{
+  "name": "gatecontrol-plugins-vendored",
+  "private": true,
+  "description": "The libraries that lie as files in the plugins (files.json), so that npm audit knows them (tools/audit.js). Never installed.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "ical.js": "2.2.1",
+    "jsqr": "1.4.0",
+    "pdfjs-dist": "6.4.299",
+    "timezones-ical-library": "2.3.2",
+    "uqr": "0.1.2"
+  }
+}
