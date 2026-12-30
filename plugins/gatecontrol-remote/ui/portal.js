@@ -268,6 +268,12 @@
         acts.appendChild(rd);
       }
     }
+    // 1.14: the files of the device, without a terminal
+    if (d.files && d.browser && !d.maintenance && !d.credentialUnreadable && (!pc || d.ready)) {
+      var fb = el('button', { class: 'btn', type: 'button', 'aria-label': T('files.open_n', { name: d.name }) }, [P.icon('folder', 16), T('files.button')]);
+      fb.addEventListener('click', function () { P.openFiles('devices/' + d.id, d.name, !!d.confirmSession, fb, acts); });
+      acts.appendChild(fb);
+    }
     if (d.wake) {
       var w = el('button', { class: 'btn', type: 'button', text: T('dev.wake') });
       w.addEventListener('click', function () { busy(w, P.api('POST', 'devices/' + d.id + '/wake').then(function () { P.toast(T('dev.woken')); })); });

@@ -40,6 +40,7 @@ describe('pages and texts', () => {
     for (const k of devices.ACCESS_MODES) assert.ok(texts.de['mode.' + k], k);
     for (const k of devices.PROTOCOLS) assert.ok(texts.de['proto.' + k], k);
     for (const k of ['no_gesture', 'invalid', 'not_allowed', 'timeout', 'failed']) assert.ok(texts.de['connect.failed.' + k], k);
+    for (const k of ['off', 'view', 'control']) assert.ok(texts.de['files.' + k], k);
     for (const k of ['admin', 'person', 'group', 'default']) assert.ok(texts.de['rights.src.' + k], k);
   });
 
@@ -130,7 +131,7 @@ describe('pages and texts', () => {
   it('plugin.json: the permissions of the contract, an own licence, the profile section', () => {
     const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     assert.equal(m.id, 'gatecontrol-remote');
-    assert.equal(m.version, '1.13.1');
+    assert.equal(m.version, '1.14.0');
     assert.equal(m.name.de, 'Fernzugriff');
     assert.equal(m.permissions.remote, true);
     assert.equal(m.license.required, true);

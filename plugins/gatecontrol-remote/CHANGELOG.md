@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.14.0
+
+Mindestversion unverändert. Dateien brauchen `gc.remote` **Version 15**. Mit einem älteren GateControl erscheint davon nichts.
+
+- **Dateien auf SSH-Geräten:** Knopf „Dateien“ in der Geräteliste, im Portal und im Terminal von GateControl.
+- **Aus nach dem Update, auch für Administratoren.** Hauptschalter „Dateien im Fernzugriff erlauben“ unter Berechtigungen. Darunter je Person und
+  Gruppe „Dateien“ (Aus, Nur lesen, Lesen und ändern) und „Darf sudo in Dateien“, zusätzlich zu „SSH nutzen“ und dem Zugriff auf das Gerät.
+- **Entzug wirkt sofort:** Schalter aus, Recht weg, „Lesen und ändern“ → „Nur lesen“ oder sudo weg beendet Dateibereiche und Übertragungen. Ein
+  Terminal daneben läuft weiter.
+- Nicht für Gateways, Guacamole, Sitzungen mit Code und die Apps. Dateibereiche zählen nicht zu den Grenzen für Sitzungen.
+
 ## 1.13.1
 
 Mindestversion unverändert **GateControl 1.372.1**. Die Gateway-Terminals enden erst mit einem GateControl, dessen `gc.remote` **Version 14** hat.

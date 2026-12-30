@@ -18,6 +18,7 @@
 //   recordings (1.2, stage 3)                    (gc.remote version 3; older GateControl: SSH over Guacamole, no recordings)
 //   what runs ends when it is not allowed      — server/recheck.js (1.13; gc.remote version 13)
 //   any more: rights, shares, devices, groups
+//   the files of an SSH device (1.14)           — server/files.js, connect.js (gc.remote version 15)
 //   GateControl's SSH key set up with a        — server/keys.js, server/enroll.js, connect.js (tmux), hosts.js (adopt)
 //   password, closing tmux sessions, codes for   (gc.remote version 9; older GateControl: „SSH-Schlüssel erzeugen“, the way
 //   the Linux agent (1.8)                         through „Benutzer › Gerät hinzufügen“)
@@ -67,7 +68,7 @@ function errorResponse(e, lang) {
 
 const state = { ticking: false, lastCheck: 0, lastPurge: 0, lastReconcile: 0, lastGateways: 0, off: null, offGw: null, offCore: null, gwStart: null };
 // 1.13: the admin routes after which what runs is checked again (rights, devices with their shares, codes that merge devices)
-const CHECKED = ['devices', 'rights', 'enroll'];
+const CHECKED = ['devices', 'rights', 'enroll', 'settings'];
 const changes = (req) => String(req.method || 'GET').toUpperCase() !== 'GET';
 const PURGE_EVERY_MS = 3600000;
 const RECONCILE_EVERY_MS = 300000;

@@ -140,6 +140,10 @@ const HUB = '10.8.0.1';
 //   gatewaySsh.list / open (the person of a request; an administrator, or while share is on anybody the plugin names),
 //   on('gatewaySsh' | 'coreKey'); host.remote.core (the state: lines, fingerprints, gateways …),
 //   host.remoteGatewaySsh(ev) / host.remoteCoreKey(ev) fire the hooks.
+// GateControl with gc.remote version 15 (opt-in opts.remote.v15 — implies v14): session({ engine: 'files', files: { mode, sudo? } }) — ssh
+//   only, no mode and no record —, files beside engine term; end({ files: true, user?, target?, reason? }): the files go (a ticket of
+//   engine files with them), a terminal stays. File areas take no place of the limits. host.remoteFilesOpen(ref): the area opens → row
+
 const TMUX_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const REC_RE = /^rr_[0-9a-f]{32}$/;
 const OPTION_RULES = {
@@ -169,7 +173,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const next = !!(o && (o.gateways || o.pools || o.connectHost)) || atLeast(283);
   const v2 = !!(o && o.v2) || atLeast(284);
   const v3 = !!(o && o.v3) || atLeast(285);
-  const v14 = !!(o && o.v14);
+  const v15 = !!(o && o.v15);
+  const v14 = v15 || !!(o && o.v14);
   const v13 = v14 || !!(o && o.v13);
   const v12 = v13 || !!(o && o.v12);
   const v11 = v12 || !!(o && o.v11);
@@ -301,7 +306,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const rowView = (r) => ({ id: r.id, targetId: r.targetId, targetName: r.targetName, userId: r.userId, protocol: r.protocol, mode: r.mode, record: !!r.record,
     ...(v3 ? { engine: r.engine, via: r.via, recordingId: r.recordingId || null } : {}),
     status: r.endedAt ? 'ended' : 'active', startedAt: iso(r.startedAt), endedAt: r.endedAt ? iso(r.endedAt) : null, durationSeconds: r.durationSeconds == null ? null : r.durationSeconds, endReason: r.endReason || null });
-  const openOf = (pred) => state.rows.filter((r) => !r.endedAt && pred(r)).length;
+  const openOf = (pred) => state.rows.filter((r) => !r.endedAt && r.engine !== 'files' && pred(r)).length;
 
   async function emit(ev) {
     for (const fn of state.handlers.slice()) { try { await fn(Object.freeze({ ...ev })); } catch { /* the host only logs */ } }
@@ -318,11 +323,16 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
       if (!t.listener && t.gatewayPeerId) throw hostError('ERR_REMOTE_LISTENER_REQUIRED', 'a LAN target of a gateway needs a listener');
       const ep = endpoint(t);
       if (!PROTOCOLS.includes(a.protocol)) throw hostError('ERR_INVALID', 'protocol: rdp, vnc, ssh or telnet');
-      const mode = a.mode == null ? 'control' : a.mode;
+      const files = a.files == null ? null : a.files;
+      if (files !== null && (!v15 || typeof files !== 'object' || Object.keys(files).some((k) => k !== 'mode' && k !== 'sudo') || !['view', 'control'].includes(files.mode)
+        || (files.sudo != null && typeof files.sudo !== 'boolean') || !['term', 'files'].includes(a.engine))) throw hostError('ERR_INVALID', 'files: { mode, sudo? }');
+      if (a.engine === 'files' && (!files || a.mode != null || a.record === true)) throw hostError('ERR_INVALID', 'engine files: files { mode, sudo? }, no mode, no record');
+      const mode = a.engine === 'files' ? files.mode : a.mode == null ? 'control' : a.mode;
       if (mode !== 'view' && mode !== 'control') throw hostError('ERR_INVALID', 'mode: view or control');
       const engine = a.engine == null || !v3 ? 'guac' : a.engine;
-      if (engine !== 'guac' && engine !== 'term') throw hostError('ERR_INVALID', 'engine: guac or term');
-      if (engine === 'term' && a.protocol !== 'ssh') throw hostError('ERR_INVALID', 'engine term: protocol ssh only');
+      if (engine !== 'guac' && engine !== 'term' && !(v15 && engine === 'files')) throw hostError('ERR_INVALID', 'engine: guac or term');
+      const term = engine === 'term' || engine === 'files';
+      if (term && a.protocol !== 'ssh') throw hostError('ERR_INVALID', 'engine term: protocol ssh only');
       if (a.record != null && typeof a.record !== 'boolean') throw hostError('ERR_INVALID', 'record: true or false');
       if (a.record === true) {
         const av = recAvail();
@@ -331,29 +341,29 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
       const credential = a.credential == null ? null : String(a.credential);
       if (v11 && credential === CORE) {
         // the GateControl SSH key of the core: the terminal only, a registered line, a pinned host key
-        if (engine !== 'term') throw hostError('ERR_INVALID', 'credential gc:server: engine term only');
+        if (!term) throw hostError('ERR_INVALID', 'credential gc:server: engine term only');
         coreAdmit(t);
       } else if (credential != null) {
         const e = HANDLE_RE.test(credential) ? state.vault.get(credential) : null;
         if (!e) throw hostError('ERR_REMOTE_CREDENTIAL_NOT_FOUND', 'no such vault entry of this plugin');
         if (e.readable === false) throw hostError('ERR_REMOTE_CREDENTIAL_UNREADABLE', 'the vault entry cannot be read');
-        if (engine === 'term' && !(e.secret.username && (e.secret.password || e.secret.privateKey))) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'username and a password or key');
-      } else if (engine === 'term') throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'the terminal needs a vault entry');
+        if (term && !(e.secret.username && (e.secret.password || e.secret.privateKey))) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'username and a password or key');
+      } else if (term) throw hostError('ERR_REMOTE_CREDENTIAL_REQUIRED', 'the terminal needs a vault entry');
       let tmux = null;
       if (v3 && a.options && a.options.tmux != null) {
         const x = a.options.tmux;
         const k = x && typeof x === 'object' ? Object.keys(x) : [];
-        if (engine !== 'term' || k.length !== 1 || (k[0] !== 'attach' && k[0] !== 'create') || typeof x[k[0]] !== 'string' || !TMUX_RE.test(x[k[0]])) throw hostError('ERR_INVALID', 'options.tmux');
+        if (!term || k.length !== 1 || (k[0] !== 'attach' && k[0] !== 'create') || typeof x[k[0]] !== 'string' || !TMUX_RE.test(x[k[0]])) throw hostError('ERR_INVALID', 'options.tmux');
         tmux = { [k[0]]: x[k[0]] };
       }
       const options = cleanOptions(a.options);
       const ttl = a.ttlS == null ? 120 : Number(a.ttlS);
       if (!Number.isInteger(ttl) || ttl < 30 || ttl > 600) throw hostError('ERR_INVALID', 'ttlS: 30…600');
-      if (openOf(() => true) >= cfg.limits.global || openOf((r) => r.userId === uid) >= cfg.limits.perUser || openOf((r) => r.targetId === t.id) >= cfg.limits.perTarget) {
+      if (engine !== 'files') if (openOf(() => true) >= cfg.limits.global || openOf((r) => r.userId === uid) >= cfg.limits.perUser || openOf((r) => r.targetId === t.id) >= cfg.limits.perTarget) {
         throw hostError('ERR_REMOTE_LIMIT', 'too many open sessions');
       }
       const ref = crypto.randomBytes(32).toString('base64url').slice(0, 43);
-      const tk = { ref, userId: uid, target: t, endpoint: ep, protocol: a.protocol, mode, credential, options, engine, record: a.record === true, tmux, openBy: Date.now() + ttl * 1000, opened: false };
+      const tk = { ref, userId: uid, target: t, endpoint: ep, protocol: a.protocol, mode, credential, options, engine, files, record: a.record === true, tmux, openBy: Date.now() + ttl * 1000, opened: false };
       state.tickets.set(ref, tk);
       state.calls.push({ op: 'session', ref, user: uid, target: t, protocol: a.protocol, mode, credential, options, engine, record: a.record === true, tmux });
       return ticketView(tk);
@@ -365,6 +375,18 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         if (!['ended_by_plugin', 'access_revoked', 'device_blocked'].includes(reason)) throw hostError('ERR_INVALID', 'reason');
         const row = a.sessionId == null ? null : state.rows.find((x) => x.id === Number(a.sessionId) && !x.endedAt);
         const ref = a.ref != null ? (state.tickets.has(a.ref) ? a.ref : (state.senderRefs.get(a.ref) || a.ref)) : (row ? row.ref : null);
+        if (a.files != null) {
+          if (!v15 || a.files !== true || a.ref != null || a.sessionId != null) throw hostError('ERR_INVALID', 'files: true, with user and / or target');
+          const list = [...state.tickets.values()].filter((t) => !t.core && t.files && (a.user == null || t.userId === a.user) && (a.target == null || t.target.id === a.target));
+          let n = 0;
+          for (const t of list) {
+            t.files = null;
+            if (t.engine === 'files') state.tickets.delete(t.ref);
+            state.calls.push({ op: 'end_files', ref: t.ref, reason });
+            for (const x of state.rows) if (x.ref === t.ref && x.engine === 'files' && !x.endedAt) { await closeRow(x, reason); n++; }
+          }
+          return { ended: n, tickets: list.length };
+        }
         if (a.ref == null && a.sessionId == null && a.user == null && a.target == null) throw hostError('ERR_INVALID', 'ref, sessionId, user or target');
         const one = a.ref != null || a.sessionId != null;
         const hits = [...state.tickets.values()].filter((t) => !t.core && (one ? t.ref === ref : (a.user == null || t.userId === a.user) && (a.target == null || t.target.id === a.target)));
@@ -1031,7 +1053,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     listener.remove = (key) => call('remote.listener.remove', { key });
     const ob = (x) => (x && typeof x === 'object' ? x : {});
     return Object.freeze({
-      version: v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
+      version: v15 ? 15 : v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
       ...(v4 ? { screen: (x) => call('remote.screen', ob(x)) } : {}),
       session: (x) => call('remote.session', ob(x)),
       end: (x) => call('remote.end', ob(x)),
@@ -1104,8 +1126,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     if (!t) throw new Error('mock host: no such ticket');
     if (!t.opened && Date.now() > t.openBy) throw new Error('mock host: ticket expired');
     t.opened = true;
-    const r = { id: ++state.seq, ref, targetId: t.target.id, targetName: t.target.name, userId: t.userId, protocol: t.protocol, mode: t.mode, startedAt: Date.now(), endedAt: null,
-      engine: t.engine || 'guac', via: x.via === 'app' ? 'app' : 'browser', record: !!t.record, recordingId: t.record ? 'rr_' + crypto.randomBytes(16).toString('hex') : null };
+    const r = { id: ++state.seq, ref, targetId: t.target.id, targetName: t.target.name, userId: t.userId, protocol: t.protocol, mode: x.files ? t.files.mode : t.mode, startedAt: Date.now(), endedAt: null,
+      engine: x.files ? 'files' : (t.engine || 'guac'), via: x.via === 'app' ? 'app' : 'browser', record: !!t.record, recordingId: t.record ? 'rr_' + crypto.randomBytes(16).toString('hex') : null };
     state.rows.push(r);
     await emit({ phase: 'start', sessionId: r.id, ref, targetId: r.targetId, userId: r.userId, protocol: r.protocol, mode: r.mode, record: r.record,
       ...(v3 ? { engine: r.engine, via: r.via, recordingId: r.recordingId, ...(r.engine === 'term' ? { hostKey: x.hostKey || { alg: 'ssh-ed25519', sha256: 'A'.repeat(43) } } : {}) } : {}), startedAt: iso(r.startedAt) });

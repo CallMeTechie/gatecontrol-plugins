@@ -17,6 +17,8 @@ body{padding:2px 2px 24px}
 .form-row>.form-group{flex:1 1 160px;min-width:0}
 .check{display:flex;align-items:center;gap:8px;font-size:13px}
 .check input{min-height:0;width:16px;height:16px}
+.rm-files-sw{flex:none;margin-left:auto;font-weight:600}
+.rm-files-sw input{width:20px;height:20px;accent-color:var(--accent,#14b8a6)}
 .rm-hint{font-size:12px;color:var(--muted);margin:0}
 .rm-card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .rm-card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

@@ -17,6 +17,9 @@
 // with the device's setting the stricter one holds (policyFor) — "always" only with the
 // hint before the start (GateControl's session page, the apps).
 //
+// 1.14: files of SSH devices (columns files: off | view | control and files_sudo, NULL = not set here): the own row decides,
+// else the most of the groups, else off. They only count while the main switch is on (files.js) — for administrators too.
+//
 // Which devices: a device without an access list is open to everybody with
 // the right (the rule of the former Remote Desktops); with people or groups
 // listed only to them; with only API tokens listed (old apps) only to those
@@ -27,6 +30,7 @@ const { fail, posInt } = require('./util');
 
 const KEYS = ['rdp', 'ssh', 'support', 'share'];
 const REC = ['off', 'optional', 'always'];
+const FILES = ['off', 'view', 'control'];
 const recRank = (v) => REC.indexOf(v);
 /** The stricter of two recording settings (null = none). */
 function stricter(a, b) {
@@ -67,8 +71,8 @@ const rowValue = (v) => (v == null ? null : v === 1 || v === true);
 
 /** Effective rights → { rdp, ssh, support, share, source: { key: 'admin'|'person'|'group'|'default' } } */
 async function of(gc, user, o = {}) {
-  if (!user || !Number.isSafeInteger(user.id)) return { rdp: false, ssh: false, support: false, share: false, recording: null, source: {} };
-  if (user.role === 'admin') return { ...ALL, recording: null, source: { ...Object.fromEntries(KEYS.map((k) => [k, 'admin'])), recording: 'admin' } };
+  if (!user || !Number.isSafeInteger(user.id)) return { rdp: false, ssh: false, support: false, share: false, recording: null, files: 'off', filesSudo: false, source: {} };
+  if (user.role === 'admin') return { ...ALL, recording: null, files: 'control', filesSudo: true, source: { ...Object.fromEntries([...KEYS, 'files', 'filesSudo'].map((k) => [k, 'admin'])), recording: 'admin' } };
   const own = await store.one(gc, "SELECT * FROM rights WHERE kind = 'user' AND principal_id = ?", [user.id]);
   const groups = await groupsOf(gc, user.id, undefined, o);
   const rows = groups.length
@@ -82,6 +86,14 @@ async function of(gc, user, o = {}) {
     out[k] = DEFAULTS[k];
     out.source[k] = 'default';
   }
+  const mine = own && FILES.includes(own.files) ? own.files : null;
+  const most = rows.reduce((m, r) => Math.max(m, FILES.indexOf(r.files)), -1);
+  out.files = mine || (most >= 0 ? FILES[most] : 'off');
+  out.source.files = mine ? 'person' : (most >= 0 ? 'group' : 'default');
+  const sudo = own ? rowValue(own.files_sudo) : null;
+  const groupSudo = rows.some((r) => rowValue(r.files_sudo) === true);
+  out.filesSudo = sudo != null ? sudo : groupSudo;
+  out.source.filesSudo = sudo != null ? 'person' : (groupSudo ? 'group' : 'default');
   const ownRec = own && recRank(own.recording) >= 0 ? own.recording : null;
   if (ownRec) { out.recording = ownRec; out.source.recording = 'person'; } else {
     let g = null;
@@ -140,13 +152,14 @@ async function matrix(gc) {
   const rows = await store.all(gc, 'SELECT * FROM rights');
   const pick = (kind, id) => {
     const r = rows.find((x) => x.kind === kind && x.principal_id === id);
-    return { ...Object.fromEntries(KEYS.map((k) => [k, r ? rowValue(r[k]) : null])), recording: r && recRank(r.recording) >= 0 ? r.recording : null };
+    return { ...Object.fromEntries(KEYS.map((k) => [k, r ? rowValue(r[k]) : null])), recording: r && recRank(r.recording) >= 0 ? r.recording : null,
+      files: r && FILES.includes(r.files) ? r.files : null, filesSudo: r ? rowValue(r.files_sudo) : null };
   };
   const people = [];
   for (const u of users) {
     const eff = await of(gc, u);
     people.push({ id: u.id, name: u.name, role: u.role, color: u.colorHex || null, initials: u.initials || null, avatarUrl: u.avatarUrl || null,
-      set: pick('user', u.id), effective: { ...Object.fromEntries(KEYS.map((k) => [k, eff[k]])), recording: eff.recording }, source: eff.source, groups: await groupsOf(gc, u.id) });
+      set: pick('user', u.id), effective: { ...Object.fromEntries(KEYS.map((k) => [k, eff[k]])), recording: eff.recording, files: eff.files, filesSudo: eff.filesSudo }, source: eff.source, groups: await groupsOf(gc, u.id) });
   }
   return {
     people,
@@ -172,24 +185,31 @@ async function set(gc, kind, id, b, now = Date.now()) {
   const cur = await store.one(gc, 'SELECT * FROM rights WHERE kind = ? AND principal_id = ?', [kind, pid]);
   const next = Object.fromEntries(KEYS.map((k) => [k, cur ? cur[k] : null]));
   next.recording = cur && recRank(cur.recording) >= 0 ? cur.recording : null;
+  next.files = cur && FILES.includes(cur.files) ? cur.files : null;
+  next.files_sudo = cur ? cur.files_sudo : null;
   for (const [k, v] of Object.entries(b)) {
     if (k === 'recording') {
       if (v !== null && !REC.includes(v)) throw fail('invalid', { field: k });
       next.recording = v;
       continue;
     }
-    if (!KEYS.includes(k)) throw fail('invalid', { field: k });
+    if (k === 'files') {
+      if (v !== null && !FILES.includes(v)) throw fail('invalid', { field: k });
+      next.files = v;
+      continue;
+    }
+    if (!KEYS.includes(k) && k !== 'filesSudo') throw fail('invalid', { field: k });
     if (v !== null && typeof v !== 'boolean') throw fail('invalid', { field: k });
-    next[k] = v == null ? null : (v ? 1 : 0);
+    next[k === 'filesSudo' ? 'files_sudo' : k] = v == null ? null : (v ? 1 : 0);
   }
-  if (KEYS.every((k) => next[k] == null) && next.recording == null) await store.run(gc, 'DELETE FROM rights WHERE kind = ? AND principal_id = ?', [kind, pid]);
+  if (KEYS.every((k) => next[k] == null) && next.recording == null && next.files == null && next.files_sudo == null) await store.run(gc, 'DELETE FROM rights WHERE kind = ? AND principal_id = ?', [kind, pid]);
   else {
-    await store.run(gc, `INSERT INTO rights (kind, principal_id, rdp, ssh, support, share, recording, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(kind, principal_id) DO UPDATE SET rdp = excluded.rdp, ssh = excluded.ssh, support = excluded.support, share = excluded.share, recording = excluded.recording, updated_at = excluded.updated_at`,
-    [kind, pid, next.rdp, next.ssh, next.support, next.share, next.recording, now]);
+    await store.run(gc, `INSERT INTO rights (kind, principal_id, rdp, ssh, support, share, recording, files, files_sudo, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(kind, principal_id) DO UPDATE SET rdp = excluded.rdp, ssh = excluded.ssh, support = excluded.support, share = excluded.share, recording = excluded.recording, files = excluded.files, files_sudo = excluded.files_sudo, updated_at = excluded.updated_at`,
+    [kind, pid, next.rdp, next.ssh, next.support, next.share, next.recording, next.files, next.files_sudo, now]);
   }
   reset();
-  return { ...Object.fromEntries(KEYS.map((k) => [k, rowValue(next[k])])), recording: next.recording };
+  return { ...Object.fromEntries(KEYS.map((k) => [k, rowValue(next[k])])), recording: next.recording, files: next.files, filesSudo: rowValue(next.files_sudo) };
 }
 
 /** The take-over: grant a right to a person unless an administrator already decided it (never takes one away). */
@@ -199,4 +219,4 @@ async function grant(gc, userId, key, now = Date.now()) {
     ON CONFLICT(kind, principal_id) DO UPDATE SET ${key} = COALESCE(rights.${key}, 1), updated_at = excluded.updated_at`, [userId, now]);
 }
 
-module.exports = { KEYS, REC, DEFAULTS, of, rightFor, canReach, mayUse, matrix, set, grant, groupsOf, reset, policyFor, stricter };
+module.exports = { KEYS, REC, FILES, DEFAULTS, of, rightFor, canReach, mayUse, matrix, set, grant, groupsOf, reset, policyFor, stricter };
