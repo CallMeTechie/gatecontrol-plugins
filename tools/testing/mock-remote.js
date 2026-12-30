@@ -192,7 +192,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     allowed: ck.allowed !== false, share: ck.share === true, gatewaysAllowed: ck.gatewaysAllowed !== false,
     fingerprints: ck.rotating ? ['SHA256:' + 'C'.repeat(43), 'SHA256:' + 'N'.repeat(43)] : ['SHA256:' + 'C'.repeat(43)],
     lines: new Map(), gateways: (ck.gateways || []).map((g) => ({ mode: 'auto', platform: 'pi', user: 'gcadmin', online: true, setup: 'ok', canOpen: true, keyState: 'confirmed', lastSession: null, ...g })),
-    gwHandlers: [], coreHandlers: [],
+    gwHandlers: [], coreHandlers: [], files: ck.files === true, // v15: „Dateien auf Gateways erlauben“
   };
   const recAvail = () => (v3 ? { available: true, reason: null, engines: { term: true, guac: true }, usedBytes: 0, maxBytes: 10 * 1024 ** 3, days: 30, ...((o && o.recordings) || {}) }
     : { available: false, reason: 'not_yet' });
@@ -943,6 +943,12 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         if (typeof a.ref !== 'string' || !['ended_by_plugin', 'access_revoked', 'device_blocked'].includes(reason)) throw hostError('ERR_INVALID', 'ref, reason');
         const t = state.tickets.get(a.ref);
         if (!t || !t.core) return { ended: 0, tickets: 0 };
+        if (v15 && a.files === true) {
+          if (!t.files) return { ended: 0, tickets: 0 };
+          t.files = null;
+          state.calls.push({ op: 'gatewaySsh.end', ref: a.ref, reason, files: true });
+          return { ended: 0, tickets: 1 };
+        }
         state.tickets.delete(a.ref);
         state.calls.push({ op: 'gatewaySsh.end', ref: a.ref, reason });
         return { ended: t.opened ? 1 : 0, tickets: 1 };
@@ -957,10 +963,13 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         const g = core.gateways.find((x) => x.peerId === Number(a.peerId));
         if (!g || !core.gatewaysAllowed) throw hostError('ERR_NOT_FOUND', 'no such gateway');
         if (!g.canOpen) throw hostError('ERR_REMOTE_NOT_CAPABLE', 'not set up');
+        // v15: files { mode, sudo? }, none while the core does not allow files on gateways (core.files)
+        if (a.files != null && (!v15 || typeof a.files !== 'object' || !['view', 'control'].includes(a.files.mode))) throw hostError('ERR_INVALID', 'files');
+        const files = v15 && a.files && core.files ? { mode: a.files.mode, sudo: a.files.sudo === true } : null;
         const ref = crypto.randomBytes(32).toString('base64url').slice(0, 43);
         state.calls.push({ op: 'gatewaySsh.open', peerId: g.peerId, user: uid, record: a.record });
-        state.tickets.set(ref, { ref, userId: uid, target: { id: 'gw-' + g.peerId, name: g.name }, protocol: 'ssh', mode: 'control', engine: 'term', record: a.record !== false, core: true, openBy: Date.now() + 120000, opened: false });
-        return { ref, url: '/remote/session/' + ref, expiresAt: iso(Date.now() + 120000), record: a.record !== false, recordAvailable: true, confirm: 'page' };
+        state.tickets.set(ref, { ref, userId: uid, target: { id: 'gw-' + g.peerId, name: g.name }, protocol: 'ssh', mode: 'control', engine: 'term', record: a.record !== false, core: true, files, openBy: Date.now() + 120000, opened: false });
+        return { ref, url: '/remote/session/' + ref, expiresAt: iso(Date.now() + 120000), record: a.record !== false, recordAvailable: true, confirm: 'page', ...(v15 ? { files } : {}) };
       },
     });
   }

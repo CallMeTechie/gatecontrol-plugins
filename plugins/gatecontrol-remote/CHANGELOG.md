@@ -9,7 +9,8 @@ Mindestversion unverändert. Dateien brauchen `gc.remote` **Version 15**. Mit ei
   Gruppe „Dateien“ (Aus, Nur lesen, Lesen und ändern) und „Darf sudo in Dateien“, zusätzlich zu „SSH nutzen“ und dem Zugriff auf das Gerät.
 - **Entzug wirkt sofort:** Schalter aus, Recht weg, „Lesen und ändern“ → „Nur lesen“ oder sudo weg beendet Dateibereiche und Übertragungen. Ein
   Terminal daneben läuft weiter.
-- Nicht für Gateways, Guacamole, Sitzungen mit Code und die Apps. Dateibereiche zählen nicht zu den Grenzen für Sitzungen.
+- **Gateways:** Dateien neben dem Terminal, wenn auch GateControl „Dateien auf Gateways erlauben“ eingeschaltet hat. Es gelten dieselben Rechte.
+- Nicht für Guacamole, Sitzungen mit Code und die Apps. Dateibereiche zählen nicht zu den Grenzen für Sitzungen.
 
 ## 1.13.1
 

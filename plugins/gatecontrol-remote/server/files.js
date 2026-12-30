@@ -7,8 +7,9 @@
 //                 administrators neither.
 //   right         files off | view | control and „Darf sudo in Dateien“ per person and group (rights.js). It comes on top of
 //                 „SSH nutzen“ and the access of the device, never instead of them. Administrators have both.
-//   devices       SSH devices in GateControl's terminal with a stored login. Not the gateways (GateControl opens those itself),
-//                 and not a session somebody at the device allowed with a code: they were asked for a terminal, not for files.
+//   devices       SSH devices in GateControl's terminal with a stored login. A gateway has them beside its terminal only
+//                 (gateways.js), and only while GateControl itself allows files on gateways. Not a session somebody at the
+//                 device allowed with a code: they were asked for a terminal, not for files.
 //
 // What is taken away ends at once: recheck.js.
 

@@ -321,7 +321,8 @@ Auf SSH-Geräten im Terminal von GateControl kannst du im Browser Dateien ansehe
 - **Löschen** legt die Datei in den Papierkorb auf dem Gerät. Von dort holst du sie 30 Tage lang zurück.
 - **Wegnehmen wirkt sofort:** Schaltest du den Schalter aus, nimmst du das Recht oder sudo weg oder änderst du „Lesen und ändern“ in „Nur lesen“, enden offene Dateibereiche und laufende Übertragungen. Ein Terminal läuft weiter.
 - **Protokoll:** Jede Aktion steht mit Person, Gerät und Pfad im Aktivitätsprotokoll von GateControl, nie der Inhalt einer Datei.
-- **Nicht dabei:** Gateways, Geräte mit Guacamole, Sitzungen, die am Gerät mit einem Code erlaubt wurden, und die Apps.
+- **Gateways:** Dateien gibt es dort neben dem Terminal, wenn zusätzlich in GateControl unter **Einstellungen › Fernwartung per SSH** „Dateien auf Gateways erlauben“ an ist. Die Bestätigung vor der Sitzung bleibt.
+- **Nicht dabei:** Geräte mit Guacamole, Sitzungen, die am Gerät mit einem Code erlaubt wurden, und die Apps.
 
 ### Aufzeichnung {#aufzeichnung}
 

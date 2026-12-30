@@ -121,7 +121,10 @@ async function stopTicket(gc, t, why) {
     return;
   }
   // GateControl takes the files of this person at this device (a page with only files goes with them)
-  try { await gc.remote.end({ files: true, user: t.user_id, target: 'dev-' + t.device_id, reason: REVOKED }); } catch (e) { gc.log.warn('files not ended', (e && e.code) || 'error'); return; }
+  try {
+    if (t.basis === 'gateway') await gc.remote.gatewaySsh.end({ ref: t.ref, files: true, reason: REVOKED });
+    else await gc.remote.end({ files: true, user: t.user_id, target: 'dev-' + t.device_id, reason: REVOKED });
+  } catch (e) { gc.log.warn('files not ended', (e && e.code) || 'error'); return; }
   await store.run(gc, 'UPDATE tickets SET files = NULL, files_sudo = 0 WHERE ref = ?', [t.ref]);
 }
 

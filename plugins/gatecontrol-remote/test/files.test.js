@@ -189,3 +189,30 @@ run('an older GateControl: nothing of it is offered', async (s) => {
   assert.equal((await s.files(ADMIN, id)).code, 'files_off');
   assert.equal((await s.connect(ADMIN, id)).ok, true);
 }, { remote: { v13: true }, on: false });
+
+run('gateways: beside the terminal, with the same rights, and only while GateControl allows it; only the files are taken away', async (s) => {
+  await s.adminReq('POST', 'gateways/sync', {});
+  const g = (await s.adminReq('GET', 'devices')).devices.find((d) => d.kind === 'gateway');
+  assert.ok(g);
+  assert.equal(g.files, false, 'no button of its own');
+  const open = async (user) => s.ticket(await s.connect(user, g.id));
+  assert.equal((await open(ADMIN)).files, null, 'GateControl does not allow it');
+  s.host.remote.core.files = true;
+  assert.deepEqual((await open(ADMIN)).files, { mode: 'control', sudo: true });
+  // somebody the gateway is shared with: what they may
+  await s.adminReq('PUT', `devices/${g.id}/access`, { users: [MARC.id], groups: [] });
+  await s.may(MARC, { ssh: true });
+  assert.equal((await open(MARC)).files, null);
+  await s.may(MARC, { files: 'view' });
+  const t = await open(MARC);
+  assert.deepEqual(t.files, { mode: 'view', sudo: false });
+  await s.may(MARC, { files: 'off' });
+  assert.equal(t.files, null);
+  assert.ok(s.has(t.ref), 'the terminal stays');
+  // the main switch
+  const a = await open(ADMIN);
+  assert.ok(a.files);
+  await s.switchTo(false);
+  assert.equal(a.files, null);
+  assert.ok(s.has(a.ref));
+}, { remote: { v15: true, coreKey: { share: true, gateways: [{ peerId: 7, name: 'Keller-Pi' }] } } });
