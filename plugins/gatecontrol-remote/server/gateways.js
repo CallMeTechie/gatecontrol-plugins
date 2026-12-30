@@ -19,6 +19,7 @@
 const store = require('./store');
 const devices = require('./devices');
 const rights = require('./rights');
+const recheck = require('./recheck');
 const { fail, fromHost, clip, posInt } = require('./util');
 
 const NOTICE_KEY = 'remote.gateways.notice';
@@ -179,6 +180,9 @@ async function open(gc, user, id, { admin = false, via = 'browser', record } = {
   }
   let t;
   try { t = await gc.remote.gatewaySsh.open({ peerId: d.corePeerId, user: user.id, ...(typeof record === 'boolean' ? { record } : {}) }); } catch (e) { throw fromHost(e); }
+  // 1.13.1: it ends when the person may not use the gateway any more (recheck.js)
+  const row = await recheck.add(gc, { ref: t.ref, deviceId: d.id, userId: user.id, basis: 'gateway' });
+  if (await recheck.admit(gc, row)) throw fail('no_right');
   return { ref: t.ref, expiresAt: t.expiresAt, protocol: 'ssh', engine: 'term', mode: 'control', recording: !!t.record, recordAvailable: t.recordAvailable === true, tmux: null,
     confirm: 'page', device: { id: d.id, name: d.name } };
 }

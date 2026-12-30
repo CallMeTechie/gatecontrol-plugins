@@ -1,4 +1,4 @@
-<!-- version: 1.13.0 -->
+<!-- version: 1.13.1 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -374,6 +374,12 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.13.1 {#neu-1-13-1}
+
+- **Gateways:** Nimmst du jemandem die Freigabe eines Gateways, das SSH-Recht oder die Gruppe weg, endet auch dessen offenes Gateway-Terminal
+  sofort. Das braucht ein aktuelles GateControl (Fernzugriff-Schnittstelle Version 14). Mit einem älteren läuft das Terminal weiter, bis es beendet
+  wird oder die Grenzen der Gateways greifen (30 Minuten ohne Eingabe, 8 Stunden).
 
 ## Neu in 1.13.0 {#neu-1-13-0}
 

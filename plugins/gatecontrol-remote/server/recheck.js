@@ -13,11 +13,12 @@
 //   code   a person at the device allowed this very request: neither the access list nor "Ohne Code" matter, only that the
 //          helper may still ask at all (support.mayAsk)                     (support.connectRequest, screens, firewall rules)
 //   app    the old app API                                                  (facade.js)
+//   gateway  the terminal of a gateway, opened here (1.13.1, version 14): who may use it (gateways.js) — the ticket is the
+//          core's, which watches its own switches („Gateways im Fernzugriff freigeben“, the gateway, the key) itself
 // Things that pass by themselves (offline, maintenance, limits) end nothing. When something cannot be read — the groups of
 // GateControl, the database —, nothing ends either: the next run looks again.
 //
-// Not here: the terminals of the gateways are tickets of the core (it watches its own switches), and mstsc connections of
-// the apps to devices made by hand do not run through GateControl.
+// Not here: mstsc connections of the apps to devices made by hand do not run through GateControl.
 
 const crypto = require('node:crypto');
 const store = require('./store');
@@ -37,9 +38,10 @@ function endArgs(gc, x, reason) {
   return gc.remote.version >= 13 && (reason === REVOKED || reason === BLOCKED) ? { ...x, reason } : x;
 }
 
-async function end(gc, ref, reason) {
+async function end(gc, t, reason) {
+  const via = t.basis === 'gateway' ? gc.remote.gatewaySsh : gc.remote;
   try {
-    const r = await gc.remote.end(endArgs(gc, { ref }, reason));
+    const r = await via.end(endArgs(gc, { ref: t.ref }, reason));
     return r && (r.ended === true || r.ended > 0) ? 1 : 0;
   } catch (e) {
     gc.log.warn('session not ended', (e && e.code) || 'error');
@@ -53,7 +55,7 @@ function reader(gc) {
   let lists = null;
   const users = new Map();
   return {
-    async device(id) { if (!list) list = new Map((await devices.all(gc)).map((d) => [d.id, d])); return list.get(id) || null; },
+    async device(id) { if (!list) list = new Map((await devices.all(gc, { gateways: true })).map((d) => [d.id, d])); return list.get(id) || null; },
     async access(id) { if (!lists) lists = await devices.accessLists(gc); return lists.get(id) || devices.emptyAccess(); },
     async user(id) { if (!users.has(id)) users.set(id, (await gc.users.get(id)) || null); return users.get(id); },
   };
@@ -70,6 +72,8 @@ async function mayAsk(gc, read, user, d) {
 
 /** Why may this ticket not go on? → null | access_revoked | device_blocked */
 async function whyTicket(gc, read, t) {
+  // an older GateControl lets no plugin end a ticket of the core
+  if (t.basis === 'gateway' && !(gc.remote.version >= 14)) return null;
   const d = await read.device(t.device_id);
   if (!d || !d.enabled) return BLOCKED;
   const user = await read.user(t.user_id);
@@ -79,6 +83,7 @@ async function whyTicket(gc, read, t) {
     // SSH of a Linux device: still shared, and still the account the session runs in
     if (t.ssh_user && (!devices.sshOffered(d) || d.host.sshUser !== t.ssh_user)) return REVOKED;
   }
+  if (t.basis === 'gateway') return (await require('./gateways').mayUse(gc, user, d, await read.access(d.id), { share: true, strict: true })) ? null : REVOKED;
   if (t.basis === 'code') return (await mayAsk(gc, read, user, d)) ? null : REVOKED;
   if (t.basis === 'open' && devices.connectMode(d) !== 'open') return REVOKED;
   if (t.basis === 'app' && t.token_id == null) {
@@ -134,7 +139,7 @@ async function admit(gc, row) {
   let why = null;
   try { why = await whyTicket(gc, reader(gc), row); } catch { return null; }
   if (!why) return null;
-  await end(gc, row.ref, why);
+  await end(gc, row, why);
   await store.run(gc, 'DELETE FROM tickets WHERE ref = ?', [row.ref]);
   return why;
 }
@@ -192,7 +197,7 @@ async function run(gc, o = {}, now = Date.now()) {
     const read = reader(gc);
     let n = await each(gc, tickets, (t) => whyTicket(gc, read, t), async (t, why) => {
       // not ended (GateControl did not answer): the row stays for the next run
-      if (await end(gc, t.ref, why) >= 0) await store.run(gc, 'DELETE FROM tickets WHERE ref = ?', [t.ref]);
+      if (await end(gc, t, why) >= 0) await store.run(gc, 'DELETE FROM tickets WHERE ref = ?', [t.ref]);
     });
     n += await each(gc, requests, (r) => whyRequest(gc, read, r), async (r, why) => support().revoke(gc, r, why, now));
     n += await each(gc, rules, (f) => whyRule(gc, read, f), async (f, why) => support().close(gc, f.session_key, why, now));
