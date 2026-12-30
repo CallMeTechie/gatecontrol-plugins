@@ -37,6 +37,7 @@ const history = require('./history');
 const connect = require('./connect');
 const maintenance = require('./maintenance');
 const support = require('./support');
+const recheck = require('./recheck');
 const { iso, posInt, isKnown } = require('./util');
 
 const json = (status, body) => ({ status, body });
@@ -242,6 +243,8 @@ async function browserOp(gc, p, user, cfg) {
     if (m) return err(m[0], m[1]);
     throw e;
   }
+  // 1.13: GateControl makes the ticket after this answer (recheck.js knows it from its start)
+  await recheck.expect(gc, { deviceId: d.id, userId: user.id, tokenId: posInt(p.user.tokenId) });
   return { guac: { target: devices.targetOf(d), protocol: d.protocol, mode: 'control', ...(d.credential ? { credential: d.credential } : {}), options: connect.optionsOf(d, gc) } };
 }
 

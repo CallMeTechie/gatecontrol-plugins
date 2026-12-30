@@ -152,7 +152,8 @@ function checkField(k, v) {
 function checkWhole(d) {
   const c = d.config;
   if (!d.name) throw fail('invalid', { field: 'name' });
-  if (!c.host) throw fail('invalid', { field: 'host' });
+  // a device that only shares its screen has no address: it connects to GateControl's relay itself
+  if (!c.host && !(d.kind === 'host' && d.protocol === 'screen')) throw fail('invalid', { field: 'host' });
   if (c.access_mode === 'gateway' && !c.gateway_peer_id && !c.gateway_pool_id) throw fail('invalid', { field: 'gateway_peer_id' });
   if ((c.access_mode === 'external' || c.access_mode === 'both') && !c.external_hostname) throw fail('invalid', { field: 'external_hostname' });
   if (c.wol_enabled && (d.protocol === 'ssh' || d.protocol === 'telnet')) throw fail('invalid', { field: 'wol_enabled' });
@@ -452,7 +453,7 @@ function applyPatch(d, b) {
     if (!d && (!b.config || b.config.port === undefined)) next.config.port = DEFAULT_PORT[b.protocol];
     next.protocol = b.protocol;
   }
-  if (b.enabled !== undefined) { if (typeof b.enabled !== 'boolean') throw fail('invalid', { field: 'enabled' }); next.enabled = b.enabled; }
+  if (b.enabled !== undefined) { if (typeof b.enabled !== 'boolean') throw fail('invalid', { field: 'enabled' }); next.enabled = b.enabled; if (b.enabled) delete next.config.assistant_closed; }
   const c = b.config && typeof b.config === 'object' && !Array.isArray(b.config) ? b.config : {};
   for (const [k, v] of Object.entries(c)) {
     if (!(k in FIELDS)) throw fail('invalid', { field: k });
@@ -527,18 +528,28 @@ async function setAccess(gc, id, a) {
   }
 }
 
+// the way to a device of an app or agent comes from it
+const REPORTED = ['host', 'port', 'access_mode', 'external_hostname', 'external_port', 'gateway_peer_id', 'gateway_pool_id', 'gateway_listen_port', 'wol_enabled', 'wol_mac_address'];
+function withoutReported(b) {
+  const out = { ...b };
+  delete out.protocol;
+  if (b.config && typeof b.config === 'object' && !Array.isArray(b.config)) out.config = Object.fromEntries(Object.entries(b.config).filter(([k]) => !REPORTED.includes(k)));
+  return out;
+}
+
 /** Create or change a device from the admin page → the admin view. */
 async function save(gc, id, b, now = Date.now()) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw fail('invalid');
   const before = id ? await need(gc, id) : null;
   // 1.10: a gateway of GateControl is kept by the core (name, way, key); only who may use it changes here (access)
   if (before && before.kind === 'gateway') throw fail('gateway_managed');
-  const next = applyPatch(before && before.kind === 'host' ? { ...before, config: { ...before.config } } : before, b);
+  // what the app or agent reports is not the page's to change (nor to check: a phone has no address, port or protocol of the list)
+  const next = before && before.kind === 'host' ? applyPatch(before, withoutReported(b)) : applyPatch(before, b);
   if (before && before.kind === 'host') {
     // a PC: where it is reached comes from its app (host/register), never from the page; a phone stays a screen (1.3);
     // 1.6: a Linux device keeps what its agent offers
     next.protocol = before.protocol === 'screen' || isLinux(before) ? before.protocol : 'rdp';
-    for (const k of ['host', 'port', 'access_mode', 'external_hostname', 'external_port', 'gateway_peer_id', 'gateway_pool_id', 'gateway_listen_port', 'wol_enabled', 'wol_mac_address']) next.config[k] = before.config[k];
+    for (const k of REPORTED) next.config[k] = before.config[k];
   }
   if (!before) { next.id = await nextId(gc); next.createdAt = now; }
   // credentials → the vault (a handle per device)

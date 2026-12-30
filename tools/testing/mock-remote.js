@@ -123,6 +123,9 @@ const HANDLE_RE = /^rv_[0-9a-f]{32}$/;
 const HUB = '10.8.0.1';
 // GateControl with gc.remote version 10 (opt-in opts.remote.v10 — implies v9): gc.remote.version 10, session options.keyboard_layout
 //   (one of KEYBOARD_LAYOUTS; an older version refuses the unknown option with ERR_INVALID like GateControl)
+// GateControl with gc.remote version 13 (opt-in opts.remote.v13 — implies v12): end({ ref | sessionId | user and / or target, reason? })
+//   → { ended: <closed connections>, tickets } — sessionId takes the ticket too; reason ended_by_plugin | access_revoked |
+//   device_blocked (the last two: event phase abort). The event of an end names no ticket (ref: null), as GateControl sends it.
 // GateControl with gc.remote version 12 (opt-in opts.remote.v12 — implies v11): enrollment.installer, the one line for a Linux computer
 // GateControl with gc.remote version 11 (opt-in opts.remote.v11 — implies v10): „GateControl-Schlüssel im Fernzugriff“
 //   (src/services/gatewaySsh/coreKey.js, forPlugin.js, remote/keySetup.js). opts.remote.coreKey = { allowed (default true),
@@ -164,7 +167,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const next = !!(o && (o.gateways || o.pools || o.connectHost)) || atLeast(283);
   const v2 = !!(o && o.v2) || atLeast(284);
   const v3 = !!(o && o.v3) || atLeast(285);
-  const v12 = !!(o && o.v12);
+  const v13 = !!(o && o.v13);
+  const v12 = v13 || !!(o && o.v12);
   const v11 = v12 || !!(o && o.v11);
   const v10 = v11 || !!(o && o.v10);
   const v9 = v10 || !!(o && o.v9);
@@ -353,6 +357,23 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     },
     'remote.end': async (a) => {
       need();
+      if (v13) {
+        const reason = a.reason == null ? 'ended_by_plugin' : a.reason;
+        if (!['ended_by_plugin', 'access_revoked', 'device_blocked'].includes(reason)) throw hostError('ERR_INVALID', 'reason');
+        const row = a.sessionId == null ? null : state.rows.find((x) => x.id === Number(a.sessionId) && !x.endedAt);
+        const ref = a.ref != null ? (state.tickets.has(a.ref) ? a.ref : (state.senderRefs.get(a.ref) || a.ref)) : (row ? row.ref : null);
+        if (a.ref == null && a.sessionId == null && a.user == null && a.target == null) throw hostError('ERR_INVALID', 'ref, sessionId, user or target');
+        const one = a.ref != null || a.sessionId != null;
+        const hits = [...state.tickets.values()].filter((t) => !t.core && (one ? t.ref === ref : (a.user == null || t.userId === a.user) && (a.target == null || t.target.id === a.target)));
+        let ended = 0;
+        for (const t of hits) {
+          state.tickets.delete(t.ref);
+          if (t.senderRef) state.senderRefs.delete(t.senderRef);
+          state.calls.push({ op: 'end', ref: t.ref, reason });
+          for (const r of state.rows) if (r.ref === t.ref && !r.endedAt) { await closeRow(r, reason); ended++; }
+        }
+        return { ended, tickets: hits.length };
+      }
       if (a.ref != null) {
         const ref = state.tickets.has(a.ref) ? a.ref : (state.senderRefs.get(a.ref) || a.ref);
         const t = state.tickets.get(ref);
@@ -988,7 +1009,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
       state.recordings.push({ id: r.recordingId, sessionId: r.id, targetId: r.targetId, userId: r.userId, protocol: r.protocol, format: r.engine === 'term' ? 'asciicast' : 'guac',
         status: 'ready', bytes: 4096, durationSeconds: r.durationSeconds, startedAt: iso(r.startedAt), endedAt: iso(now), createdAt: iso(now) });
     }
-    await emit({ phase, sessionId: r.id, ref: r.ref, targetId: r.targetId, userId: r.userId, protocol: r.protocol, mode: r.mode, record: !!r.record,
+    await emit({ phase, sessionId: r.id, ref: v13 ? null : r.ref, targetId: r.targetId, userId: r.userId, protocol: r.protocol, mode: r.mode, record: !!r.record,
       ...(v3 ? { engine: r.engine, via: r.via, recordingId: r.recordingId || null } : {}), startedAt: iso(r.startedAt), reason, durationSeconds: r.durationSeconds, endedAt: iso(now) });
   }
 
@@ -997,7 +1018,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     listener.remove = (key) => call('remote.listener.remove', { key });
     const ob = (x) => (x && typeof x === 'object' ? x : {});
     return Object.freeze({
-      version: v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
+      version: v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
       ...(v4 ? { screen: (x) => call('remote.screen', ob(x)) } : {}),
       session: (x) => call('remote.session', ob(x)),
       end: (x) => call('remote.end', ob(x)),

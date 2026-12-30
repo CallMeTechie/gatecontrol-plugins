@@ -46,6 +46,7 @@ const store = require('./store');
 const devices = require('./devices');
 const rights = require('./rights');
 const log = require('./log');
+const recheck = require('./recheck');
 const { fail, fromHost, iso, clip } = require('./util');
 
 const TOPIC = 'remote_signal';
@@ -80,9 +81,9 @@ function requestView(r, d, extra = {}) {
 }
 
 /** The ticket of GateControl's relay of a request ends (best-effort: it may be gone already). */
-async function endScreen(gc, r) {
+async function endScreen(gc, r, reason = null) {
   if (!r || !r.screen_ref) return;
-  try { await gc.remote.end({ ref: r.screen_ref }); } catch (e) { gc.log.debug('screen ticket not ended', (e && e.code) || 'error'); }
+  try { await gc.remote.end(recheck.endArgs(gc, { ref: r.screen_ref }, reason)); } catch (e) { gc.log.debug('screen ticket not ended', (e && e.code) || 'error'); }
 }
 
 /** May this person ask the PC at all: "Support-Codes einlösen", or Remote Desktop with access to this PC. */
@@ -223,6 +224,8 @@ async function decide(gc, d, id, b, now = Date.now()) {
     }
     await store.run(gc, "UPDATE requests SET state = 'allowed', mode = ?, decided_at = ?, screen_ref = ? WHERE id = ?", [mode, now, t.ref, r.id]);
     await log.write(gc, 'remote_request_allowed', { device: d, userId: r.helper_user_id, details: { mode, via: r.via, kind: 'screen', ...(r.mode !== mode ? { asked: r.mode } : {}) } }, now);
+    // 1.13: the helper lost the access meanwhile: nothing to send
+    if (await recheck.run(gc, { userId: r.helper_user_id, deviceId: d.id }) && (await store.one(gc, 'SELECT state FROM requests WHERE id = ?', [r.id])).state !== 'allowed') throw fail('request_expired');
     return {
       request: requestView(await store.one(gc, 'SELECT * FROM requests WHERE id = ?', [r.id]), d),
       screen: { ref: t.senderRef, expiresAt: t.senderExpiresAt || t.expiresAt, wsPath: SCREEN_WS },
@@ -275,7 +278,7 @@ async function close(gc, key, reason, now = Date.now()) {
   await store.run(gc, "UPDATE firewall SET state = 'closed', reason = COALESCE(reason, ?), closed_at = ? WHERE session_key = ?", [String(reason || 'normal').slice(0, 40), now, key]);
   const d = await devices.get(gc, r.device_id);
   await signal(gc, d, { type: 'remote.firewall.close', sessionKey: key }, 3600);
-  if (r.ref) { try { await gc.remote.end({ ref: r.ref }); } catch { /* gone */ } }
+  if (r.ref) { try { await gc.remote.end(recheck.endArgs(gc, { ref: r.ref }, reason)); } catch { /* gone */ } }
   if (r.request_id) await store.run(gc, "UPDATE requests SET state = 'ended' WHERE id = ? AND state = 'allowed'", [r.request_id]);
   if (r.state === 'open' || r.state === 'closing') await log.write(gc, 'remote_firewall_close', { device: d, userId: r.helper_user_id, details: { reason: String(reason || 'normal').slice(0, 40) } }, now);
   return true;
@@ -311,6 +314,18 @@ async function endAll(gc, d, reason, now = Date.now()) {
     await endScreen(gc, r);
   }
   for (const r of await store.all(gc, "SELECT session_key FROM firewall WHERE device_id = ? AND state != 'closed'", [d.id])) await close(gc, r.session_key, reason, now);
+}
+
+/** 1.13: the helper of a request lost the access, or the device was switched off (recheck.js): it ends, the device hears it. */
+async function revoke(gc, r, reason, now = Date.now()) {
+  const u = await store.run(gc, "UPDATE requests SET state = 'ended', decided_at = COALESCE(decided_at, ?), end_reason = ? WHERE id = ? AND state IN ('waiting', 'allowed')", [now, reason, r.id]);
+  if (!u || !u.changes) return;
+  const d = await devices.get(gc, r.device_id);
+  if (r.state === 'waiting') await signal(gc, d, { type: 'remote.request.cancel', requestId: r.id });
+  if (!r.screen_ref) return;
+  await endScreen(gc, r, reason);
+  await signal(gc, d, { type: 'remote.screen.end', requestId: r.id, reason }, 300);
+  await log.write(gc, 'remote_screen_ended', { device: d, userId: r.helper_user_id, details: { reason } }, now);
 }
 
 /** 1.5: one switch of a PC went off — what runs over it ends ('screen': its requests and relay; 'rdp': its requests and rules). */
@@ -355,6 +370,8 @@ async function connectTo(gc, user, d, { mode = 'control', via = 'browser', helpe
     const options = protocol === 'rdp' ? { browser_clipboard: !!d.config.browser_clipboard, nla_enabled: true, ...require('./connect').layoutOption(d, gc) } : { browser_clipboard: !!d.config.browser_clipboard };
     const t = await gc.remote.session({ user: user.id, target, protocol, mode: mode === 'view' ? 'view' : 'control', ...(credential ? { credential } : {}), options, ttlS: 120 });
     await store.run(gc, 'UPDATE firewall SET ref = ? WHERE session_key = ?', [t.ref, row.session_key]);
+    // 1.13: something changed while the PC opened its port: the rule and the ticket go again
+    if (await recheck.run(gc, { userId: user.id, deviceId: d.id }) && (await rowOf(gc, row.session_key)).state === 'closed') throw fail('no_right');
     return { session: { ref: t.ref, expiresAt: t.expiresAt, protocol: t.protocol, mode: t.mode, device: { id: d.id, name: d.name } } };
   } catch (e) {
     await close(gc, row.session_key, 'session_failed');
@@ -487,6 +504,6 @@ async function sweep(gc, now = Date.now()) {
 }
 
 module.exports = {
-  TOPIC, TIMING, REQUEST_MS, CONNECT_MS, signal, mayAsk, create, get, pendingFor, decide, open, close, report, openList, endAll, endKind, kindFor,
+  TOPIC, TIMING, REQUEST_MS, CONNECT_MS, signal, mayAsk, create, get, pendingFor, decide, open, close, revoke, report, openList, endAll, endKind, kindFor,
   connectTo, connectRequest, connectionOf, onSession, onScreen, phoneEnded, appSessionEnded, sweep, requestView, checkReady, SCREEN_WS,
 };

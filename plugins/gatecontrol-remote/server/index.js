@@ -16,6 +16,8 @@
 //                                                (gc.remote version 2: GateControl after 1.283.0)
 //   SSH in GateControl's terminal with tmux,   — server/connect.js, server/recordings.js
 //   recordings (1.2, stage 3)                    (gc.remote version 3; older GateControl: SSH over Guacamole, no recordings)
+//   what runs ends when it is not allowed      — server/recheck.js (1.13; gc.remote version 13)
+//   any more: rights, shares, devices, groups
 //   GateControl's SSH key set up with a        — server/keys.js, server/enroll.js, connect.js (tmux), hosts.js (adopt)
 //   password, closing tmux sessions, codes for   (gc.remote version 9; older GateControl: „SSH-Schlüssel erzeugen“, the way
 //   the Linux agent (1.8)                         through „Benutzer › Gerät hinzufügen“)
@@ -44,6 +46,7 @@ const keys = require('./keys');
 const enroll = require('./enroll');
 const assistant = require('./assistant');
 const gateways = require('./gateways');
+const recheck = require('./recheck');
 const texts = require('./texts.json');
 const { STATUS, isKnown } = require('./util');
 
@@ -63,6 +66,9 @@ function errorResponse(e, lang) {
 }
 
 const state = { ticking: false, lastCheck: 0, lastPurge: 0, lastReconcile: 0, lastGateways: 0, off: null, offGw: null, offCore: null, gwStart: null };
+// 1.13: the admin routes after which what runs is checked again (rights, devices with their shares, codes that merge devices)
+const CHECKED = ['devices', 'rights', 'enroll'];
+const changes = (req) => String(req.method || 'GET').toUpperCase() !== 'GET';
 const PURGE_EVERY_MS = 3600000;
 const RECONCILE_EVERY_MS = 300000;
 
@@ -83,6 +89,9 @@ async function background(gc, now) {
     } catch (e) { gc.log.warn('device check failed', (e && e.code) || (e && e.message) || 'error'); }
   }
   try { await history.sweep(gc, now); } catch (e) { gc.log.warn('session sweep failed', (e && e.code) || 'error'); }
+  // 1.13: the net below the checks after every change
+  await recheck.run(gc, {}, now);
+  try { await recheck.sweep(gc, now); } catch (e) { gc.log.warn('ticket sweep failed', (e && e.code) || 'error'); }
   try { await support.sweep(gc, now); } catch (e) { gc.log.warn('firewall sweep failed', (e && e.code) || 'error'); }
   if (now - state.lastReconcile >= RECONCILE_EVERY_MS) {
     state.lastReconcile = now;
@@ -118,10 +127,13 @@ module.exports = {
       return;
     }
     if (state.off) { try { state.off(); } catch { /* gone */ } }
-    state.off = gc.remote.on('session', async (ev) => {
+    state.off = gc.remote.on('session', async (x) => {
+      let ev = x;
+      try { ev = await history.withRef(gc, x); } catch (e) { gc.log.debug('session event without its ticket', (e && e.code) || 'error'); }
       try { await history.onEvent(gc, ev); } catch (e) { gc.log.warn('session event not recorded', (e && e.code) || 'error'); }
       // the firewall rule of a PC closes with its browser session
       try { await support.onSession(gc, ev); } catch (e) { gc.log.warn('firewall not closed', (e && e.code) || 'error'); }
+      if (ev && ev.phase === 'start') { try { await recheck.started(gc, ev, history.devIdOf(ev.targetId)); } catch (e) { gc.log.warn('session not noted', (e && e.code) || 'error'); } }
     });
     if (!(gc.remote.version >= 2)) gc.log.info('gc.remote version 1: Windows PCs of the app need a newer GateControl');
     if (!(gc.remote.version >= 3)) gc.log.info('gc.remote version ' + gc.remote.version + ': the SSH terminal and recordings need a newer GateControl');
@@ -154,9 +166,14 @@ module.exports = {
       if (seg[0] === 'admin') {
         // admin pages only: an administrator in GateControl's admin UI, never a portal or app caller
         if (!req.user || req.user.portal || req.user.app || req.user.automation || req.user.role !== 'admin') return errorResponse({ code: 'forbidden' }, lang);
-        return { status: 200, json: { ok: true, ...(await admin.route(req, gc, seg, cfg)) } };
+        const out = await admin.route(req, gc, seg, cfg);
+        if (changes(req) && CHECKED.includes(seg[1])) await recheck.run(gc);
+        return { status: 200, json: { ok: true, ...out } };
       }
-      return { status: 200, json: { ok: true, ...(await api.route(req, gc, seg, cfg)) } };
+      const out = await api.route(req, gc, seg, cfg);
+      // the device of an app or agent: what it shares, with whom, "Ohne Code", signed off
+      if (seg[0] === 'host' && changes(req) && seg.length <= 2 && [undefined, 'register', 'state', 'share', 'access'].includes(seg[1])) await recheck.run(gc);
+      return { status: 200, json: { ok: true, ...out } };
     } catch (e) {
       if (!isKnown(e)) gc.log.warn('request failed', req && req.method, String((req && req.path) || '').split('/').slice(0, 3).join('/'), (e && (e.code || e.message)) || 'error');
       return errorResponse(e, lang);
@@ -172,6 +189,12 @@ module.exports = {
     if (section === 'rights') return !!(user && Number.isSafeInteger(user.id));
     if (section) return false;
     return api.visibleFor(gc, user);
+  },
+
+  /** Hook groupsChanged (1.13): somebody left a group, a group went — with it its rights and shares. */
+  async groupsChanged(_changes, gc) {
+    rights.reset();
+    await recheck.run(gc);
   },
 
   /** Hook legacyImport: the built-in Remote Desktops (dataset "remote"). */

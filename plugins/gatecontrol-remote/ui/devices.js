@@ -340,7 +340,7 @@
 
   function stateTagOf(dev) {
     var st = dev.status || {};
-    if (dev.enabled === false) return el('span', { class: 'rmx-tag', text: T('state.disabled') });
+    if (dev.enabled === false) return el('span', { class: 'rmx-tag', text: P.offText(dev) });
     if (st.online === true) return el('span', { class: 'rmx-tag ok', text: T('state.online') + (st.responseTime != null ? ' · ' + st.responseTime + ' ms' : '') });
     if (st.online === false) return el('span', { class: 'rmx-tag err', text: T('state.offline') });
     return null;
@@ -1057,7 +1057,7 @@
   function vpnDown(d) { return !!(d.host && d.host.online && d.host.vpn && d.host.vpn.down); }
   function statusOf(d) {
     var st = d.status || {};
-    if (d.enabled === false) return { cls: 'off', text: T('st.off') };
+    if (d.enabled === false) return { cls: 'off', text: P.offText(d) };
     if (d.host && !d.host.registered) return { cls: 'off', text: T('dev.unregistered') };
     if (d.maintenance) return { cls: 'warn', text: T('state.maintenance') };
     // 1.11: the agent reports, but over the public address only
@@ -1322,7 +1322,7 @@
     var w = wayOf(d);
     var a = authOf(d);
     var small = d.host ? T('dev.owner', { name: d.host.ownerName || '#' + d.host.owner }) : [d.config.ssh_engine === 'term' && d.protocol === 'ssh' ? (d.config.tmux_enabled ? 'tmux · ' : '') + T('dev.engine_term') : null,
-      d.activeSessions ? T('dev.active', { n: d.activeSessions }) : null, d.enabled === false ? T('state.disabled') : null].filter(Boolean).join(' · ');
+      d.activeSessions ? T('dev.active', { n: d.activeSessions }) : null, d.enabled === false ? P.offText(d) : null].filter(Boolean).join(' · ');
     return el('tr', { class: (d.enabled === false ? 'off' : '') + (problem(d) ? ' bad' : ''), 'data-device': String(d.id) }, [
       el('td', null, [el('div', { class: 'rm-nm' }, [dico(d, true), el('div', null, [el('b', { text: d.name }), small ? el('small', { text: small }) : null])])]),
       el('td', { class: 'mono', text: address(d) }),
