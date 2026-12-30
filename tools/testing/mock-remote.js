@@ -126,6 +126,8 @@ const HUB = '10.8.0.1';
 // GateControl with gc.remote version 13 (opt-in opts.remote.v13 — implies v12): end({ ref | sessionId | user and / or target, reason? })
 //   → { ended: <closed connections>, tickets } — sessionId takes the ticket too; reason ended_by_plugin | access_revoked |
 //   device_blocked (the last two: event phase abort). The event of an end names no ticket (ref: null), as GateControl sends it.
+// GateControl with gc.remote version 14 (opt-in opts.remote.v14 — implies v13): gatewaySsh.end({ ref, reason? }) → { ended, tickets }
+//   for the tickets of gatewaySsh.open; the event of an end names its ticket.
 // GateControl with gc.remote version 12 (opt-in opts.remote.v12 — implies v11): enrollment.installer, the one line for a Linux computer
 // GateControl with gc.remote version 11 (opt-in opts.remote.v11 — implies v10): „GateControl-Schlüssel im Fernzugriff“
 //   (src/services/gatewaySsh/coreKey.js, forPlugin.js, remote/keySetup.js). opts.remote.coreKey = { allowed (default true),
@@ -167,7 +169,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const next = !!(o && (o.gateways || o.pools || o.connectHost)) || atLeast(283);
   const v2 = !!(o && o.v2) || atLeast(284);
   const v3 = !!(o && o.v3) || atLeast(285);
-  const v13 = !!(o && o.v13);
+  const v14 = !!(o && o.v14);
+  const v13 = v14 || !!(o && o.v13);
   const v12 = v13 || !!(o && o.v12);
   const v11 = v12 || !!(o && o.v11);
   const v10 = v11 || !!(o && o.v10);
@@ -912,6 +915,16 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         const allowed = core.gatewaysAllowed;
         return { allowed, share: core.share, gateways: allowed ? core.gateways.map((g) => ({ ...g })) : [] };
       },
+      'remote.gatewaySsh.end': async (a) => {
+        need();
+        const reason = a.reason == null ? 'ended_by_plugin' : a.reason;
+        if (typeof a.ref !== 'string' || !['ended_by_plugin', 'access_revoked', 'device_blocked'].includes(reason)) throw hostError('ERR_INVALID', 'ref, reason');
+        const t = state.tickets.get(a.ref);
+        if (!t || !t.core) return { ended: 0, tickets: 0 };
+        state.tickets.delete(a.ref);
+        state.calls.push({ op: 'gatewaySsh.end', ref: a.ref, reason });
+        return { ended: t.opened ? 1 : 0, tickets: 1 };
+      },
       'remote.gatewaySsh.open': async (a) => {
         need();
         const uid = Number(a.user);
@@ -1009,7 +1022,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
       state.recordings.push({ id: r.recordingId, sessionId: r.id, targetId: r.targetId, userId: r.userId, protocol: r.protocol, format: r.engine === 'term' ? 'asciicast' : 'guac',
         status: 'ready', bytes: 4096, durationSeconds: r.durationSeconds, startedAt: iso(r.startedAt), endedAt: iso(now), createdAt: iso(now) });
     }
-    await emit({ phase, sessionId: r.id, ref: v13 ? null : r.ref, targetId: r.targetId, userId: r.userId, protocol: r.protocol, mode: r.mode, record: !!r.record,
+    await emit({ phase, sessionId: r.id, ref: v13 && !v14 ? null : r.ref, targetId: r.targetId, userId: r.userId, protocol: r.protocol, mode: r.mode, record: !!r.record,
       ...(v3 ? { engine: r.engine, via: r.via, recordingId: r.recordingId || null } : {}), startedAt: iso(r.startedAt), reason, durationSeconds: r.durationSeconds, endedAt: iso(now) });
   }
 
@@ -1018,7 +1031,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     listener.remove = (key) => call('remote.listener.remove', { key });
     const ob = (x) => (x && typeof x === 'object' ? x : {});
     return Object.freeze({
-      version: v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
+      version: v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
       ...(v4 ? { screen: (x) => call('remote.screen', ob(x)) } : {}),
       session: (x) => call('remote.session', ob(x)),
       end: (x) => call('remote.end', ob(x)),
@@ -1053,6 +1066,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
           gatewaySsh: Object.freeze({
             list: () => call('remote.gatewaySsh.list', {}),
             open: (x) => call('remote.gatewaySsh.open', ob(x)),
+            ...(v14 ? { end: (x) => call('remote.gatewaySsh.end', ob(x)) } : {}),
           }),
         } : {}),
         enrollment: Object.freeze({

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.1
+
+Mindestversion unverändert **GateControl 1.372.1**. Die Gateway-Terminals enden erst mit einem GateControl, dessen `gc.remote` **Version 14** hat.
+
+- **Auch Terminals der Gateways enden sofort,** wenn die Person das Gateway nicht mehr nutzen darf: Freigabe, SSH-Recht oder Gruppe weg
+  (`gc.remote.gatewaySsh.end`). Terminals, die auf der Gateway-Seite von GateControl geöffnet wurden, berührt das Plugin nicht.
+
 ## 1.13.0
 
 Mindestversion jetzt **GateControl 1.372.1** (`gc.remote` Version 13).

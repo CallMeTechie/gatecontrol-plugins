@@ -227,6 +227,62 @@ run('the desktop of a Linux device goes on when its owner shares SSH as well', a
   s.gone(ref, 'access_revoked');
 });
 
+const GATEWAYS = [{ peerId: 7, name: 'Keller-Pi', mode: 'auto', platform: 'pi', user: 'gcadmin' }, { peerId: 8, name: 'Ferienhaus', mode: 'manual', platform: 'docker', user: 'root', setup: 'open', canOpen: false }];
+
+test('1.13.1: the terminal of a gateway ends with its share, its right and the group; the administrator\'s stays', async () => {
+  const s = await setup({ gatecontrol: '1.288.0', remote: { v14: true, coreKey: { gateways: GATEWAYS } } });
+  try {
+    await s.adminReq('POST', 'gateways/sync', {}); // joins the run of the start
+    s.host.remote.core.share = true;
+    await s.adminReq('POST', 'gateways/sync', {});
+    const g = (await s.adminReq('GET', 'devices')).devices.find((d) => d.kind === 'gateway' && d.name === 'Keller-Pi');
+    const tickets = s.host.remote.tickets;
+    const reason = (ref) => (s.host.remote.calls.find((c) => c.op === 'gatewaySsh.end' && c.ref === ref) || {}).reason;
+    const open = async (u) => { const r = await s.req(u, 'POST', `/devices/${g.id}/connect`, {}); assert.equal(r.ok, true, JSON.stringify(r)); return r.session.ref; };
+    const access = (users, groups) => s.adminReq('PUT', `devices/${g.id}/access`, { users, groups });
+    await access([MARC.id], [BUERO]);
+    for (const u of [MARC, SABINE]) await s.adminReq('PUT', 'rights/user/' + u.id, { ssh: true });
+    const admin = (await s.adminReq('POST', `devices/${g.id}/connect`, {})).session.ref;
+    let [marc, sabine] = [await open(MARC), await open(SABINE)];
+    await s.host.tick();
+    assert.ok(tickets.has(marc) && tickets.has(sabine));
+    // left the group: Sabine; Marc is named himself
+    s.host.editGroups.removeMember(BUERO, SABINE.id);
+    s.host.editGroups.removeMember(BUERO, MARC.id);
+    await s.host.groupsChanged();
+    assert.deepEqual([tickets.has(marc), tickets.has(sabine), reason(sabine)], [true, false, 'access_revoked']);
+    await s.adminReq('PUT', 'rights/user/' + MARC.id, { ssh: false });
+    assert.deepEqual([tickets.has(marc), reason(marc)], [false, 'access_revoked']);
+    await s.adminReq('PUT', 'rights/user/' + MARC.id, { ssh: true });
+    marc = await open(MARC);
+    // whether sharing is allowed at all is the core's: when it cannot be asked, nothing ends here
+    s.host.remote.core.share = false;
+    require('../server/gateways').reset();
+    await s.host.tick();
+    assert.ok(tickets.has(marc));
+    s.host.remote.core.share = true;
+    await access([], []);
+    assert.deepEqual([tickets.has(marc), reason(marc)], [false, 'access_revoked']);
+    assert.ok(tickets.has(admin));
+  } finally { await s.host.stop(); }
+});
+
+test('a GateControl before version 14: a gateway terminal cannot be ended from here, everything else works', async () => {
+  const s = await setup({ gatecontrol: '1.288.0', remote: { v13: true, coreKey: { gateways: GATEWAYS } } });
+  try {
+    await s.adminReq('POST', 'gateways/sync', {});
+    s.host.remote.core.share = true;
+    await s.adminReq('POST', 'gateways/sync', {});
+    const g = (await s.adminReq('GET', 'devices')).devices.find((d) => d.kind === 'gateway' && d.name === 'Keller-Pi');
+    await s.adminReq('PUT', `devices/${g.id}/access`, { users: [MARC.id], groups: [] });
+    await s.adminReq('PUT', 'rights/user/' + MARC.id, { ssh: true });
+    const { ref } = (await s.req(MARC, 'POST', `/devices/${g.id}/connect`, {})).session;
+    const r = await s.adminReq('PUT', `devices/${g.id}/access`, { users: [], groups: [] });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(s.host.remote.tickets.has(ref));
+  } finally { await s.host.stop(); }
+});
+
 test('groups asked before a change and answered after it are not kept', async () => {
   const rights = require('../server/rights');
   let answer;
