@@ -319,8 +319,9 @@ On SSH devices in GateControl’s terminal you can view, upload, download, renam
 - **Open:** with **“Files”** at the device (portal and device list) or with **“Files”** at the bottom of the open terminal.
 - **Connect once in the terminal:** the host key has to be confirmed before “Files” opens.
 - **Deleting** puts the file into the bin on the device. You can take it back from there for 30 days.
-- **Taking away works at once:** when you switch it off, take away the right or sudo, or change “Read and change” to “Read only”, open file areas and running transfers end. A terminal goes on.
+- **Taking away works at once:** when you switch it off, take away the right or sudo, or change “Read and change” to “Read only”, open file areas and running transfers end. A terminal goes on. The same happens when the device gets a new address or a new login, or is switched to Guacamole. When you switch off “Connect in the browser”, the terminal in the browser ends as well.
 - **Log:** every action is in GateControl’s activity log with person, device and path, never the contents of a file.
+- **Recording:** it covers the terminal, not files – with “always” too. What happens to files is in the log.
 - **Gateways:** files are available beside the terminal when “Allow files on gateways” is also on in GateControl under **Settings › Remote maintenance (SSH)**. The confirmation before the session stays.
 - **Not included:** devices with Guacamole, sessions allowed at the device with a code, and the apps.
 

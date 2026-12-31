@@ -5,6 +5,7 @@
 // gets here (server/index.js).
 
 const config = require('./config');
+const store = require('./store');
 const devices = require('./devices');
 const rights = require('./rights');
 const history = require('./history');
@@ -357,7 +358,9 @@ async function route(req, gc, seg, cfg) {
         // 1.8: the comment of the key is gatecontrol:dev-<id> (GateControl with version 9 finds its own line by it)
         const comment = keys.v9(gc) ? { comment: 'gatecontrol:dev-' + d.id } : {};
         try { k = await gc.remote.vault.generate({ kind: 'ed25519', label: d.name.slice(0, 60), ...comment, ...(username ? { username } : {}), ...(d.credential ? { handle: d.credential } : {}) }); } catch (e) { throw fromHost(e); }
-        if (d.credential !== k.handle) { d.credential = k.handle; d.credentialUnreadable = false; await devices.write(gc, d); }
+        d.credential = k.handle;
+        d.credentialUnreadable = false;
+        await devices.write(gc, d, Date.now(), { login: true });
         return { publicKey: k.publicKey, line: await keys.lineFor(gc, d, k.publicKey), device: await one(gc, id, user) };
       }
       if (seg[3] === 'rotated') { await devices.rotated(gc, id); return { device: await one(gc, id) }; }
@@ -379,7 +382,7 @@ async function route(req, gc, seg, cfg) {
     if (seg.length === 4 && seg[3] === 'agent-ssh' && m === 'PUT') { await hosts.setAgentSsh(gc, user, id, b); return { device: await one(gc, id, user) }; }
     if (seg.length === 4 && seg[3] === 'access' && m === 'PUT') {
       await devices.need(gc, id);
-      await devices.setAccess(gc, id, { users: Array.isArray(b.users) ? b.users : [], groups: Array.isArray(b.groups) ? b.groups : [], ...(Array.isArray(b.tokens) ? { tokens: b.tokens } : {}) });
+      await store.tx(gc, async () => devices.setAccess(gc, id, { users: Array.isArray(b.users) ? b.users : [], groups: Array.isArray(b.groups) ? b.groups : [], ...(Array.isArray(b.tokens) ? { tokens: b.tokens } : {}) }));
       return { device: await one(gc, id, user) };
     }
   }
@@ -432,7 +435,7 @@ async function route(req, gc, seg, cfg) {
     if (m === 'PUT' && seg.length === 2) {
       const next = await config.save(gc, b);
       // 1.14: the main switch went off — every file area at once, whatever recheck.js knows of
-      if (cfg.files === true && next.files !== true && files.v15(gc)) { try { await gc.remote.end({ files: true, reason: 'access_revoked' }); } catch (e) { gc.log.warn('files not ended', (e && e.code) || 'error'); } }
+      if (b.files !== undefined && next.files !== true && files.v15(gc)) { try { await gc.remote.end({ files: true, reason: 'access_revoked' }); } catch (e) { gc.log.warn('files not ended', (e && e.code) || 'error'); } }
       return { settings: next };
     }
   }

@@ -94,6 +94,26 @@ body{padding:2px 2px 24px}
 .rm-matrix select{min-height:30px;font-size:12px}
 .rm-matrix .rm-col-head{display:flex;flex-direction:column;gap:4px;align-items:center;min-width:110px}
 .rm-group-row td:first-child{font-weight:700}
+/* 1.14: on a phone a table of rights is no table: one block per person or group, each right under its name, the fields as
+   wide as the card — what is chosen can be read. (The head stays where something is set in it: the devices.) */
+@media (max-width:500px){
+.rm-table.rm-matrix,.rm-matrix tbody,.rm-matrix tr,.rm-matrix td,.rm-matrix td:first-child{display:block;width:100%}
+.rm-matrix thead{display:none}
+.rm-matrix tbody tr{padding:12px 0;border-bottom:1px solid var(--line)}
+.rm-matrix tbody tr:last-child{border-bottom:0}
+.rm-matrix td,.rm-matrix td:first-child{position:static;padding:0;border:0;text-align:left}
+.rm-matrix td+td{margin-top:10px}
+.rm-matrix td[data-l]::before{content:attr(data-l);display:block;margin-bottom:4px;font-size:12px;font-weight:600;color:var(--text)}
+.rm-matrix select{width:100%;min-height:44px;font-size:15px}
+#rm-access thead,#rm-access thead tr,#rm-access thead th{display:block;width:100%}
+#rm-access thead th:first-child{display:none}
+#rm-access thead th{padding:0 0 12px;border:0;text-align:left}
+#rm-access .rm-col-head{display:grid;grid-template-columns:auto 1fr;justify-items:start;gap:6px 8px;min-width:0}
+#rm-access .rm-col-head select,#rm-access .rm-col-head .rm-sub{grid-column:1/-1}
+#rm-access td[data-l]{display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:10px;min-height:32px;margin-top:4px}
+#rm-access td[data-l]::before{margin:0;font-size:14px;font-weight:400}
+#rm-access td input{width:20px;height:20px}
+}
 .rm-right-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
 .rm-right-list li{display:flex;gap:10px;align-items:center;font-size:14px}
 .rm-mark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;font-weight:800;font-size:13px;border:1px solid var(--line-2);color:var(--muted)}

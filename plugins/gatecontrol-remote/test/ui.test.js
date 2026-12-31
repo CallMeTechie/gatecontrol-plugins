@@ -128,6 +128,14 @@ describe('pages and texts', () => {
     assert.match(portal, /portal\.allowed_tap/);
   });
 
+  it('the rights on a phone: every cell of a stacked row says what it is', () => {
+    const js = fs.readFileSync(path.join(UI, 'rights.js'), 'utf8');
+    const css = fs.readFileSync(path.join(UI, 'style.css'), 'utf8');
+    assert.equal((js.match(/body\.appendChild\(row\(/g) || []).length, 4, 'groups and people, of both tables');
+    assert.match(js, /el\('td', \{ 'data-l': d\.name \}/);
+    assert.match(css, /@media \(max-width:500px\)\{[\s\S]{0,900}\.rm-matrix td\[data-l\]::before\{content:attr\(data-l\)/);
+  });
+
   it('plugin.json: the permissions of the contract, an own licence, the profile section', () => {
     const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     assert.equal(m.id, 'gatecontrol-remote');

@@ -99,9 +99,9 @@ async function run(gc, now) {
     byPeer.delete(g.peerId);
     if (row) {
       const d = devices.fromRow(row);
-      const config = { ...d.config, gw: g.gw };
+      const config = devices.configChange(d.config, { ...d.config, gw: g.gw });
       if (d.name !== g.name || JSON.stringify(d.config.gw || null) !== JSON.stringify(g.gw)) {
-        await store.run(gc, 'UPDATE devices SET name = ?, config = ?, last_check = ?, updated_at = ? WHERE id = ?', [g.name, JSON.stringify(config), now, now, d.id]);
+        await store.run(gc, `UPDATE devices SET name = ?, config = ${config.sql}, last_check = ?, updated_at = ? WHERE id = ?`, [g.name, ...config.params, now, now, d.id]);
         updated.push(d.id);
       }
       continue;
@@ -198,7 +198,7 @@ async function setAccess(gc, id, b) {
   const users = Array.isArray(b.users) ? b.users : [];
   const groups = Array.isArray(b.groups) ? b.groups : [];
   if ((users.length || groups.length) && !(await shareAllowed(gc, 0))) throw fail('share_off');
-  await devices.setAccess(gc, d.id, { users, groups, tokens: [] });
+  await store.tx(gc, async () => devices.setAccess(gc, d.id, { users, groups, tokens: [] }));
 }
 
 /** The notice of the first run („3 Gateways übernommen“) until an administrator closes it. */

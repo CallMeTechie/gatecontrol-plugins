@@ -261,8 +261,9 @@ async function route(req, gc, seg, cfg) {
       const b = req.body && typeof req.body === 'object' ? req.body : {};
       // 1.10: a gateway → the core's ticket (its page asks for the confirmation); never in an app
       if (d.kind === 'gateway') return { session: await gateways.open(gc, user, d.id, { via: app ? 'app' : 'browser', record: b.record }) };
-      const via = b.via === 'app' && req.user && req.user.app === true ? 'app' : 'browser';
-      if (b.via === 'app' && via !== 'app') throw fail('invalid', { field: 'via' });
+      // an app is one, whether it says so or not
+      const via = app ? 'app' : 'browser';
+      if (b.via === 'app' && !app) throw fail('invalid', { field: 'via' });
       return { session: await connect.open(gc, user, seg[1], cfg, { admin: false, via, tmux: b.tmux, record: b.record, confirm: b.confirm === true }) };
     }
     if (seg[2] === 'files') {

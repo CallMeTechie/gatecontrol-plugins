@@ -182,34 +182,38 @@ async function set(gc, kind, id, b, now = Date.now()) {
     const g = await gc.groups.get(pid);
     if (!g) throw fail('not_found');
   }
-  const cur = await store.one(gc, 'SELECT * FROM rights WHERE kind = ? AND principal_id = ?', [kind, pid]);
-  const next = Object.fromEntries(KEYS.map((k) => [k, cur ? cur[k] : null]));
-  next.recording = cur && recRank(cur.recording) >= 0 ? cur.recording : null;
-  next.files = cur && FILES.includes(cur.files) ? cur.files : null;
-  next.files_sudo = cur ? cur.files_sudo : null;
-  for (const [k, v] of Object.entries(b)) {
-    if (k === 'recording') {
-      if (v !== null && !REC.includes(v)) throw fail('invalid', { field: k });
-      next.recording = v;
-      continue;
+  // read and stored in one go: of two changes at the same time each keeps the other's
+  const out = await store.tx(gc, async () => {
+    const cur = await store.one(gc, 'SELECT * FROM rights WHERE kind = ? AND principal_id = ?', [kind, pid]);
+    const next = Object.fromEntries(KEYS.map((k) => [k, cur ? cur[k] : null]));
+    next.recording = cur && recRank(cur.recording) >= 0 ? cur.recording : null;
+    next.files = cur && FILES.includes(cur.files) ? cur.files : null;
+    next.files_sudo = cur ? cur.files_sudo : null;
+    for (const [k, v] of Object.entries(b)) {
+      if (k === 'recording') {
+        if (v !== null && !REC.includes(v)) throw fail('invalid', { field: k });
+        next.recording = v;
+        continue;
+      }
+      if (k === 'files') {
+        if (v !== null && !FILES.includes(v)) throw fail('invalid', { field: k });
+        next.files = v;
+        continue;
+      }
+      if (!KEYS.includes(k) && k !== 'filesSudo') throw fail('invalid', { field: k });
+      if (v !== null && typeof v !== 'boolean') throw fail('invalid', { field: k });
+      next[k === 'filesSudo' ? 'files_sudo' : k] = v == null ? null : (v ? 1 : 0);
     }
-    if (k === 'files') {
-      if (v !== null && !FILES.includes(v)) throw fail('invalid', { field: k });
-      next.files = v;
-      continue;
+    if (KEYS.every((k) => next[k] == null) && next.recording == null && next.files == null && next.files_sudo == null) await store.run(gc, 'DELETE FROM rights WHERE kind = ? AND principal_id = ?', [kind, pid]);
+    else {
+      await store.run(gc, `INSERT INTO rights (kind, principal_id, rdp, ssh, support, share, recording, files, files_sudo, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(kind, principal_id) DO UPDATE SET rdp = excluded.rdp, ssh = excluded.ssh, support = excluded.support, share = excluded.share, recording = excluded.recording, files = excluded.files, files_sudo = excluded.files_sudo, updated_at = excluded.updated_at`,
+      [kind, pid, next.rdp, next.ssh, next.support, next.share, next.recording, next.files, next.files_sudo, now]);
     }
-    if (!KEYS.includes(k) && k !== 'filesSudo') throw fail('invalid', { field: k });
-    if (v !== null && typeof v !== 'boolean') throw fail('invalid', { field: k });
-    next[k === 'filesSudo' ? 'files_sudo' : k] = v == null ? null : (v ? 1 : 0);
-  }
-  if (KEYS.every((k) => next[k] == null) && next.recording == null && next.files == null && next.files_sudo == null) await store.run(gc, 'DELETE FROM rights WHERE kind = ? AND principal_id = ?', [kind, pid]);
-  else {
-    await store.run(gc, `INSERT INTO rights (kind, principal_id, rdp, ssh, support, share, recording, files, files_sudo, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(kind, principal_id) DO UPDATE SET rdp = excluded.rdp, ssh = excluded.ssh, support = excluded.support, share = excluded.share, recording = excluded.recording, files = excluded.files, files_sudo = excluded.files_sudo, updated_at = excluded.updated_at`,
-    [kind, pid, next.rdp, next.ssh, next.support, next.share, next.recording, next.files, next.files_sudo, now]);
-  }
+    return { ...Object.fromEntries(KEYS.map((k) => [k, rowValue(next[k])])), recording: next.recording, files: next.files, filesSudo: rowValue(next.files_sudo) };
+  });
   reset();
-  return { ...Object.fromEntries(KEYS.map((k) => [k, rowValue(next[k])])), recording: next.recording, files: next.files, filesSudo: rowValue(next.files_sudo) };
+  return out;
 }
 
 /** The take-over: grant a right to a person unless an administrator already decided it (never takes one away). */

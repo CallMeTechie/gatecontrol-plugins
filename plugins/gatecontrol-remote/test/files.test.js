@@ -216,3 +216,123 @@ run('gateways: beside the terminal, with the same rights, and only while GateCon
   assert.equal(a.files, null);
   assert.ok(s.has(a.ref));
 }, { remote: { v15: true, coreKey: { share: true, gateways: [{ peerId: 7, name: 'Keller-Pi' }] } } });
+
+run('two changes at the same time: neither brings back what the other took away', async (s) => {
+  const id = await s.ssh();
+  const [recheck, devices, store] = ['recheck', 'devices', 'store'].map((m) => require('../server/' + m));
+  const gc = s.host.gc;
+  const back = {};
+  const lost = (what, yes) => { if (yes) back[what] = (back[what] || 0) + 1; };
+  const device = async () => (await s.adminReq('GET', 'devices/' + id)).device;
+  for (let i = 0; i < 10; i++) {
+    const both = (a, b) => Promise.all(i % 2 ? [a(), b()] : [b(), a()]);
+    await s.may(MARC, { ssh: true, files: 'control', filesSudo: true });
+    await both(() => s.may(MARC, { ssh: false }), () => s.may(MARC, { files: 'view' }));
+    const set = (await s.adminReq('GET', 'rights')).people.find((x) => x.id === MARC.id).set;
+    lost('right', set.ssh !== false || set.files !== 'view' || set.filesSudo !== true);
+    await s.switchTo(true);
+    await both(() => s.switchTo(false), () => s.adminReq('PUT', 'settings', { checkMinutes: 5 + i }));
+    const { settings } = await s.adminReq('GET', 'settings');
+    lost('switch', settings.files || settings.checkMinutes !== 5 + i);
+    // the device: off, and its name; a setting off, and another one
+    await s.adminReq('PUT', 'devices/' + id, { enabled: true, name: 'alt', config: { browser_enabled: true, notes: null } });
+    await both(() => s.adminReq('PUT', 'devices/' + id, { enabled: false, config: { browser_enabled: false } }), () => s.adminReq('PUT', 'devices/' + id, { name: 'neu', config: { notes: 'x' } }));
+    const d = await device();
+    lost('device', d.enabled || d.config.browser_enabled || d.name !== 'neu' || d.config.notes !== 'x');
+    // an older state of the device that is stored later (a key set up, the terminal's first start)
+    await s.adminReq('PUT', 'devices/' + id, { enabled: true });
+    const old = await devices.need(gc, id);
+    await s.adminReq('PUT', 'devices/' + id, { enabled: false, config: { recording: 'always' } });
+    old.config.term_tested_at = 'x';
+    await devices.write(gc, old);
+    const e = await devices.need(gc, id);
+    lost('older state', e.enabled || e.config.recording !== 'always' || e.config.term_tested_at !== 'x');
+    await s.adminReq('PUT', 'devices/' + id, { config: { recording: 'off' } });
+    // the lists are whole: one of them, never both together
+    await both(() => s.adminReq('PUT', `devices/${id}/access`, { users: [MARC.id], groups: [] }), () => s.adminReq('PUT', `devices/${id}/access`, { users: [SABINE.id], groups: [] }));
+    lost('access', (await store.all(gc, "SELECT * FROM device_access WHERE device_id = ? AND kind = 'user'", [id])).length !== 1);
+  }
+  await recheck.run(gc);
+  assert.deepEqual(back, {});
+});
+
+run('settings that cannot be read are not replaced by the defaults', async (s) => {
+  const config = require('../server/config');
+  let stored = 0;
+  const gc = Object.create(s.host.gc, { settings: { value: { get: async () => { throw new Error('later'); }, set: async () => { stored++; } } } });
+  await assert.rejects(config.save(gc, { checkMinutes: 7 }));
+  assert.equal(stored, 0);
+  assert.equal((await config.save(s.host.gc, { checkMinutes: 7 })).files, true, 'the next change works');
+});
+
+run('the device changes: its files end when they could not be opened so any more, the terminal only without the browser', async (s) => {
+  await s.may(MARC, { ssh: true, files: 'control' });
+  const app = { ...MARC, app: true, portal: true, loggedIn: true, device: { id: '1', platform: 'android' } };
+  for (const [name, patch, term, page] of [
+    ['Guacamole', { config: { ssh_engine: 'guac' } }, true, false],
+    ['not in the browser', { config: { browser_enabled: false } }, false, false],
+    ['another address', { config: { host: '10.8.0.99' } }, true, false],
+    ['another port', { config: { port: 2222 } }, true, false],
+    ['another login', { credentials: { username: 'neu', password: 'y' } }, true, false],
+    ['another password', { credentials: { password: 'z' } }, true, false],
+    ['another name', { name: 'anders', config: { notes: 'x', host: '10.8.0.50' } }, true, true],
+  ]) {
+    const id = await s.ssh({ name: 'g-' + name });
+    const refs = [(await s.connect(MARC, id)).session.ref, (await s.files(MARC, id)).session.ref, (await s.files(ADMIN, id)).session.ref];
+    const own = (await s.host.request({ method: 'POST', path: `/devices/${id}/connect`, body: { via: 'app' }, user: app, lang: 'de' })).json.session.ref;
+    const r = await s.adminReq('PUT', 'devices/' + id, patch);
+    assert.equal(r.ok, true, name + JSON.stringify(r));
+    assert.deepEqual(refs.map(s.has), [term, page, page], name);
+    if (term) assert.equal(!!s.host.remote.tickets.get(refs[0]).files, page, name + ', beside the terminal');
+    assert.equal(s.has(own), true, name + ', an app');
+  }
+});
+
+run('a new address while the files open: they do not stay', async (s) => {
+  const id = await s.ssh();
+  await s.may(MARC, { ssh: true, files: 'control' });
+  const connect = require('../server/connect');
+  const devices = require('../server/devices');
+  const cfg = await require('../server/config').load(s.host.gc);
+  let ref = null;
+  let last = 90;
+  const { gc } = s.host;
+  const remote = Object.create(gc.remote, { session: { value: async (x) => { const t = await gc.remote.session(x); ref = t.ref; await devices.save(gc, id, { config: { host: '10.8.0.' + last++ } }); return t; } } });
+  const between = Object.create(gc, { remote: { value: remote } });
+  await assert.rejects(connect.open(between, MARC, id, cfg, { files: true }), (e) => e.code === 'no_right');
+  assert.equal(s.has(ref), false);
+  // beside a terminal: it opens, and the answer names no files that are gone already
+  const r = await connect.open(between, MARC, id, cfg, {});
+  assert.equal(s.has(r.ref), true);
+  assert.equal(r.files, undefined);
+  assert.equal(s.host.remote.tickets.get(r.ref).files, null);
+});
+
+run('an app is an app, whether it says so or not: no files beside its terminal', async (s) => {
+  const id = await s.ssh();
+  await s.may(MARC, { ssh: true, files: 'control' });
+  const user = { ...MARC, app: true, portal: true, loggedIn: true, device: { id: '1', platform: 'android' } };
+  for (const body of [{}, { via: 'app' }, { via: 'browser' }]) {
+    const r = (await s.host.request({ method: 'POST', path: `/devices/${id}/connect`, body, user, lang: 'de' })).json;
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual([r.session.files, s.host.remote.tickets.get(r.session.ref).files], [undefined, null], JSON.stringify(body));
+  }
+  assert.equal((await s.req(MARC, 'POST', `/devices/${id}/connect`, { via: 'app' })).code, 'invalid', 'a browser is none');
+});
+
+run('configChange: only what differs, whatever stands there meanwhile; many settings, values of every kind, one that goes', async (s) => {
+  const id = await s.ssh();
+  const devices = require('../server/devices');
+  const store = require('../server/store');
+  const { gc } = s.host;
+  const before = (await devices.need(gc, id)).config;
+  const many = Object.fromEntries(Array.from({ length: 45 }, (_, i) => ['k' + i, i]));
+  const next = { ...before, ...many, host: 'x"\'y', tags: ['a', 'ü'], gw: { online: false }, notes: null };
+  delete next.port;
+  await store.run(gc, "UPDATE devices SET config = json_set(config, '$.browser_enabled', json('false')) WHERE id = ?", [id]);
+  const c = devices.configChange(before, next);
+  await store.run(gc, `UPDATE devices SET config = ${c.sql} WHERE id = ?`, [...c.params, id]);
+  const stored = JSON.parse((await store.one(gc, 'SELECT config FROM devices WHERE id = ?', [id])).config);
+  assert.deepEqual([stored.browser_enabled, stored.host, stored.tags, stored.gw, stored.k0, stored.k44, 'port' in stored], [false, 'x"\'y', ['a', 'ü'], { online: false }, 0, 44, false]);
+  assert.equal(devices.configChange(before, { ...before }).keys.length, 0);
+});

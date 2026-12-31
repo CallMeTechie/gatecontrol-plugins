@@ -319,8 +319,9 @@ Auf SSH-Geräten im Terminal von GateControl kannst du im Browser Dateien ansehe
 - **Öffnen:** mit **„Dateien“** beim Gerät (Portal und Geräteliste) oder im geöffneten Terminal unten mit **„Dateien“**.
 - **Einmal im Terminal verbinden:** Der Host-Schlüssel muss bestätigt sein, bevor sich „Dateien“ öffnen lässt.
 - **Löschen** legt die Datei in den Papierkorb auf dem Gerät. Von dort holst du sie 30 Tage lang zurück.
-- **Wegnehmen wirkt sofort:** Schaltest du den Schalter aus, nimmst du das Recht oder sudo weg oder änderst du „Lesen und ändern“ in „Nur lesen“, enden offene Dateibereiche und laufende Übertragungen. Ein Terminal läuft weiter.
+- **Wegnehmen wirkt sofort:** Schaltest du den Schalter aus, nimmst du das Recht oder sudo weg oder änderst du „Lesen und ändern“ in „Nur lesen“, enden offene Dateibereiche und laufende Übertragungen. Ein Terminal läuft weiter. Dasselbe gilt, wenn das Gerät eine neue Adresse oder neue Zugangsdaten bekommt oder auf Guacamole umgestellt wird. Schaltest du „Im Browser verbinden“ aus, endet auch das Terminal im Browser.
 - **Protokoll:** Jede Aktion steht mit Person, Gerät und Pfad im Aktivitätsprotokoll von GateControl, nie der Inhalt einer Datei.
+- **Aufzeichnung:** Sie gilt für das Terminal, nicht für Dateien – auch bei „immer“. Was mit Dateien geschieht, hält das Protokoll fest.
 - **Gateways:** Dateien gibt es dort neben dem Terminal, wenn zusätzlich in GateControl unter **Einstellungen › Fernwartung per SSH** „Dateien auf Gateways erlauben“ an ist. Die Bestätigung vor der Sitzung bleibt.
 - **Nicht dabei:** Geräte mit Guacamole, Sitzungen, die am Gerät mit einem Code erlaubt wurden, und die Apps.
 

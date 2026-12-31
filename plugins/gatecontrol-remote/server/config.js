@@ -34,10 +34,19 @@ async function load(gc, { strict = false } = {}) {
   return normalise(v);
 }
 
-/** A change from the admin page: only known keys, each checked. */
-async function save(gc, patch) {
+let saving = Promise.resolve();
+
+/** A change from the admin page: only known keys, each checked. One after the other, each on what the one before stored. */
+function save(gc, patch) {
+  const p = saving.then(() => change(gc, patch));
+  saving = p.catch(() => {});
+  return p;
+}
+
+async function change(gc, patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw fail('invalid');
-  const next = { ...(await load(gc)) };
+  // strict: what cannot be read must not be replaced by the defaults
+  const next = { ...(await load(gc, { strict: true })) };
   for (const [k, v] of Object.entries(patch)) {
     if (k === 'files') {
       if (typeof v !== 'boolean') throw fail('invalid', { field: k });

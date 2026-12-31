@@ -19,7 +19,8 @@
 // GateControl, the database —, nothing ends either: the next run looks again.
 //
 // 1.14 (gc.remote version 15): the files of an SSH device (files.js). A ticket made with more than the person has now — the
-// main switch off, the right gone, „Lesen und ändern“ → „Nur lesen“, sudo gone — loses them at once with every transfer; a
+// main switch off, the right gone, „Lesen und ändern“ → „Nur lesen“, sudo gone, the device no longer one with files in the
+// browser, a new address or login of it — loses them at once with every transfer; a
 // terminal beside them goes on.
 //
 // Not here: mstsc connections of the apps to devices made by hand do not run through GateControl.
@@ -84,6 +85,8 @@ async function whyTicket(gc, read, t) {
   if (t.basis === 'gateway' && !(gc.remote.version >= 14)) return null;
   const d = await read.device(t.device_id);
   if (!d || !d.enabled) return BLOCKED;
+  // opened in the browser, and „Im Browser verbinden“ is off now; an app's terminal needs no such switch
+  if (t.via === 'browser' && t.basis !== 'gateway' && !d.config.browser_enabled) return REVOKED;
   const user = await read.user(t.user_id);
   if (!user) return REVOKED;
   if (d.kind === 'host' && (t.basis === 'open' || t.basis === 'code')) {
@@ -105,6 +108,11 @@ async function whyTicket(gc, read, t) {
 /** A ticket that may go on, but not with the files it was made with → true */
 async function withoutFiles(gc, read, t) {
   if (!t.files) return false;
+  // the device: still one to open files at, and still the address and login they were opened with. (A gateway is the core's.)
+  if (t.basis !== 'gateway') {
+    const d = await read.device(t.device_id);
+    if (!files.fits(gc, d) || d.way !== t.way) return true;
+  }
   const user = await read.user(t.user_id);
   if (!user) return true;
   const cfg = await read.cfg();
@@ -126,6 +134,7 @@ async function stopTicket(gc, t, why) {
     else await gc.remote.end({ files: true, user: t.user_id, target: 'dev-' + t.device_id, reason: REVOKED });
   } catch (e) { gc.log.warn('files not ended', (e && e.code) || 'error'); return; }
   await store.run(gc, 'UPDATE tickets SET files = NULL, files_sudo = 0 WHERE ref = ?', [t.ref]);
+  t.files = null;
 }
 
 /** A request the device was asked for (waiting, or allowed and not used up; a screen: while it runs). */
@@ -158,10 +167,10 @@ async function whyRule(gc, read, f) {
 }
 
 /** Remember a ticket of gc.remote.session. */
-async function add(gc, { ref, deviceId, userId, basis, sshUser = null, tokenId = null, files: area = null, filesOnly = false }, now = Date.now()) {
-  const row = { ref, device_id: deviceId, user_id: userId, basis, ssh_user: sshUser, token_id: tokenId, created_at: now, files: area ? area.mode : null, files_sudo: area && area.sudo ? 1 : 0, files_only: filesOnly ? 1 : 0 };
-  await store.run(gc, 'INSERT OR REPLACE INTO tickets (ref, device_id, user_id, basis, ssh_user, token_id, created_at, files, files_sudo, files_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [ref, deviceId, userId, basis, sshUser, tokenId, now, row.files, row.files_sudo, row.files_only]);
+async function add(gc, { ref, deviceId, userId, basis, sshUser = null, tokenId = null, files: area = null, filesOnly = false, via = null, way = 0 }, now = Date.now()) {
+  const row = { ref, device_id: deviceId, user_id: userId, basis, ssh_user: sshUser, token_id: tokenId, created_at: now, files: area ? area.mode : null, files_sudo: area && area.sudo ? 1 : 0, files_only: filesOnly ? 1 : 0, via, way };
+  await store.run(gc, 'INSERT OR REPLACE INTO tickets (ref, device_id, user_id, basis, ssh_user, token_id, created_at, files, files_sudo, files_only, via, way) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [ref, deviceId, userId, basis, sshUser, tokenId, now, row.files, row.files_sudo, row.files_only, via, way]);
   return row;
 }
 

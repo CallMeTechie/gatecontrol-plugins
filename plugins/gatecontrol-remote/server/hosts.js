@@ -195,9 +195,9 @@ async function reportCore(gc, d, rep, now) {
   const state = r && typeof r.state === 'string' ? r.state : null;
   // since when the line is not in force (server/admin.js agentCoreState)
   const since = state === 'confirmed' || state === 'removed' ? null : ((sent && sent.since) || now);
-  const config = { ...d.config, agent_report_sent: { sig, at: now, n: rep.applied.length, state, since } };
+  const config = devices.configChange(d.config, { ...d.config, agent_report_sent: { sig, at: now, n: rep.applied.length, state, since } });
   const next = credential || (d.credential === devices.CORE_REF ? null : d.credential);
-  await store.run(gc, 'UPDATE devices SET credential = ?, credential_unreadable = 0, config = ? WHERE id = ?', [next, JSON.stringify(config), d.id]);
+  await store.run(gc, `UPDATE devices SET credential = ?, credential_unreadable = 0, config = ${config.sql}, way = way + ? WHERE id = ?`, [next, ...config.params, next === d.credential ? 0 : 1, d.id]);
   // the line of the device's own key was replaced (same marker gatecontrol-agent:<id>): its vault entry is useless now
   if (credential && old) { try { await gc.remote.vault.remove(old); } catch (e) { gc.log.debug('vault entry not removed', (e && e.code) || 'error'); } }
   if (credential !== (d.credential === devices.CORE_REF ? devices.CORE_REF : null) || state !== ((sent && sent.state) || null)) await changed(gc, [d.id]);
@@ -227,8 +227,8 @@ async function setAgentSsh(gc, user, id, b, now = Date.now()) {
     if (!k || k.allowed !== true) throw fail('core_key_off');
   }
   const prev = d.config.agent_ssh || null;
-  const config = { ...d.config, agent_ssh: { on: x.on, account: x.on ? account : (prev && prev.account) || null, by: user.id, at: iso(now) } };
-  await store.run(gc, 'UPDATE devices SET config = ?, updated_at = ? WHERE id = ?', [JSON.stringify(config), now, d.id]);
+  const config = devices.configChange(d.config, { ...d.config, agent_ssh: { on: x.on, account: x.on ? account : (prev && prev.account) || null, by: user.id, at: iso(now) } });
+  await store.run(gc, `UPDATE devices SET config = ${config.sql}, updated_at = ? WHERE id = ?`, [...config.params, now, d.id]);
   await log.write(gc, 'remote_agent_ssh_changed', { device: d, userId: user.id, details: { on: x.on, account: x.on ? account : null } }, now);
   await changed(gc, [d.id]);
   return devices.get(gc, d.id);
@@ -309,7 +309,7 @@ async function sshKeyFor(gc, d, user, prevUser) {
   if (d.credential === devices.CORE_REF) d = { ...d, credential: null };
   let k;
   try { k = await gc.remote.vault.generate({ kind: 'ed25519', label: d.name.slice(0, 60), username: user, ...(d.credential ? { handle: d.credential } : {}) }); } catch (e) { throw fromHost(e); }
-  await store.run(gc, 'UPDATE devices SET credential = ?, credential_unreadable = 0 WHERE id = ?', [k.handle, d.id]);
+  await store.run(gc, 'UPDATE devices SET credential = ?, credential_unreadable = 0, way = way + 1 WHERE id = ?', [k.handle, d.id]);
   return k.handle;
 }
 
@@ -352,10 +352,10 @@ async function registerLinux(gc, req, now = Date.now()) {
       await store.run(gc, "INSERT INTO device_access (device_id, kind, principal_id) VALUES (?, 'user', ?)", [d.id, user.id]);
       await store.run(gc, 'DELETE FROM codes WHERE device_id = ?', [d.id]);
     }
-    const config = { ...d.config, host: dev.vpnIp, port, access_mode: 'internal', tmux_enabled: x.tmux != null, agent_vpn: vpn };
-    await store.run(gc, `UPDATE devices SET name = ?, protocol = ?, config = ?, owner_user_id = ?, share_mode = COALESCE(?, share_mode), registered = 1, last_seen = ?, updated_at = ?,
+    const config = devices.configChange(d.config, { ...d.config, host: dev.vpnIp, port, access_mode: 'internal', tmux_enabled: x.tmux != null, agent_vpn: vpn });
+    await store.run(gc, `UPDATE devices SET name = ?, protocol = ?, config = ${config.sql}, owner_user_id = ?, share_mode = COALESCE(?, share_mode), registered = 1, last_seen = ?, updated_at = ?,
       ssh_offered = ?, ssh_user = ?, tmux_version = ?, desktop_kind = ?, desktop_protocol = ?, desktop_port = ?, desktop_ready = ?, os_id = ?, app_version = ? WHERE id = ?`,
-    [d.host.owner === user.id ? d.name : name, protocol, JSON.stringify(config), user.id, shareMode, now, now, ...cols, d.id]);
+    [d.host.owner === user.id ? d.name : name, protocol, ...config.params, user.id, shareMode, now, now, ...cols, d.id]);
   });
   const before = d;
   d = await byToken(gc, dev.id);
@@ -371,7 +371,8 @@ async function registerLinux(gc, req, now = Date.now()) {
     d = await byToken(gc, dev.id);
   }
   if (rep) {
-    await store.run(gc, 'UPDATE devices SET config = ? WHERE id = ?', [JSON.stringify({ ...d.config, agent_report: { ...rep, at: now } }), d.id]);
+    const config = devices.configChange(d.config, { ...d.config, agent_report: { ...rep, at: now } });
+    await store.run(gc, `UPDATE devices SET config = ${config.sql} WHERE id = ?`, [...config.params, d.id]);
     d = await reportCore(gc, await byToken(gc, dev.id), rep, now);
   }
   await pinHostKey(gc, d, x.hostKey, user.id, now);
@@ -452,7 +453,7 @@ async function adopt(gc, old, fresh, userId, now = Date.now()) {
     await store.run(gc, 'DELETE FROM codes WHERE device_id = ?', [fresh.id]);
     await store.run(gc, 'DELETE FROM devices WHERE id = ?', [fresh.id]);
     await store.run(gc, `UPDATE devices SET ${HOST_COLS.map((k) => k + ' = ?').join(', ')}, protocol = ?, config = ?, credential = ?, credential_unreadable = 0, listener = NULL,
-      listener_error = NULL, updated_at = ? WHERE id = ?`, [...HOST_COLS.map((k) => (nr[k] === undefined ? null : nr[k])), nr.protocol, JSON.stringify(config), nr.credential || null, now, old.id]);
+      listener_error = NULL, updated_at = ?, way = way + 1 WHERE id = ?`, [...HOST_COLS.map((k) => (nr[k] === undefined ? null : nr[k])), nr.protocol, JSON.stringify(config), nr.credential || null, now, old.id]);
     await store.run(gc, 'UPDATE sessions SET device_id = ? WHERE device_id = ?', [old.id, fresh.id]);
     await store.run(gc, 'UPDATE tickets SET device_id = ? WHERE device_id = ?', [old.id, fresh.id]);
     // a device shared with some people: its new owner keeps seeing it
@@ -517,16 +518,16 @@ async function register(gc, req, now = Date.now()) {
       await store.run(gc, "INSERT INTO device_access (device_id, kind, principal_id) VALUES (?, 'user', ?)", [id, user.id]);
       return;
     }
-    const config = { ...d.config, host: dev.vpnIp || d.config.host || '', port: rdpOffered ? RDP_PORT : (d.config.port || 0), access_mode: 'internal' };
+    const config = devices.configChange(d.config, { ...d.config, host: dev.vpnIp || d.config.host || '', port: rdpOffered ? RDP_PORT : (d.config.port || 0), access_mode: 'internal' });
     // the same app installation, another owner (a token is a person's): the PC starts over, private
     if (d.host.owner !== user.id) {
       await store.run(gc, 'DELETE FROM device_access WHERE device_id = ?', [d.id]);
       await store.run(gc, "INSERT INTO device_access (device_id, kind, principal_id) VALUES (?, 'user', ?)", [d.id, user.id]);
       await store.run(gc, 'DELETE FROM codes WHERE device_id = ?', [d.id]);
     }
-    await store.run(gc, `UPDATE devices SET name = ?, protocol = ?, config = ?, owner_user_id = ?, edition = ?, rdp_available = ?, rdp_enabled = ?, os_user = ?, app_version = ?,
+    await store.run(gc, `UPDATE devices SET name = ?, protocol = ?, config = ${config.sql}, owner_user_id = ?, edition = ?, rdp_available = ?, rdp_enabled = ?, os_user = ?, app_version = ?,
       share_mode = COALESCE(?, share_mode), registered = 1, last_seen = ?, updated_at = ?, screen_view = ?, screen_control = ?, rdp_offered = ? WHERE id = ?`,
-    [d.host.owner === user.id ? d.name : name, protocol, JSON.stringify(config), user.id, edition, ...fields, shareMode, now, now, ...screenCols, d.id]);
+    [d.host.owner === user.id ? d.name : name, protocol, ...config.params, user.id, edition, ...fields, shareMode, now, now, ...screenCols, d.id]);
   });
   // a switch went off: what ran over it ends (Remote Desktop: its rules; the screen: its relay)
   if (d && d.host.registered) {
@@ -654,9 +655,9 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
   const host = dev.vpnIp || d.config.host;
   const sshChanged = offered !== d.host.sshOffered || (offered && sshUser !== d.host.sshUser);
   const protocol = offered ? 'ssh' : (d.host.desktop ? d.host.desktop.protocol : d.protocol);
-  const config = { ...d.config, host, tmux_enabled: tmux != null, agent_vpn: vpn, ...(offered && !d.host.desktop ? { port: 22 } : {}), ...(rep ? { agent_report: { ...rep, at: now } } : {}) };
-  await store.run(gc, 'UPDATE devices SET last_seen = ?, tmux_version = ?, desktop_ready = ?, config = ?, ssh_offered = ?, ssh_user = ?, protocol = ? WHERE id = ?',
-    [now, tmux, ready, JSON.stringify(config), offered ? 1 : 0, offered ? sshUser : d.host.sshUser, protocol, d.id]);
+  const config = devices.configChange(d.config, { ...d.config, host, tmux_enabled: tmux != null, agent_vpn: vpn, ...(offered && !d.host.desktop ? { port: 22 } : {}), ...(rep ? { agent_report: { ...rep, at: now } } : {}) });
+  await store.run(gc, `UPDATE devices SET last_seen = ?, tmux_version = ?, desktop_ready = ?, config = ${config.sql}, ssh_offered = ?, ssh_user = ?, protocol = ? WHERE id = ?`,
+    [now, tmux, ready, ...config.params, offered ? 1 : 0, offered ? sshUser : d.host.sshUser, protocol, d.id]);
   if (x && x.hostKey) await pinHostKey(gc, d, x.hostKey, req.user.id, now);
   let d2 = await devices.get(gc, d.id);
   if (sshChanged) {

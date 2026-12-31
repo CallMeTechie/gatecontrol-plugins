@@ -154,9 +154,9 @@ async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', 
   } catch (e) { throw fromHost(e); }
   // 1.13: why this session is allowed (recheck.js), and whether it still is
   const row = await recheck.add(gc, { ref: t.ref, deviceId: d.id, userId: user.id, basis: granted ? 'code' : (d.kind === 'host' ? 'open' : 'right'), sshUser: devices.isLinux(d) ? d.host.sshUser : null,
-    files: area, filesOnly: onlyFiles });
+    files: area, filesOnly: onlyFiles, via, way: d.way });
   if (await recheck.admit(gc, row)) throw fail('no_right');
-  return { ref: t.ref, expiresAt: t.expiresAt, protocol: t.protocol, mode: t.mode, engine: onlyFiles ? 'files' : engine, recording: rec, tmux: t2, ...(area ? { files: area } : {}), device: { id: d.id, name: d.name } };
+  return { ref: t.ref, expiresAt: t.expiresAt, protocol: t.protocol, mode: t.mode, engine: onlyFiles ? 'files' : engine, recording: rec, tmux: t2, ...(row.files ? { files: area } : {}), device: { id: d.id, name: d.name } };
 }
 
 /** 1.14: only the files of a device — a Linux device of the agent just „ohne Code“ (POST devices/<id>/files). */

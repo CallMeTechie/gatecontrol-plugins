@@ -49,6 +49,12 @@
     return s;
   }
 
+  /** The cells of a row with the names of their columns: on a phone each stands under its name (style.css, .rm-matrix). */
+  function row(attrs, first, names, cells) {
+    cells.forEach(function (c, i) { c.setAttribute('data-l', names[i]); });
+    return el('tr', attrs, [first].concat(cells));
+  }
+
   function personCell(u) {
     var name = el('button', { type: 'button', class: 'btn btn-sm', text: u.name, title: T('rights.view_person'), on: { click: function () { personView(u); } } });
     return el('td', null, [avatar(u), name, u.role === 'admin' ? el('span', { class: 'rm-sub', text: ' (' + T('rights.admin') + ')' }) : null]);
@@ -59,17 +65,18 @@
     tbl.appendChild(el('thead', null, [el('tr', null, [el('th', { scope: 'col', text: T('rights.col_who') })].concat(KEYS.map(function (k) { return el('th', { scope: 'col', text: T('right.' + k) }); }))
       .concat([el('th', { scope: 'col', text: T('rights.col_rec') })]))]));
     var body = el('tbody');
+    var names = KEYS.map(function (k) { return T('right.' + k); }).concat([T('rights.col_rec')]);
     S.groups.forEach(function (g) {
-      body.appendChild(el('tr', { class: 'rm-group-row', 'data-group': String(g.id) }, [el('td', { text: T('rights.group', { name: g.path || g.name }) })].concat(KEYS.map(function (k) {
+      body.appendChild(row({ class: 'rm-group-row', 'data-group': String(g.id) }, el('td', { text: T('rights.group', { name: g.path || g.name }) }), names, KEYS.map(function (k) {
         return el('td', null, [choice('group', g, k, g.set[k], g.name + ' – ' + T('right.' + k))]);
-      })).concat([el('td', null, [recChoice('group', g, g.set.recording, g.name + ' – ' + T('rights.col_rec'))])])));
+      }).concat([el('td', null, [recChoice('group', g, g.set.recording, g.name + ' – ' + T('rights.col_rec'))])])));
     });
     S.people.forEach(function (u) {
-      body.appendChild(el('tr', { 'data-user': String(u.id) }, [personCell(u)].concat(KEYS.map(function (k) {
+      body.appendChild(row({ 'data-user': String(u.id) }, personCell(u), names, KEYS.map(function (k) {
         if (u.role === 'admin') return el('td', { class: 'rm-sub', text: T('rights.always') });
         var eff = el('span', { class: 'rm-sub', text: ' → ' + (u.effective[k] ? T('common.yes') : T('common.no')) + (u.set[k] == null ? ' (' + T('rights.src.' + u.source[k]) + ')' : '') });
         return el('td', null, [choice('user', u, k, u.set[k], u.name + ' – ' + T('right.' + k)), eff]);
-      })).concat([u.role === 'admin' ? el('td', { class: 'rm-sub', text: T('rights.rec_device') }) : el('td', null, [recChoice('user', u, u.set.recording, u.name + ' – ' + T('rights.col_rec')),
+      }).concat([u.role === 'admin' ? el('td', { class: 'rm-sub', text: T('rights.rec_device') }) : el('td', null, [recChoice('user', u, u.set.recording, u.name + ' – ' + T('rights.col_rec')),
         el('span', { class: 'rm-sub', text: ' → ' + (u.effective.recording ? T('rec.' + u.effective.recording) : T('rights.rec_device')) })])])));
     });
     tbl.appendChild(body);
@@ -97,15 +104,16 @@
     var tbl = P.clear($('#rm-files'));
     tbl.appendChild(el('thead', null, [el('tr', null, ['rights.col_who', 'files.col', 'files.sudo'].map(function (k) { return el('th', { scope: 'col', text: T(k) }); }))]));
     var body = el('tbody');
+    var names = [T('files.col'), T('files.sudo')];
     S.groups.forEach(function (g) {
-      body.appendChild(el('tr', { class: 'rm-group-row', 'data-group': String(g.id) }, [el('td', { text: T('rights.group', { name: g.path || g.name }) }), el('td', null, [filesChoice('group', g, g.set.files)]),
+      body.appendChild(row({ class: 'rm-group-row', 'data-group': String(g.id) }, el('td', { text: T('rights.group', { name: g.path || g.name }) }), names, [el('td', null, [filesChoice('group', g, g.set.files)]),
         el('td', null, [choice('group', g, 'filesSudo', g.set.filesSudo, g.name + ' – ' + T('files.sudo'))])]));
     });
     S.people.forEach(function (u) {
       var admin = u.role === 'admin';
       // without „SSH nutzen“ there are no files, whatever stands here
       var eff = u.effective.ssh ? T('files.' + u.effective.files) + (u.set.files == null ? ' (' + T('rights.src.' + u.source.files) + ')' : '') : T('files.no_ssh');
-      body.appendChild(el('tr', { 'data-user': String(u.id) }, [personCell(u),
+      body.appendChild(row({ 'data-user': String(u.id) }, personCell(u), names, [
         admin ? el('td', { class: 'rm-sub', text: T('files.control') }) : el('td', null, [filesChoice('user', u, u.set.files), el('span', { class: 'rm-sub', text: ' → ' + eff })]),
         admin ? el('td', { class: 'rm-sub', text: T('common.yes') }) : el('td', null, [choice('user', u, 'filesSudo', u.set.filesSudo, u.name + ' – ' + T('files.sudo')),
           el('span', { class: 'rm-sub', text: ' → ' + T(u.effective.filesSudo ? 'common.yes' : 'common.no') })])]));
@@ -122,8 +130,14 @@
     }).catch(function (e) { P.warn(e); load(); });
   });
 
+  var saving = Promise.resolve();
+  var waiting = 0;
   function saveAccess(d, list) {
-    return P.api('PUT', 'admin/devices/' + d.id + '/access', list).then(function () { P.toast(T('common.saved')); return load(); }).catch(function (e) { P.warn(e); load(); });
+    // the next click builds on this one, and they are stored in this order: a list is always whole
+    d.access = { users: list.users, groups: list.groups, tokens: d.access.tokens };
+    waiting++;
+    saving = saving.then(function () { return P.api('PUT', 'admin/devices/' + d.id + '/access', list); }).then(function () { P.toast(T('common.saved')); }, P.warn)
+      .then(function () { return --waiting ? null : load(); });
   }
 
   function drawAccess() {
@@ -159,7 +173,7 @@
           box.disabled = true;
           saveAccess(d, next);
         });
-        return el('td', null, [box]);
+        return el('td', { 'data-l': d.name }, [box]);
       });
     }
     S.groups.forEach(function (g) { body.appendChild(el('tr', { class: 'rm-group-row' }, [el('td', { text: T('rights.group', { name: g.path || g.name }) })].concat(cells('group', g)))); });

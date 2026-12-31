@@ -26,7 +26,7 @@ function allowed(gc, cfg, r) {
 
 /** Is there anything to open the files of this device with? */
 function fits(gc, d) {
-  if (!d || d.enabled === false || d.kind === 'gateway' || devices.engineOf(d, gc) !== 'term' || !d.credential) return false;
+  if (!d || d.enabled === false || d.kind === 'gateway' || !d.config.browser_enabled || devices.engineOf(d, gc) !== 'term' || !d.credential) return false;
   return d.kind !== 'host' || (devices.isLinux(d) && devices.sshOffered(d) && devices.connectMode(d) === 'open');
 }
 
