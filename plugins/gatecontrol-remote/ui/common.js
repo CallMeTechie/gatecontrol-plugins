@@ -120,12 +120,23 @@
     });
   }
 
+  /** 1.14: the files of a device (base: devices/<id> of the portal or admin/devices/<id>) on GateControl's page. */
+  function openFiles(base, name, confirm, btn, host) {
+    var go = confirm ? confirmDialog(T('dev.confirm_q', { name: name }), T('files.button')) : Promise.resolve(true);
+    return go.then(function (ok) {
+      if (!ok) return null;
+      if (btn) btn.disabled = true;
+      return api('POST', base + '/files', confirm ? { confirm: true } : {}).then(function (r) { return openSession(r.session.ref, host); });
+    }).catch(warn).then(function () { if (btn) btn.disabled = false; });
+  }
+
   // ─── 1.8: icons, tooltips, the menu ⋮, the sheet on phones, the large dialog, the tmux list (admin page and portal) ───
   var NS = 'http://www.w3.org/2000/svg';
   var ICONS = {
     connect: [['path', { d: 'M8 5v14l11-7z' }]],
     check: [['path', { d: 'M3 12h4l3-7 4 14 3-7h4' }]],
     edit: [['path', { d: 'M4 20h4L19 9l-4-4L4 16z' }], ['path', { d: 'm13.5 6.5 4 4' }]],
+    folder: [['path', { d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' }]],
     power: [['path', { d: 'M12 3v8' }], ['path', { d: 'M6.3 7.3a8 8 0 1 0 11.4 0' }]],
     trash: [['path', { d: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' }]],
     key: [['circle', { cx: 8, cy: 15, r: 4 }], ['path', { d: 'm11 12 9-9M17 6l3 3M15 8l2 2' }]],
@@ -469,6 +480,6 @@
     return dlg;
   }
 
-  window.RM = { CTX: CTX, T: T, $: $, el: el, clear: clear, api: api, toast: toast, warn: warn, errText: errText, dialog: dialog, confirmDialog: confirmDialog, when: when, ago: ago, duration: duration, offText: offText, stateBadge: stateBadge, protoBadge: protoBadge, openSession: openSession,
+  window.RM = { CTX: CTX, T: T, $: $, el: el, clear: clear, api: api, toast: toast, warn: warn, errText: errText, dialog: dialog, confirmDialog: confirmDialog, when: when, ago: ago, duration: duration, offText: offText, stateBadge: stateBadge, protoBadge: protoBadge, openSession: openSession, openFiles: openFiles,
     icon: icon, iconBtn: iconBtn, menu: menu, closeMenu: closeMenu, sheet: sheet, bigDialog: bigDialog, copy: copy, ask: ask, tmuxDialog: tmuxDialog, hideTip: hideTip };
 })();

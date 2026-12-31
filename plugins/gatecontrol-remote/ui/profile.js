@@ -11,6 +11,11 @@
       box.appendChild(el('li', null, [el('span', { class: 'rm-mark', 'data-on': on ? '1' : '0', 'aria-hidden': 'true', text: on ? '✓' : '–' }),
         el('span', { text: T('right.' + k) + ': ' + (on ? T('common.yes') : T('common.no')) })]));
     });
+    // 1.14: the files, while an administrator allows them at all
+    if (r.files) {
+      var has = r.files.mode !== 'off';
+      box.appendChild(el('li', null, [el('span', { class: 'rm-mark', 'data-on': has ? '1' : '0', 'aria-hidden': 'true', text: has ? '✓' : '–' }), el('span', { text: T('files.col') + ': ' + T('files.' + r.files.mode) + (r.files.sudo ? ' · ' + T('files.with_sudo') : '') })]));
+    }
     $('#rm-devs').textContent = r.admin ? T('profile.admin') : T('profile.devices', { n: r.devices.total });
     // 1.2: a recording an administrator set for me (or one of my groups) — "immer" is never hidden from the person
     if (r.recording === 'always' || r.recording === 'optional') box.appendChild(el('li', null, [el('span', { class: 'rm-mark', 'data-on': '1', 'aria-hidden': 'true', text: '●' }), el('span', { text: T('profile.rec_' + r.recording) })]));

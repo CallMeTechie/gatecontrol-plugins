@@ -1,4 +1,4 @@
-<!-- version: 1.13.1 -->
+<!-- version: 1.14.0 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -30,7 +30,7 @@ Passwords and SSH keys are not stored by the plugin but in GateControl's encrypt
 
 ## Requirements {#voraussetzungen}
 
-- GateControl **1.372.1** or newer: open sessions end as soon as the access is withdrawn. Since 1.300.1 GateControl also dims the header when a long dialog moves the page, and tells the plugin the free room correctly – the dialogs then fit the window exactly.
+- GateControl **1.373.0** or newer: files on SSH devices, and open sessions end as soon as the access is withdrawn. Since 1.300.1 GateControl also dims the header when a long dialog moves the page, and tells the plugin the free room correctly – the dialogs then fit the window exactly.
 - For the keyboard layout per device and browser sessions to a Windows PC without stored credentials: GateControl with remote access interface **version 10** (gatecontrol#580). With an older GateControl the session always uses the US layout, and without credentials the sign-in in the browser can fail (see [Troubleshooting](#fehlersuche)).
 - For the GateControl key, the gateways with remote maintenance and maintenance through the Linux agent: GateControl with remote access interface **version 11** (GateControl **1.355.0** or newer) and, in Settings › Remote maintenance, “Allow remote maintenance of the gateways” and “Use in remote access too”. For maintenance through the agent also a Linux agent with the root helper. With an older GateControl these parts are missing, everything else stays as it was.
 - For “Set up the key automatically”, ending tmux sessions and codes for the Linux agent on the admin page: GateControl with remote access interface **version 9** (GateControl **1.297.0** or newer). With an older GateControl these buttons are missing; “Generate SSH key” stays, and you make the code for the agent as before under Users › Add device.
@@ -302,6 +302,29 @@ An SSH device connects either with **GateControl's terminal** or with **Guacamol
 - **SSH key instead of a password:** **“Set up the key automatically”** puts it in with a user and a password once (see [Set up the key automatically](#schluessel)). Without version 9 **"Generate SSH key"** makes a key in GateControl; add the public part on the device to `~/.ssh/authorized_keys`. The private key stays in the vault.
 - **Ending tmux sessions** (version 9): before connecting – in the portal, on the admin page and in the apps – every session can be expanded: windows with number, name, running command and “active”. **“End”** ends a session, **“Close”** a window (with the last one the session ends), **“End all detached sessions”** (from two) every session nobody is attached to – with a list to untick. Every question names what runs in it; when someone is connected, it says so in red. Everybody who may connect the device may do this. It concerns every session of the account GateControl signs in with (also ones that cannot be resumed, with a space in the name), not those of other accounts.
 
+### Files {#dateien}
+
+On SSH devices in GateControl’s terminal you can view, upload, download, rename and delete files and make new folders in the browser – beside the terminal or on a page of its own. **After the update this is off, for administrators too.** It needs a GateControl with remote access interface version 15.
+
+**Switch it on:** under **Permissions** switch on **“Allow files in the remote access”**. Below it you decide per group or person:
+
+| Setting | Meaning |
+|---|---|
+| Off | no files (default) |
+| Read only | view and download |
+| Read and change | also upload, rename, new folders, delete |
+| May use sudo in files | work as administrator (root) with the sudo password of the device, also in system folders |
+
+- This comes on top of **“Use SSH”** and the access to the device and does not replace them. Administrators may do both while the switch is on.
+- **Open:** with **“Files”** at the device (portal and device list) or with **“Files”** at the bottom of the open terminal.
+- **Connect once in the terminal:** the host key has to be confirmed before “Files” opens.
+- **Deleting** puts the file into the bin on the device. You can take it back from there for 30 days.
+- **Taking away works at once:** when you switch it off, take away the right or sudo, or change “Read and change” to “Read only”, open file areas and running transfers end. A terminal goes on. The same happens when the device gets a new address or a new login, or is switched to Guacamole. When you switch off “Connect in the browser”, the terminal in the browser ends as well.
+- **Log:** every action is in GateControl’s activity log with person, device and path, never the contents of a file.
+- **Recording:** it covers the terminal, not files – with “always” too. What happens to files is in the log.
+- **Gateways:** files are available beside the terminal when “Allow files on gateways” is also on in GateControl under **Settings › Remote maintenance (SSH)**. The confirmation before the session stays.
+- **Not included:** devices with Guacamole, sessions allowed at the device with a code, and the apps.
+
 ### Recording {#aufzeichnung}
 
 Sessions are recorded only when you allow it – per device in the tab **Recording** and per person or group under **Permissions** (column "Recording"). The stricter of the two holds.
@@ -374,6 +397,12 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.14.0 {#neu-1-14-0}
+
+- **Files on SSH devices:** view, upload, download, rename and delete in the browser, beside the terminal or alone. After the update it is off for
+  everybody. You switch it on under **Permissions** and decide there who may only read, who may change and who may use sudo (see
+  [Files](#dateien)). Needs GateControl **1.373.0** or newer.
 
 ## New in 1.13.1 {#neu-1-13-1}
 

@@ -17,6 +17,7 @@ const rights = require('./rights');
 const { TMUX_RE } = require('./devices');
 const maintenance = require('./maintenance');
 const recheck = require('./recheck');
+const files = require('./files');
 const { fail, fromHost } = require('./util');
 
 /**
@@ -69,7 +70,8 @@ async function admit(gc, user, d, access, { admin = false, via = 'browser', gran
 async function limits(gc, user, d, cfg) {
   if (!cfg.maxPerUser && !cfg.maxPerDevice) return;
   let live = [];
-  try { live = (await gc.remote.sessions({ active: true, limit: 500 })) || []; } catch { return; }
+  // 1.14: file areas have limits of their own in GateControl
+  try { live = ((await gc.remote.sessions({ active: true, limit: 500 })) || []).filter((s) => s.engine !== 'files'); } catch { return; }
   if (cfg.maxPerUser && live.filter((s) => s.userId === user.id).length >= cfg.maxPerUser) throw fail('limit', { max: cfg.maxPerUser, per: 'user' });
   if (cfg.maxPerDevice && live.filter((s) => s.targetId === 'dev-' + d.id).length >= cfg.maxPerDevice) throw fail('limit', { max: cfg.maxPerDevice, per: 'device' });
 }
@@ -114,9 +116,10 @@ function tmuxFor(d, want) {
 /**
  * A ticket for the person → { ref, expiresAt, protocol, mode, engine, recording, tmux, device }
  * o.via: browser | app; o.tmux / o.record from the caller; o.engine 'term' lets an administrator try the terminal on a
- * device that still uses Guacamole (the test before switching it).
+ * device that still uses Guacamole (the test before switching it). 1.14, o.files: only the files, without a terminal; a
+ * terminal in the browser gets the files the person may have beside it.
  */
-async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', via = 'browser', tmux, record, engine: forced, granted = false, confirm } = {}) {
+async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', via = 'browser', tmux, record, engine: forced, granted = false, confirm, files: onlyFiles = false } = {}) {
   if (!gc.remote) throw fail('offline');
   const d = await devices.need(gc, deviceId);
   // 1.10: a gateway opens through the core (server/gateways.js), never as a session of the plugin
@@ -128,28 +131,43 @@ async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', 
   await admit(gc, user, d, access, { admin, via, granted });
   // 1.10: „Vor jeder Sitzung bestätigen“ — the page asked once more (an app must say so, too)
   if (d.kind === 'target' && d.config.confirm_session && confirm !== true) throw fail('confirm_required', { name: d.name });
-  await limits(gc, user, d, cfg || {});
+  // 1.14: what this person may do with files here (never through a code, never in an app)
+  const area = via === 'browser' && !granted && engine === 'term' ? await files.forDevice(gc, cfg, user, d) : null;
+  if (onlyFiles && !area) throw fail(cfg && cfg.files === true ? 'no_right' : 'files_off');
+  if (!onlyFiles) await limits(gc, user, d, cfg || {});
   // 1.10: the GateControl SSH key of the core works in GateControl's terminal only
   if (d.credential === devices.CORE_REF && engine !== 'term') throw fail('invalid', { field: 'ssh_engine' });
   const term = engine === 'term';
   if (term && !d.credential) throw fail('credential_required');
   const t2 = term ? tmuxFor(engine === devices.engineOf(d, gc) ? d : { ...d, config: { ...d.config, ssh_engine: 'term' } }, tmux) : null;
   if (!term && tmux != null) throw fail('invalid', { field: 'tmux' });
-  const rec = gc.remote.version >= 3 ? await decideRecording(gc, user, d, term ? 'term' : 'guac', { record, via }) : false;
+  const rec = gc.remote.version >= 3 && !onlyFiles ? await decideRecording(gc, user, d, term ? 'term' : 'guac', { record, via }) : false;
   const options = optionsOf(d, gc);
   if (t2) options.tmux = t2;
   let t;
   try {
     t = await gc.remote.session({
-      user: user.id, target: devices.targetOf(d), protocol: d.protocol, mode: mode === 'view' ? 'view' : 'control',
+      user: user.id, target: devices.targetOf(d), protocol: d.protocol, ...(onlyFiles ? {} : { mode: mode === 'view' ? 'view' : 'control' }),
       ...(d.credential ? { credential: d.credential } : {}), options, ttlS: 120,
-      ...(gc.remote.version >= 3 ? { engine, record: rec } : {}),
+      ...(onlyFiles ? { engine: 'files' } : (gc.remote.version >= 3 ? { engine, record: rec } : {})), ...(area ? { files: area } : {}),
     });
   } catch (e) { throw fromHost(e); }
   // 1.13: why this session is allowed (recheck.js), and whether it still is
-  const row = await recheck.add(gc, { ref: t.ref, deviceId: d.id, userId: user.id, basis: granted ? 'code' : (d.kind === 'host' ? 'open' : 'right'), sshUser: devices.isLinux(d) ? d.host.sshUser : null });
+  const row = await recheck.add(gc, { ref: t.ref, deviceId: d.id, userId: user.id, basis: granted ? 'code' : (d.kind === 'host' ? 'open' : 'right'), sshUser: devices.isLinux(d) ? d.host.sshUser : null,
+    files: area, filesOnly: onlyFiles, via, way: d.way });
   if (await recheck.admit(gc, row)) throw fail('no_right');
-  return { ref: t.ref, expiresAt: t.expiresAt, protocol: t.protocol, mode: t.mode, engine, recording: rec, tmux: t2, device: { id: d.id, name: d.name } };
+  return { ref: t.ref, expiresAt: t.expiresAt, protocol: t.protocol, mode: t.mode, engine: onlyFiles ? 'files' : engine, recording: rec, tmux: t2, ...(row.files ? { files: area } : {}), device: { id: d.id, name: d.name } };
+}
+
+/** 1.14: only the files of a device — a Linux device of the agent just „ohne Code“ (POST devices/<id>/files). */
+async function openFiles(gc, user, deviceId, cfg, { admin = false, confirm } = {}) {
+  const d = await devices.need(gc, deviceId);
+  if (d.kind === 'host') {
+    if (!devices.isLinux(d)) throw fail('invalid', { field: 'kind' });
+    if (devices.connectMode(d) !== 'open') throw fail('code_required');
+    require('./support').checkReady(d, 'ssh');
+  }
+  return open(gc, user, d.id, cfg, { admin, confirm, files: true });
 }
 
 /** 1.8: GateControl can list the windows and close sessions and windows (gc.remote version 9). */
@@ -308,4 +326,4 @@ async function probeAll(gc, now = Date.now()) {
   return changed;
 }
 
-module.exports = { optionsOf, layoutOption, admit, open, wake, probe, probeAll, tmuxSessions, tmuxKill, tmuxKillDetached, tmuxV9, decideRecording, recordingsAvailable, tmuxFor };
+module.exports = { optionsOf, layoutOption, admit, open, openFiles, wake, probe, probeAll, tmuxSessions, tmuxKill, tmuxKillDetached, tmuxV9, decideRecording, recordingsAvailable, tmuxFor };

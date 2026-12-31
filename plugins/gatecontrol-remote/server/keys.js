@@ -137,7 +137,7 @@ async function install(gc, user, id, b, now = Date.now()) {
   fresh.config.key = { auto: true, core: x.core, account, sudo: x.account === 'root',
     path: typeof r.path === 'string' ? r.path.slice(0, 200) : null, from, fingerprint: fp, installedAt: iso(now), installedBy: user.id, passwordCleared: x.clearPassword };
   delete fresh.config.last_auth_failed;
-  await devices.write(gc, fresh, now);
+  await devices.write(gc, fresh, now, { login: true });
   let hostKey = r.hostKey && typeof r.hostKey === 'object' ? { alg: String(r.hostKey.alg || ''), sha256: String(r.hostKey.sha256 || '') } : null;
   if (!hostKey) { try { const p = ((await gc.remote.hostKeys.list()) || []).find((k) => k.targetId === 'dev-' + d.id); hostKey = p ? { alg: p.alg, sha256: p.sha256 } : null; } catch { hostKey = null; } }
   await log.write(gc, 'remote_key_installed', { device: fresh, userId: user.id, details: { account: fresh.config.key.account, sudo: x.account === 'root', from, key: fp, host: hostKey, ...(x.core ? { core: true } : {}) } }, now);
@@ -166,7 +166,7 @@ async function remove(gc, user, id, now = Date.now()) {
   const before = fresh.config.key || null;
   delete fresh.config.key;
   if (core) fresh.credential = null;
-  await devices.write(gc, fresh, now);
+  await devices.write(gc, fresh, now, { login: true });
   await log.write(gc, 'remote_key_removed', { device: fresh, userId: user.id, details: { removedRemote, reason, account: before ? before.account : null, ...(core ? { core: true } : {}) } }, now);
   return { removedRemote, reason, comment: 'gatecontrol:dev-' + d.id };
 }

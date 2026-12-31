@@ -260,13 +260,40 @@ function hostReady(d) {
   return !!(d && d.host && d.host.registered && (d.host.rdpEnabled !== false || screenOffered(d)) && d.host.online);
 }
 
+/** What was read: write() stores only what differs from it (somebody else may have saved meanwhile). */
+const READ = Symbol('read');
+const COLUMNS = { name: 'name', protocol: 'protocol', enabled: 'enabled', source: 'source', credential: 'credential', sftpCredential: 'sftp_credential',
+  credentialUnreadable: 'credential_unreadable', listener: 'listener', listenerError: 'listener_error' };
+const plain = (d) => ({ ...Object.fromEntries(Object.keys(COLUMNS).map((k) => [k, typeof d[k] === 'boolean' ? (d[k] ? 1 : 0) : (d[k] || null)])),
+  config: Object.fromEntries(Object.entries(d.config).filter(([, v]) => v !== undefined).map(([k, v]) => [k, JSON.stringify(v)])) });
+
+/**
+ * SQL that changes only these settings of the config as it stands in the database now: { sql, params }, to be used as
+ * "config = <sql>". before / next: whole configs. Two changes at the same time both stay.
+ */
+function configChange(before, next) {
+  const [a, b] = [before, next].map((c) => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined).map(([k, v]) => [k, JSON.stringify(v)])));
+  let sql = "CASE WHEN json_valid(config) THEN config ELSE '{}' END";
+  const params = [];
+  const path = (k) => '$."' + k + '"';
+  // a few at a time: SQLite limits the arguments of a function
+  const set = Object.keys(b).filter((k) => a[k] !== b[k]);
+  for (let i = 0; i < set.length; i += 20) {
+    const part = set.slice(i, i + 20);
+    sql = `json_set(${sql}${', ?, json(?)'.repeat(part.length)})`;
+    for (const k of part) params.push(path(k), b[k]);
+  }
+  for (const k of Object.keys(a)) if (!(k in b)) { sql = `json_remove(${sql}, ?)`; params.push(path(k)); }
+  return { sql, params, keys: set.concat(Object.keys(a).filter((k) => !(k in b))) };
+}
+
 function fromRow(r) {
   if (!r) return null;
   const host = hostOf(r);
   const config = { ...DEFAULTS, ...parseJson(r.config, {}) };
   for (const k of BOOLS) if (k in config) config[k] = bool(config[k]);
   if (!Array.isArray(config.tags)) config.tags = [];
-  return {
+  const d = {
     id: r.id, name: r.name, protocol: PROTOCOLS.includes(r.protocol) || (host && r.protocol === 'screen') ? r.protocol : 'rdp', enabled: bool(r.enabled), source: r.source,
     config, credential: r.credential || null, sftpCredential: r.sftp_credential || null, credentialUnreadable: bool(r.credential_unreadable),
     listener: r.listener || null, listenerError: r.listener_error || null, kind: host ? 'host' : (r.kind === 'gateway' ? 'gateway' : 'target'), host,
@@ -277,7 +304,11 @@ function fromRow(r) {
       : (r.kind === 'gateway' ? { online: config.gw && typeof config.gw.online === 'boolean' ? config.gw.online : null, responseTime: null, lastCheck: r.last_check || null }
         : { online: r.online == null ? null : bool(r.online), responseTime: r.response_time == null ? null : r.response_time, lastCheck: r.last_check || null }),
     createdAt: r.created_at, updatedAt: r.updated_at,
+    // 1.14: counts new addresses and logins (recheck.js)
+    way: r.way || 0,
   };
+  d[READ] = plain(d);
+  return d;
 }
 
 /** 1.10: the state of a gateway device as GateControl reported it (config.gw). */
@@ -506,7 +537,24 @@ async function syncListener(gc, d, before) {
   return { listener: null, error: null };
 }
 
-async function write(gc, d, now = Date.now()) {
+// a change of one of them leads somewhere else
+const WAY = ['host', 'port', 'access_mode', 'external_hostname', 'external_port', 'gateway_peer_id', 'gateway_pool_id', 'gateway_listen_port'];
+
+/**
+ * Store a device. One that was read: only what changed since, on what stands there now — an older state never comes back
+ * with it. login: the login behind the same vault entry is a new one.
+ */
+async function write(gc, d, now = Date.now(), { login = false } = {}) {
+  const was = d[READ];
+  if (was) {
+    const is = plain(d);
+    const config = configChange(Object.fromEntries(Object.entries(was.config).map(([k, v]) => [k, JSON.parse(v)])), d.config);
+    const cols = Object.keys(COLUMNS).filter((k) => was[k] !== is[k]);
+    const way = login || was.credential !== is.credential || config.keys.some((k) => WAY.includes(k));
+    await store.run(gc, `UPDATE devices SET ${cols.map((k) => COLUMNS[k] + ' = ?, ').join('')}${config.keys.length ? `config = ${config.sql}, ` : ''}${way ? 'way = way + 1, ' : ''}updated_at = ? WHERE id = ?`,
+      [...cols.map((k) => is[k]), ...(config.keys.length ? config.params : []), now, d.id]);
+    return;
+  }
   await store.run(gc, `INSERT INTO devices (id, name, protocol, enabled, source, config, credential, sftp_credential, credential_unreadable, listener, listener_error, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET name = excluded.name, protocol = excluded.protocol, enabled = excluded.enabled, source = excluded.source, config = excluded.config,
@@ -516,7 +564,8 @@ async function write(gc, d, now = Date.now()) {
     d.credentialUnreadable ? 1 : 0, d.listener || null, d.listenerError || null, d.createdAt || now, now]);
 }
 
-/** Who may reach the device: { users: [ids], groups: [ids], tokens?: [ids] } (tokens stay unless given). */
+/** Who may reach the device: { users: [ids], groups: [ids], tokens?: [ids] } (tokens stay unless given). Inside store.tx: two
+ *  lists stored at the same time must not mix. */
 async function setAccess(gc, id, a) {
   const users = Array.isArray(a.users) ? [...new Set(a.users.map(posInt).filter(Boolean))].slice(0, 2000) : null;
   const groups = Array.isArray(a.groups) ? [...new Set(a.groups.map(posInt).filter(Boolean))].slice(0, 500) : null;
@@ -578,7 +627,8 @@ async function save(gc, id, b, now = Date.now()) {
   next.listenerError = null;
   if (l.listenPort && next.config.access_mode === 'gateway' && !next.config.gateway_listen_port) next.config.gateway_listen_port = l.listenPort;
   await store.tx(gc, async () => {
-    await write(gc, next, now);
+    // the domain alone is no new login
+    await write(gc, next, now, { login: !!cred && Object.keys(cred).some((k) => k !== 'domain') });
     if (b.access) await setAccess(gc, next.id, b.access);
   });
   return next.id;
@@ -621,5 +671,5 @@ module.exports = { KEYBOARD_LAYOUTS, CORE_REF, gatewayOf,
   PROTOCOLS, DEFAULT_PORT, ACCESS_MODES, FIELDS, KEPT, BOOLS, DEFAULTS, FIRST_OWN_ID, HOST_OFFLINE_MS, TMUX_RE, RECORDING, engineOf, tmuxOf,
   hostOf, hostView, connectMode, hostReady, vpnOf, vpnDown, isPhone, isLinux, sshOffered, desktopOffered, phoneCanControl, screenOffered, rdpOffered, screenCanControl, PHONE_OFFLINE_MS,
   get, need, all, accessLists, emptyAccess, targetOf, listenerKey, vaultInfo, credentialView, adminView, rotationDue, wayKind, authKind,
-  applyPatch, checkField, save, remove, rotated, setStatus, setAccess, write, fromRow, nextId,
+  applyPatch, checkField, save, remove, rotated, setStatus, setAccess, write, configChange, fromRow, nextId,
 };

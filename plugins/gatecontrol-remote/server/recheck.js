@@ -18,12 +18,19 @@
 // Things that pass by themselves (offline, maintenance, limits) end nothing. When something cannot be read — the groups of
 // GateControl, the database —, nothing ends either: the next run looks again.
 //
+// 1.14 (gc.remote version 15): the files of an SSH device (files.js). A ticket made with more than the person has now — the
+// main switch off, the right gone, „Lesen und ändern“ → „Nur lesen“, sudo gone, the device no longer one with files in the
+// browser, a new address or login of it — loses them at once with every transfer; a
+// terminal beside them goes on.
+//
 // Not here: mstsc connections of the apps to devices made by hand do not run through GateControl.
 
 const crypto = require('node:crypto');
 const store = require('./store');
 const devices = require('./devices');
 const rights = require('./rights');
+const files = require('./files');
+const config = require('./config');
 
 // a ticket can connect for 8 hours after it was opened (GateControl); what is open longer keeps its row
 const TICKET_MS = 8 * 3600000 + 15 * 60000;
@@ -53,10 +60,12 @@ async function end(gc, t, reason) {
 function reader(gc) {
   let list = null;
   let lists = null;
+  let cfg = null;
   const users = new Map();
   return {
     async device(id) { if (!list) list = new Map((await devices.all(gc, { gateways: true })).map((d) => [d.id, d])); return list.get(id) || null; },
     async access(id) { if (!lists) lists = await devices.accessLists(gc); return lists.get(id) || devices.emptyAccess(); },
+    async cfg() { if (!cfg) cfg = await config.load(gc, { strict: true }); return cfg; },
     async user(id) { if (!users.has(id)) users.set(id, (await gc.users.get(id)) || null); return users.get(id); },
   };
 }
@@ -76,6 +85,8 @@ async function whyTicket(gc, read, t) {
   if (t.basis === 'gateway' && !(gc.remote.version >= 14)) return null;
   const d = await read.device(t.device_id);
   if (!d || !d.enabled) return BLOCKED;
+  // opened in the browser, and „Im Browser verbinden“ is off now; an app's terminal needs no such switch
+  if (t.via === 'browser' && t.basis !== 'gateway' && !d.config.browser_enabled) return REVOKED;
   const user = await read.user(t.user_id);
   if (!user) return REVOKED;
   if (d.kind === 'host' && (t.basis === 'open' || t.basis === 'code')) {
@@ -92,6 +103,38 @@ async function whyTicket(gc, read, t) {
     if (!a.users.length && !a.groups.length && a.tokens.length) return null;
   }
   return (await mayUse(gc, read, user, d, { tokenId: t.token_id })) ? null : REVOKED;
+}
+
+/** A ticket that may go on, but not with the files it was made with → true */
+async function withoutFiles(gc, read, t) {
+  if (!t.files) return false;
+  // the device: still one to open files at, and still the address and login they were opened with. (A gateway is the core's.)
+  if (t.basis !== 'gateway') {
+    const d = await read.device(t.device_id);
+    if (!files.fits(gc, d) || d.way !== t.way) return true;
+  }
+  const user = await read.user(t.user_id);
+  if (!user) return true;
+  const cfg = await read.cfg();
+  return files.less(t, files.allowed(gc, cfg, await rights.of(gc, user, { strict: true })));
+}
+
+const FILES = 'files';
+const judge = async (gc, read, t) => (await whyTicket(gc, read, t)) || ((await withoutFiles(gc, read, t)) ? FILES : null);
+
+/** End what judge() found: the ticket, or only its files. A row stays when GateControl did not answer. */
+async function stopTicket(gc, t, why) {
+  if (why !== FILES || t.files_only) {
+    if (await end(gc, t, why === FILES ? REVOKED : why) >= 0) await store.run(gc, 'DELETE FROM tickets WHERE ref = ?', [t.ref]);
+    return;
+  }
+  // GateControl takes the files of this person at this device (a page with only files goes with them)
+  try {
+    if (t.basis === 'gateway') await gc.remote.gatewaySsh.end({ ref: t.ref, files: true, reason: REVOKED });
+    else await gc.remote.end({ files: true, user: t.user_id, target: 'dev-' + t.device_id, reason: REVOKED });
+  } catch (e) { gc.log.warn('files not ended', (e && e.code) || 'error'); return; }
+  await store.run(gc, 'UPDATE tickets SET files = NULL, files_sudo = 0 WHERE ref = ?', [t.ref]);
+  t.files = null;
 }
 
 /** A request the device was asked for (waiting, or allowed and not used up; a screen: while it runs). */
@@ -124,10 +167,10 @@ async function whyRule(gc, read, f) {
 }
 
 /** Remember a ticket of gc.remote.session. */
-async function add(gc, { ref, deviceId, userId, basis, sshUser = null, tokenId = null }, now = Date.now()) {
-  const row = { ref, device_id: deviceId, user_id: userId, basis, ssh_user: sshUser, token_id: tokenId, created_at: now };
-  await store.run(gc, 'INSERT OR REPLACE INTO tickets (ref, device_id, user_id, basis, ssh_user, token_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [ref, deviceId, userId, basis, sshUser, tokenId, now]);
+async function add(gc, { ref, deviceId, userId, basis, sshUser = null, tokenId = null, files: area = null, filesOnly = false, via = null, way = 0 }, now = Date.now()) {
+  const row = { ref, device_id: deviceId, user_id: userId, basis, ssh_user: sshUser, token_id: tokenId, created_at: now, files: area ? area.mode : null, files_sudo: area && area.sudo ? 1 : 0, files_only: filesOnly ? 1 : 0, via, way };
+  await store.run(gc, 'INSERT OR REPLACE INTO tickets (ref, device_id, user_id, basis, ssh_user, token_id, created_at, files, files_sudo, files_only, via, way) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [ref, deviceId, userId, basis, sshUser, tokenId, now, row.files, row.files_sudo, row.files_only, via, way]);
   return row;
 }
 
@@ -137,9 +180,10 @@ async function add(gc, { ref, deviceId, userId, basis, sshUser = null, tokenId =
  */
 async function admit(gc, row) {
   let why = null;
-  try { why = await whyTicket(gc, reader(gc), row); } catch { return null; }
+  try { why = await judge(gc, reader(gc), row); } catch { return null; }
   if (!why) return null;
-  await end(gc, row, why);
+  if (why === FILES && !row.files_only) { await stopTicket(gc, row, why); return null; }
+  await end(gc, row, why === FILES ? REVOKED : why);
   await store.run(gc, 'DELETE FROM tickets WHERE ref = ?', [row.ref]);
   return why;
 }
@@ -195,10 +239,7 @@ async function run(gc, o = {}, now = Date.now()) {
     const rules = await store.all(gc, "SELECT * FROM firewall WHERE state != 'closed'" + b.sql, b.p);
     if (!tickets.length && !requests.length && !rules.length) return 0;
     const read = reader(gc);
-    let n = await each(gc, tickets, (t) => whyTicket(gc, read, t), async (t, why) => {
-      // not ended (GateControl did not answer): the row stays for the next run
-      if (await end(gc, t, why) >= 0) await store.run(gc, 'DELETE FROM tickets WHERE ref = ?', [t.ref]);
-    });
+    let n = await each(gc, tickets, (t) => judge(gc, read, t), (t, why) => stopTicket(gc, t, why));
     n += await each(gc, requests, (r) => whyRequest(gc, read, r), async (r, why) => support().revoke(gc, r, why, now));
     n += await each(gc, rules, (f) => whyRule(gc, read, f), async (f, why) => support().close(gc, f.session_key, why, now));
     if (n) gc.log.info('sessions no longer allowed ended', n);

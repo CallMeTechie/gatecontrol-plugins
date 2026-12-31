@@ -40,6 +40,7 @@ describe('pages and texts', () => {
     for (const k of devices.ACCESS_MODES) assert.ok(texts.de['mode.' + k], k);
     for (const k of devices.PROTOCOLS) assert.ok(texts.de['proto.' + k], k);
     for (const k of ['no_gesture', 'invalid', 'not_allowed', 'timeout', 'failed']) assert.ok(texts.de['connect.failed.' + k], k);
+    for (const k of ['off', 'view', 'control']) assert.ok(texts.de['files.' + k], k);
     for (const k of ['admin', 'person', 'group', 'default']) assert.ok(texts.de['rights.src.' + k], k);
   });
 
@@ -72,7 +73,7 @@ describe('pages and texts', () => {
       const want = new RegExp('(?:^|;)' + prop + ':max\\(300px,calc\\(var\\(--gc-viewport-height,100vh\\) - ' + off + 'px\\)\\)');
       assert.ok(rules.some((r) => want.test(r)), sel);
     }
-    assert.equal(require('../plugin.json').gatecontrol, '>=1.372.1');
+    assert.equal(require('../plugin.json').gatecontrol, '>=1.373.0');
   });
 
   it('1.7.1: the Linux set-up names the fixed download links of the agent, no placeholders', () => {
@@ -127,10 +128,18 @@ describe('pages and texts', () => {
     assert.match(portal, /portal\.allowed_tap/);
   });
 
+  it('the rights on a phone: every cell of a stacked row says what it is', () => {
+    const js = fs.readFileSync(path.join(UI, 'rights.js'), 'utf8');
+    const css = fs.readFileSync(path.join(UI, 'style.css'), 'utf8');
+    assert.equal((js.match(/body\.appendChild\(row\(/g) || []).length, 4, 'groups and people, of both tables');
+    assert.match(js, /el\('td', \{ 'data-l': d\.name \}/);
+    assert.match(css, /@media \(max-width:500px\)\{[\s\S]{0,900}\.rm-matrix td\[data-l\]::before\{content:attr\(data-l\)/);
+  });
+
   it('plugin.json: the permissions of the contract, an own licence, the profile section', () => {
     const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     assert.equal(m.id, 'gatecontrol-remote');
-    assert.equal(m.version, '1.13.1');
+    assert.equal(m.version, '1.14.0');
     assert.equal(m.name.de, 'Fernzugriff');
     assert.equal(m.permissions.remote, true);
     assert.equal(m.license.required, true);

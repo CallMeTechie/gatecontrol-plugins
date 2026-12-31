@@ -1,4 +1,4 @@
-<!-- version: 1.13.1 -->
+<!-- version: 1.14.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -30,7 +30,7 @@ Passwörter und SSH-Schlüssel speichert nicht das Plugin, sondern der verschlü
 
 ## Voraussetzungen {#voraussetzungen}
 
-- GateControl **1.372.1** oder neuer. Damit enden offene Sitzungen, sobald der Zugang entzogen wird. Seit 1.300.1 dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
+- GateControl **1.373.0** oder neuer. Damit gibt es Dateien auf SSH-Geräten, und offene Sitzungen enden, sobald der Zugang entzogen wird. Seit 1.300.1 dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
 - Für die Tastaturbelegung je Gerät und Browser-Sitzungen zu einem Windows-PC ohne hinterlegte Zugangsdaten: GateControl mit der Fernzugriff-Schnittstelle **Version 10** (gatecontrol#580). Mit einem älteren GateControl wählt die Sitzung immer die US-Belegung, und ohne Zugangsdaten kann die Anmeldung im Browser scheitern (siehe [Fehlersuche](#fehlersuche)).
 - Für den GateControl-Schlüssel, die Gateways mit Fernwartung und die Wartung über den Linux-Agent: GateControl mit der Fernzugriff-Schnittstelle **Version 11** (GateControl **1.355.0** oder neuer) und in Einstellungen › Fernwartung „Fernwartung der Gateways erlauben“ und „Auch im Fernzugriff verwenden“. Für die Wartung über den Agent zusätzlich ein Linux-Agent mit Root-Helfer. Mit einem älteren GateControl fehlen diese Teile, alles andere bleibt wie bisher.
 - Für „Schlüssel automatisch einrichten“, das Beenden von tmux-Sitzungen und Codes für den Linux-Agent auf der Admin-Seite: GateControl mit der Fernzugriff-Schnittstelle **Version 9** (GateControl **1.297.0** oder neuer). Mit einem älteren GateControl fehlen diese Knöpfe; „SSH-Schlüssel erzeugen“ bleibt, und den Code für den Agent erzeugst du wie bisher unter Benutzer › Gerät hinzufügen.
@@ -302,6 +302,29 @@ Ein SSH-Gerät verbindet sich entweder mit dem **Terminal von GateControl** oder
 - **SSH-Schlüssel statt Passwort:** **„Schlüssel automatisch einrichten“** trägt ihn mit einmal Benutzer und Passwort selbst ein (siehe [Schlüssel automatisch einrichten](#schluessel)). Ohne Version 9 legt **„SSH-Schlüssel erzeugen“** einen Schlüssel in GateControl an; den öffentlichen Teil trägst du auf dem Gerät in `~/.ssh/authorized_keys` ein. Der private Schlüssel bleibt im Tresor.
 - **tmux-Sitzungen beenden** (Version 9): Vor dem Verbinden – im Portal, auf der Admin-Seite und in den Apps – lässt sich jede Sitzung aufklappen: Fenster mit Nummer, Name, laufendem Befehl und „aktiv“. **„Beenden“** beendet eine Sitzung, **„Schließen“** ein Fenster (beim letzten endet die Sitzung), **„Alle getrennten Sitzungen beenden“** (ab zwei) alle, an denen gerade niemand hängt – mit einer Liste zum Abwählen. Jede Rückfrage nennt, was darin läuft; ist jemand verbunden, steht das rot dabei. Das darf jede Person, die das Gerät verbinden darf. Es betrifft alle Sitzungen des Kontos, mit dem GateControl sich anmeldet (auch nicht fortsetzbare mit Leerzeichen im Namen), nicht die anderer Konten.
 
+### Dateien {#dateien}
+
+Auf SSH-Geräten im Terminal von GateControl kannst du im Browser Dateien ansehen, hoch- und herunterladen, umbenennen, neue Ordner anlegen und löschen – neben dem Terminal oder auf einer eigenen Seite. **Nach dem Update ist das aus, auch für Administratoren.** Es braucht ein GateControl mit Fernzugriff-Schnittstelle Version 15.
+
+**Einschalten:** Unter **Berechtigungen** den Schalter **„Dateien im Fernzugriff erlauben“** einschalten. Darunter legst du je Gruppe oder Person fest:
+
+| Einstellung | Bedeutung |
+|---|---|
+| Aus | keine Dateien (Standard) |
+| Nur lesen | ansehen und herunterladen |
+| Lesen und ändern | dazu hochladen, umbenennen, neue Ordner, löschen |
+| Darf sudo in Dateien | mit dem sudo-Passwort des Geräts als Administrator (root) arbeiten, auch in Systemordnern |
+
+- Das kommt zu **„SSH nutzen“** und dem Zugriff auf das Gerät dazu und ersetzt sie nicht. Administratoren dürfen beides, solange der Schalter an ist.
+- **Öffnen:** mit **„Dateien“** beim Gerät (Portal und Geräteliste) oder im geöffneten Terminal unten mit **„Dateien“**.
+- **Einmal im Terminal verbinden:** Der Host-Schlüssel muss bestätigt sein, bevor sich „Dateien“ öffnen lässt.
+- **Löschen** legt die Datei in den Papierkorb auf dem Gerät. Von dort holst du sie 30 Tage lang zurück.
+- **Wegnehmen wirkt sofort:** Schaltest du den Schalter aus, nimmst du das Recht oder sudo weg oder änderst du „Lesen und ändern“ in „Nur lesen“, enden offene Dateibereiche und laufende Übertragungen. Ein Terminal läuft weiter. Dasselbe gilt, wenn das Gerät eine neue Adresse oder neue Zugangsdaten bekommt oder auf Guacamole umgestellt wird. Schaltest du „Im Browser verbinden“ aus, endet auch das Terminal im Browser.
+- **Protokoll:** Jede Aktion steht mit Person, Gerät und Pfad im Aktivitätsprotokoll von GateControl, nie der Inhalt einer Datei.
+- **Aufzeichnung:** Sie gilt für das Terminal, nicht für Dateien – auch bei „immer“. Was mit Dateien geschieht, hält das Protokoll fest.
+- **Gateways:** Dateien gibt es dort neben dem Terminal, wenn zusätzlich in GateControl unter **Einstellungen › Fernwartung per SSH** „Dateien auf Gateways erlauben“ an ist. Die Bestätigung vor der Sitzung bleibt.
+- **Nicht dabei:** Geräte mit Guacamole, Sitzungen, die am Gerät mit einem Code erlaubt wurden, und die Apps.
+
 ### Aufzeichnung {#aufzeichnung}
 
 Aufgezeichnet wird nur, wenn du es erlaubst – je Gerät im Reiter **Aufzeichnung** und je Person oder Gruppe unter **Berechtigungen** (Spalte „Aufzeichnung“). Es gilt das Strengere von beiden.
@@ -374,6 +397,12 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.14.0 {#neu-1-14-0}
+
+- **Dateien auf SSH-Geräten:** ansehen, hoch- und herunterladen, umbenennen, löschen im Browser, neben dem Terminal oder allein. Nach dem Update ist
+  das für alle aus. Du schaltest es unter **Berechtigungen** ein und legst dort fest, wer nur lesen, wer ändern und wer sudo benutzen darf (siehe
+  [Dateien](#dateien)). Braucht GateControl **1.373.0** oder neuer.
 
 ## Neu in 1.13.1 {#neu-1-13-1}
 

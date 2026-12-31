@@ -20,6 +20,8 @@ const store = require('./store');
 const devices = require('./devices');
 const rights = require('./rights');
 const recheck = require('./recheck');
+const files = require('./files');
+const config = require('./config');
 const { fail, fromHost, clip, posInt } = require('./util');
 
 const NOTICE_KEY = 'remote.gateways.notice';
@@ -97,9 +99,9 @@ async function run(gc, now) {
     byPeer.delete(g.peerId);
     if (row) {
       const d = devices.fromRow(row);
-      const config = { ...d.config, gw: g.gw };
+      const config = devices.configChange(d.config, { ...d.config, gw: g.gw });
       if (d.name !== g.name || JSON.stringify(d.config.gw || null) !== JSON.stringify(g.gw)) {
-        await store.run(gc, 'UPDATE devices SET name = ?, config = ?, last_check = ?, updated_at = ? WHERE id = ?', [g.name, JSON.stringify(config), now, now, d.id]);
+        await store.run(gc, `UPDATE devices SET name = ?, config = ${config.sql}, last_check = ?, updated_at = ? WHERE id = ?`, [g.name, ...config.params, now, now, d.id]);
         updated.push(d.id);
       }
       continue;
@@ -178,10 +180,12 @@ async function open(gc, user, id, { admin = false, via = 'browser', record } = {
     const access = (await devices.accessLists(gc)).get(d.id) || devices.emptyAccess();
     if (!(await mayUse(gc, user, d, access))) throw fail('no_right');
   }
+  // 1.14: files beside it — what this person may (files.js); GateControl has a switch of its own for gateways
+  const area = files.v15(gc) ? files.allowed(gc, await config.load(gc), await rights.of(gc, user)) : null;
   let t;
-  try { t = await gc.remote.gatewaySsh.open({ peerId: d.corePeerId, user: user.id, ...(typeof record === 'boolean' ? { record } : {}) }); } catch (e) { throw fromHost(e); }
+  try { t = await gc.remote.gatewaySsh.open({ peerId: d.corePeerId, user: user.id, ...(area ? { files: area } : {}), ...(typeof record === 'boolean' ? { record } : {}) }); } catch (e) { throw fromHost(e); }
   // 1.13.1: it ends when the person may not use the gateway any more (recheck.js)
-  const row = await recheck.add(gc, { ref: t.ref, deviceId: d.id, userId: user.id, basis: 'gateway' });
+  const row = await recheck.add(gc, { ref: t.ref, deviceId: d.id, userId: user.id, basis: 'gateway', files: t.files || null });
   if (await recheck.admit(gc, row)) throw fail('no_right');
   return { ref: t.ref, expiresAt: t.expiresAt, protocol: 'ssh', engine: 'term', mode: 'control', recording: !!t.record, recordAvailable: t.recordAvailable === true, tmux: null,
     confirm: 'page', device: { id: d.id, name: d.name } };
@@ -194,7 +198,7 @@ async function setAccess(gc, id, b) {
   const users = Array.isArray(b.users) ? b.users : [];
   const groups = Array.isArray(b.groups) ? b.groups : [];
   if ((users.length || groups.length) && !(await shareAllowed(gc, 0))) throw fail('share_off');
-  await devices.setAccess(gc, d.id, { users, groups, tokens: [] });
+  await store.tx(gc, async () => devices.setAccess(gc, d.id, { users, groups, tokens: [] }));
 }
 
 /** The notice of the first run („3 Gateways übernommen“) until an administrator closes it. */
