@@ -10,8 +10,11 @@ const { setup, rdpDevice, ADMIN, MARC, SABINE, LEA, TIM, BUERO } = require('./he
 const PI = { id: '901', platform: 'linux', vpnIp: '10.8.0.71' };
 const KEY = { alg: 'ssh-ed25519', sha256: 'k9QwJ4nV0kR4o2dQ8m1VZ7mWJkQw6m8bK2a3x5Y7z1A' };
 
+const PC = { id: '950', platform: 'windows', vpnIp: '10.8.0.72' };
+
 async function start({ remote = { v15: true }, on = true } = {}) {
-  const s = await setup({ gatecontrol: '1.288.0', remote, host: { devices: [{ id: '901', userId: LEA.id, name: 'Lea Pi', platform: 'linux', vpnIp: '10.8.0.71' }] } });
+  const s = await setup({ gatecontrol: '1.288.0', remote, host: { devices: [{ id: '901', userId: LEA.id, name: 'Lea Pi', platform: 'linux', vpnIp: '10.8.0.71' },
+    { id: '950', userId: MARC.id, name: 'Marc PC', platform: 'windows', vpnIp: '10.8.0.72' }] } });
   const calls = (op) => s.host.remote.calls.filter((c) => c.op === op);
   const ssh = async (x = {}) => {
     const r = await s.adminReq('POST', 'devices', { name: x.name || 'srv', protocol: 'ssh', config: { host: '10.8.0.50', port: 22, browser_enabled: true, ssh_engine: 'term', tmux_enabled: true, ...x.config }, credentials: { username: 'ops', password: 'x' } });
@@ -24,8 +27,9 @@ async function start({ remote = { v15: true }, on = true } = {}) {
   const ticket = (r) => { assert.equal(r.ok, true, JSON.stringify(r)); return s.host.remote.tickets.get(r.session.ref); };
   const has = (ref) => s.host.remote.tickets.has(ref);
   const switchTo = (v) => s.adminReq('PUT', 'settings', { files: v });
+  const app = async (method, p, body, user = MARC, device = PC) => { const r = await s.host.request({ method, path: p, body: body || null, user: { ...user, app: true, portal: true, loggedIn: true, ...(device ? { device } : {}) }, lang: 'de' }); return { status: r.status || 200, ...r.json }; };
   if (on) assert.equal((await switchTo(true)).settings.files, true);
-  return { ...s, calls, ssh, may, files, connect, ticket, has, switchTo };
+  return { ...s, calls, ssh, may, files, connect, ticket, has, switchTo, app };
 }
 const run = (name, fn, o) => test(name, async () => { const s = await start(o); try { await fn(s); } finally { await s.host.stop(); } });
 
@@ -140,7 +144,7 @@ run('settings that cannot be read end nothing', async (s) => {
   assert.equal(s.has(ref), true);
 });
 
-run('only where there is something to open: not RDP, not Guacamole, not an app; „Vor jeder Sitzung bestätigen“ asks', async (s) => {
+run('only where there is something to open: not RDP, not Guacamole, not an app of an older GateControl; „Vor jeder Sitzung bestätigen“ asks', async (s) => {
   const rdp = (await s.adminReq('POST', 'devices', rdpDevice())).device.id;
   const guac = await s.ssh({ name: 'alt', config: { ssh_engine: 'guac' } });
   const ask = await s.ssh({ name: 'frag', config: { confirm_session: true } });
@@ -150,7 +154,7 @@ run('only where there is something to open: not RDP, not Guacamole, not an app; 
   assert.equal((await s.files(ADMIN, ask)).code, 'confirm_required');
   assert.equal((await s.files(ADMIN, ask, { confirm: true })).ok, true);
   const app = await s.host.request({ method: 'POST', path: `/devices/${ask}/files`, body: { confirm: true }, user: { ...MARC, app: true, portal: true, loggedIn: true, device: { id: '1', platform: 'android' } }, lang: 'de' });
-  assert.equal(app.json.code, 'invalid');
+  assert.equal(app.json.ok, false);
 });
 
 run('file areas take no place of the limits for terminals', async (s) => {
@@ -336,3 +340,118 @@ run('configChange: only what differs, whatever stands there meanwhile; many sett
   assert.deepEqual([stored.browser_enabled, stored.host, stored.tags, stored.gw, stored.k0, stored.k44, 'port' in stored], [false, 'x"\'y', ['a', 'ü'], { online: false }, 0, 44, false]);
   assert.equal(devices.configChange(before, { ...before }).keys.length, 0);
 });
+
+// ─── 1.16 (gc.remote version 16): in the apps ───
+const V16 = { remote: { v16: true } };
+const inApp = async (s) => (await s.app('GET', '/devices')).devices;
+
+run('apps: the same switch and the same rights; the ticket is this app\'s alone', async (s) => {
+  const id = await s.ssh({ config: { browser_enabled: false } }); // „Im Browser verbinden“ does not matter in an app
+  assert.equal((await s.app('POST', `/devices/${id}/files`)).code, 'no_right');
+  await s.may(MARC, { ssh: true });
+  assert.equal((await inApp(s))[0].files, undefined);
+  assert.equal((await s.app('POST', `/devices/${id}/files`)).code, 'no_right');
+  await s.may(MARC, { files: 'view' });
+  assert.deepEqual((await inApp(s))[0].files, { mode: 'view', sudo: false });
+  const r = await s.app('POST', `/devices/${id}/files`);
+  const t = s.ticket(r);
+  assert.deepEqual([t.engine, t.files, t.device, r.session.engine, r.session.files], ['files', { mode: 'view', sudo: false }, PC.id, 'files', { mode: 'view', sudo: false }]);
+  await s.may(MARC, { files: 'control', filesSudo: true });
+  assert.deepEqual((await inApp(s))[0].files, { mode: 'control', sudo: true });
+  await s.adminReq('PUT', `devices/${id}/access`, { users: [SABINE.id], groups: [] });
+  assert.equal((await s.app('POST', `/devices/${id}/files`)).code, 'no_right');
+  await s.adminReq('PUT', `devices/${id}/access`, { users: [MARC.id], groups: [] });
+  await s.switchTo(false);
+  assert.equal((await inApp(s))[0].files, undefined);
+  assert.equal((await s.app('POST', `/devices/${id}/files`)).code, 'files_off');
+  assert.equal((await s.req(MARC, 'POST', `/devices/${id}/files`)).code, 'no_browser', 'the browser still needs its switch');
+}, V16);
+
+run('apps: beside a terminal only when the app asks; an old app notices nothing', async (s) => {
+  const id = await s.ssh();
+  await s.may(MARC, { ssh: true, files: 'control' });
+  for (const body of [{}, { via: 'app' }, { via: 'app', files: false }, { via: 'app', files: 'yes' }]) {
+    const r = await s.app('POST', `/devices/${id}/connect`, body);
+    const t = s.ticket(r);
+    assert.deepEqual([r.session.files, t.files, t.device], [undefined, null, null], JSON.stringify(body));
+  }
+  const r = await s.app('POST', `/devices/${id}/connect`, { via: 'app', files: true });
+  const t = s.ticket(r);
+  assert.deepEqual([r.session.engine, r.session.files, t.files, t.device], ['term', { mode: 'control', sudo: false }, { mode: 'control', sudo: false }, PC.id]);
+  // no right: the terminal opens all the same
+  await s.may(MARC, { files: 'off' });
+  const none = await s.app('POST', `/devices/${id}/connect`, { via: 'app', files: true });
+  assert.deepEqual([none.ok, none.session.files, s.ticket(none).files], [true, undefined, null]);
+  // a browser is not told apart by what it says
+  await s.may(MARC, { files: 'control' });
+  assert.equal(s.ticket(await s.req(MARC, 'POST', `/devices/${id}/connect`, { files: true })).device, null);
+}, V16);
+
+run('apps: what is taken away ends at once; „Im Browser verbinden“ off ends only the browser', async (s) => {
+  const id = await s.ssh();
+  const open = async () => ({ page: (await s.app('POST', `/devices/${id}/files`)).session.ref, term: (await s.app('POST', `/devices/${id}/connect`, { files: true })).session.ref });
+  const back = () => s.may(MARC, { ssh: true, files: 'control', filesSudo: true });
+  await back();
+  for (const [name, change] of [
+    ['only to look', () => s.may(MARC, { files: 'view' })], ['sudo gone', () => s.may(MARC, { filesSudo: false })], ['off', () => s.may(MARC, { files: 'off' })],
+    ['the switch', async () => { await s.switchTo(false); await s.switchTo(true); }],
+    ['another address', () => s.adminReq('PUT', 'devices/' + id, { config: { host: '10.8.0.98' } })],
+    ['Guacamole', async () => { await s.adminReq('PUT', 'devices/' + id, { config: { ssh_engine: 'guac' } }); await s.adminReq('PUT', 'devices/' + id, { config: { ssh_engine: 'term' } }); }],
+  ]) {
+    const a = await open();
+    await change();
+    assert.deepEqual([s.has(a.page), s.has(a.term), s.host.remote.tickets.get(a.term).files], [false, true, null], name);
+    await back();
+  }
+  const a = await open();
+  const web = (await s.files(MARC, id)).session.ref;
+  await s.adminReq('PUT', 'devices/' + id, { config: { browser_enabled: false } });
+  assert.deepEqual([s.has(web), s.has(a.page), s.has(a.term), !!s.host.remote.tickets.get(a.term).files], [false, true, true, true]);
+  await s.adminReq('PUT', 'devices/' + id, { enabled: false });
+  assert.deepEqual([s.has(a.page), s.has(a.term)], [false, false]);
+}, V16);
+
+run('apps: asked before each session, never a gateway, never without knowing the app', async (s) => {
+  const ask = await s.ssh({ config: { confirm_session: true } });
+  await s.may(MARC, { ssh: true, files: 'control' });
+  assert.equal((await inApp(s)).find((d) => d.id === ask).confirmSession, true);
+  assert.equal((await s.app('POST', `/devices/${ask}/files`)).code, 'confirm_required');
+  assert.equal((await s.app('POST', `/devices/${ask}/files`, { confirm: 'yes' })).code, 'confirm_required');
+  assert.equal((await s.app('POST', `/devices/${ask}/files`, { confirm: true })).ok, true);
+  for (const [user, device] of [[MARC, null], [{ ...MARC, shared: true }, PC]]) {
+    assert.equal((await s.app('GET', '/devices', null, user, device)).devices.find((d) => d.id === ask).files, undefined);
+    assert.equal((await s.app('POST', `/devices/${ask}/files`, { confirm: true }, user, device)).code, 'no_right');
+  }
+  // an app of somebody else, named by nobody but GateControl: it refuses
+  assert.equal((await s.app('POST', `/devices/${ask}/files`, { confirm: true }, MARC, PI)).code, 'not_allowed');
+  await s.adminReq('POST', 'gateways/sync', {});
+  const g = (await s.adminReq('GET', 'devices')).devices.find((d) => d.kind === 'gateway');
+  await s.adminReq('PUT', `devices/${g.id}/access`, { users: [MARC.id], groups: [] });
+  assert.ok(!(await inApp(s)).some((d) => d.id === g.id));
+  assert.equal((await s.app('POST', `/devices/${g.id}/files`, { confirm: true })).ok, false);
+  assert.equal((await s.app('POST', `/devices/${g.id}/connect`, { files: true })).ok, false);
+}, { remote: { v16: true, coreKey: { share: true, files: true, gateways: [{ peerId: 7, name: 'Keller-Pi' }] } } });
+
+run('apps with an older GateControl: no files are offered, a terminal opens as ever', async (s) => {
+  const id = await s.ssh();
+  await s.may(MARC, { ssh: true, files: 'control' });
+  assert.equal((await inApp(s))[0].files, undefined);
+  assert.equal((await s.app('POST', `/devices/${id}/files`)).code, 'files_off');
+  const r = await s.app('POST', `/devices/${id}/connect`, { files: true });
+  assert.deepEqual([r.ok, r.session.files, s.ticket(r).files], [true, undefined, null]);
+});
+
+run('apps: a Linux device of the agent „ohne Code“, alone and beside its terminal', async (s) => {
+  const lea = (method, p, body) => s.app(method, p, body, LEA, PI);
+  await lea('POST', '/host/register', { platform: 'linux', name: 'pi', appVersion: '1.2.0', shareMode: 'open', os: { id: 'debian' },
+    ssh: { offered: true, user: 'kim', port: 22, tmux: { available: true, version: '3.5a' }, hostKey: KEY }, desktop: { offered: false } });
+  const d = (await s.adminReq('GET', 'devices')).devices.find((x) => x.kind === 'host');
+  await s.adminReq('POST', `devices/${d.id}/allow-open`, { allowOpen: true });
+  await s.may(MARC, { ssh: true, files: 'view' });
+  await s.adminReq('PUT', `devices/${d.id}/access`, { users: [MARC.id], groups: [] });
+  const refs = [s.ticket(await s.app('POST', `/devices/${d.id}/files`)), s.ticket(await s.app('POST', `/devices/${d.id}/connect`, { kind: 'ssh', files: true }))];
+  assert.deepEqual(refs.map((t) => [t.files, t.device]), [[{ mode: 'view', sudo: false }, PC.id], [{ mode: 'view', sudo: false }, PC.id]]);
+  await s.adminReq('POST', `devices/${d.id}/allow-open`, { allowOpen: false });
+  assert.deepEqual(refs.map((t) => s.has(t.ref)), [false, false]);
+  assert.equal((await s.app('POST', `/devices/${d.id}/files`)).code, 'code_required');
+}, V16);

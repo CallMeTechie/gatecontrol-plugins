@@ -1,4 +1,4 @@
-<!-- version: 1.15.0 -->
+<!-- version: 1.16.0 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -321,11 +321,13 @@ On SSH devices in GateControl’s terminal you can view, upload, download, renam
 - **Open:** with **“Files”** at the device (portal and device list) or with **“Files”** at the bottom of the open terminal.
 - **Connect once in the terminal:** the host key has to be confirmed before “Files” opens.
 - **Deleting** puts the file into the bin on the device. You can take it back from there for 30 days.
+- **Signed in directly as root:** when GateControl signs in to the device directly as root, many places have no safe bin. Nothing can be deleted there from here, only in the terminal.
+- **In the apps:** with a GateControl from remote access interface version 16 on, the switch and the permissions hold for the GateControl apps too, as soon as your app offers “Files”. “Connect in the browser” need not be on for it. An access holds only for the app that opened it. When you switch off its device in the VPN, the files end at once as well.
 - **Taking away works at once:** when you switch it off, take away the right or sudo, or change “Read and change” to “Read only”, open file areas and running transfers end. A terminal goes on. The same happens when the device gets a new address or a new login, or is switched to Guacamole. When you switch off “Connect in the browser”, the terminal in the browser ends as well.
 - **Log:** every action is in GateControl’s activity log with person, device and path, never the contents of a file.
 - **Recording:** it covers the terminal, not files – with “always” too. What happens to files is in the log.
-- **Gateways:** files are available beside the terminal when “Allow files on gateways” is also on in GateControl under **Settings › Remote maintenance (SSH)**. The confirmation before the session stays.
-- **Not included:** devices with Guacamole, sessions allowed at the device with a code, and the apps.
+- **Gateways:** files are available beside the terminal when “Allow files on gateways” is also on in GateControl under **Settings › Remote maintenance (SSH)**. The confirmation before the session stays. The apps do not have this.
+- **Not included:** devices with Guacamole and sessions allowed at the device with a code.
 
 ### Recording {#aufzeichnung}
 
@@ -399,6 +401,11 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.16.0 {#neu-1-16-0}
+
+- **Files in the GateControl apps:** prepared for the apps that offer “Files”. The same switch and the same permissions hold as in the
+  browser (see [Files](#dateien)). It needs a GateControl with remote access interface version 16. With an older one nothing changes.
 
 ## New in 1.15.0 {#neu-1-15-0}
 

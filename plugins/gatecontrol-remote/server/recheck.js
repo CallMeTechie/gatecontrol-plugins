@@ -19,8 +19,8 @@
 // GateControl, the database —, nothing ends either: the next run looks again.
 //
 // 1.14 (gc.remote version 15): the files of an SSH device (files.js). A ticket made with more than the person has now — the
-// main switch off, the right gone, „Lesen und ändern“ → „Nur lesen“, sudo gone, the device no longer one with files in the
-// browser, a new address or login of it — loses them at once with every transfer; a
+// main switch off, the right gone, „Lesen und ändern“ → „Nur lesen“, sudo gone, the device no longer one with files (in the
+// browser; since 1.16 in an app, where „Im Browser verbinden“ does not count), a new address or login of it — loses them at once with every transfer; a
 // terminal beside them goes on.
 //
 // Not here: mstsc connections of the apps to devices made by hand do not run through GateControl.
@@ -111,7 +111,7 @@ async function withoutFiles(gc, read, t) {
   // the device: still one to open files at, and still the address and login they were opened with. (A gateway is the core's.)
   if (t.basis !== 'gateway') {
     const d = await read.device(t.device_id);
-    if (!files.fits(gc, d) || d.way !== t.way) return true;
+    if (!files.fits(gc, d, t.via === 'app' ? 'app' : 'browser') || d.way !== t.way) return true;
   }
   const user = await read.user(t.user_id);
   if (!user) return true;

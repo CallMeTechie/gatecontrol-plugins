@@ -12,11 +12,16 @@
 //                 device allowed with a code: they were asked for a terminal, not for files.
 //
 // What is taken away ends at once: recheck.js.
+//
+// 1.16 (gc.remote version 16): in the GateControl apps as well, with the same switch, the same rights and the same devices
+// („Im Browser verbinden“ does not matter there). GateControl is told which app asks: the ticket is that app's alone. Never a
+// gateway (its terminal is in the browser only), never beside a terminal of an app that did not ask for files.
 
 const devices = require('./devices');
 const rights = require('./rights');
 
 const v15 = (gc) => !!(gc.remote && gc.remote.version >= 15);
+const v16 = (gc) => !!(gc.remote && gc.remote.version >= 16);
 
 /** What a person may do with files → { mode: view | control, sudo } | null. r: rights.of of this person. */
 function allowed(gc, cfg, r) {
@@ -24,15 +29,16 @@ function allowed(gc, cfg, r) {
   return { mode: r.files, sudo: r.filesSudo === true };
 }
 
-/** Is there anything to open the files of this device with? */
-function fits(gc, d) {
-  if (!d || d.enabled === false || d.kind === 'gateway' || !d.config.browser_enabled || devices.engineOf(d, gc) !== 'term' || !d.credential) return false;
+/** Is there anything to open the files of this device with? via: 'browser' | 'app' */
+function fits(gc, d, via = 'browser') {
+  if (via === 'app' ? !v16(gc) : !(d && d.config.browser_enabled)) return false;
+  if (!d || d.enabled === false || d.kind === 'gateway' || devices.engineOf(d, gc) !== 'term' || !d.credential) return false;
   return d.kind !== 'host' || (devices.isLinux(d) && devices.sshOffered(d) && devices.connectMode(d) === 'open');
 }
 
-/** Files of this device for this person now, for the pages → { mode, sudo } | null */
-async function forDevice(gc, cfg, user, d, r) {
-  if (!v15(gc) || !cfg || cfg.files !== true || !fits(gc, d)) return null;
+/** Files of this device for this person now, for the pages and (via 'app') the apps → { mode, sudo } | null */
+async function forDevice(gc, cfg, user, d, r, via = 'browser') {
+  if (!v15(gc) || !cfg || cfg.files !== true || !fits(gc, d, via)) return null;
   return allowed(gc, cfg, r || await rights.of(gc, user));
 }
 
@@ -41,4 +47,4 @@ function less(row, now) {
   return !now || (row.files === 'control' && now.mode !== 'control') || (!!row.files_sudo && !now.sudo);
 }
 
-module.exports = { v15, allowed, fits, forDevice, less };
+module.exports = { v15, v16, allowed, fits, forDevice, less };

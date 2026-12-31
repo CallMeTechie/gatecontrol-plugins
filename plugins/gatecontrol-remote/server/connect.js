@@ -117,9 +117,10 @@ function tmuxFor(d, want) {
  * A ticket for the person → { ref, expiresAt, protocol, mode, engine, recording, tmux, device }
  * o.via: browser | app; o.tmux / o.record from the caller; o.engine 'term' lets an administrator try the terminal on a
  * device that still uses Guacamole (the test before switching it). 1.14, o.files: only the files, without a terminal; a
- * terminal in the browser gets the files the person may have beside it.
+ * terminal in the browser gets the files the person may have beside it. 1.16: that of an app gets them when the app asks for
+ * them (o.beside); o.appDevice: the id of the app, needed for files there.
  */
-async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', via = 'browser', tmux, record, engine: forced, granted = false, confirm, files: onlyFiles = false } = {}) {
+async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', via = 'browser', tmux, record, engine: forced, granted = false, confirm, files: onlyFiles = false, beside = false, appDevice = null } = {}) {
   if (!gc.remote) throw fail('offline');
   const d = await devices.need(gc, deviceId);
   // 1.10: a gateway opens through the core (server/gateways.js), never as a session of the plugin
@@ -131,9 +132,10 @@ async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', 
   await admit(gc, user, d, access, { admin, via, granted });
   // 1.10: „Vor jeder Sitzung bestätigen“ — the page asked once more (an app must say so, too)
   if (d.kind === 'target' && d.config.confirm_session && confirm !== true) throw fail('confirm_required', { name: d.name });
-  // 1.14: what this person may do with files here (never through a code, never in an app)
-  const area = via === 'browser' && !granted && engine === 'term' ? await files.forDevice(gc, cfg, user, d) : null;
-  if (onlyFiles && !area) throw fail(cfg && cfg.files === true ? 'no_right' : 'files_off');
+  // 1.14: what this person may do with files here (never through a code); 1.16: in an app only when it says which one it is
+  const asked = via === 'browser' || ((onlyFiles || beside) && appDevice != null);
+  const area = asked && !granted && engine === 'term' ? await files.forDevice(gc, cfg, user, d, null, via) : null;
+  if (onlyFiles && !area) throw fail(cfg && cfg.files === true && (via === 'browser' || files.v16(gc)) ? 'no_right' : 'files_off');
   if (!onlyFiles) await limits(gc, user, d, cfg || {});
   // 1.10: the GateControl SSH key of the core works in GateControl's terminal only
   if (d.credential === devices.CORE_REF && engine !== 'term') throw fail('invalid', { field: 'ssh_engine' });
@@ -150,6 +152,7 @@ async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', 
       user: user.id, target: devices.targetOf(d), protocol: d.protocol, ...(onlyFiles ? {} : { mode: mode === 'view' ? 'view' : 'control' }),
       ...(d.credential ? { credential: d.credential } : {}), options, ttlS: 120,
       ...(onlyFiles ? { engine: 'files' } : (gc.remote.version >= 3 ? { engine, record: rec } : {})), ...(area ? { files: area } : {}),
+      ...(area && via === 'app' ? { device: appDevice } : {}),
     });
   } catch (e) { throw fromHost(e); }
   // 1.13: why this session is allowed (recheck.js), and whether it still is
@@ -160,14 +163,14 @@ async function open(gc, user, deviceId, cfg, { admin = false, mode = 'control', 
 }
 
 /** 1.14: only the files of a device — a Linux device of the agent just „ohne Code“ (POST devices/<id>/files). */
-async function openFiles(gc, user, deviceId, cfg, { admin = false, confirm } = {}) {
+async function openFiles(gc, user, deviceId, cfg, { admin = false, confirm, via = 'browser', appDevice = null } = {}) {
   const d = await devices.need(gc, deviceId);
   if (d.kind === 'host') {
     if (!devices.isLinux(d)) throw fail('invalid', { field: 'kind' });
     if (devices.connectMode(d) !== 'open') throw fail('code_required');
     require('./support').checkReady(d, 'ssh');
   }
-  return open(gc, user, d.id, cfg, { admin, confirm, files: true });
+  return open(gc, user, d.id, cfg, { admin, confirm, files: true, via, appDevice });
 }
 
 /** 1.8: GateControl can list the windows and close sessions and windows (gc.remote version 9). */

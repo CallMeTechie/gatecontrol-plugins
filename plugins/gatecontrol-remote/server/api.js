@@ -30,10 +30,13 @@
 //   1.5: a PC with "Bildschirm teilen": screen: { view: true, control }, rdp: bool (Remote Desktop offered); protocol 'screen' when
 //        it only shares its screen (Windows Home). code/redeem and devices/<id>/connect take kind: 'screen' | 'rdp'.
 //
-// Since 1.14 (gc.remote version 15) — the files of an SSH device (server/files.js), in the browser only:
+// Since 1.14 (gc.remote version 15) — the files of an SSH device (server/files.js):
 //   GET  devices                        a device whose files this person may open: files: { mode: 'view' | 'control', sudo }
 //   POST devices/<id>/files             { confirm? } → { session: { ref, expiresAt, engine: 'files', files } }
 //   A terminal opened in the browser (devices/<id>/connect) has them beside it.
+//   1.16 (gc.remote version 16): in the apps too. An older GateControl: the devices name no files there. A terminal of an app has
+//   them beside it when it asks: devices/<id>/connect { files: true } → session.files. The app sends the ref in the header
+//   X-GC-Remote-Ref to /api/v1/client/remote/files (docs/feature-ssh-files.md of GateControl).
 //
 // Since 1.6 (stage 4) — Linux devices of the agent gatecontrol-agent (platform linux):
 //   host/register { platform: 'linux', ssh, desktop, … }   → host.ssh: { publicKey, from } (server/hosts.js)
@@ -140,7 +143,7 @@ async function overview(gc, user, o = {}) {
   const shown = list.filter((d) => d.kind !== 'host' || d.host.registered);
   const v3 = !!(gc.remote && gc.remote.version >= 3);
   const views = [];
-  for (const d of shown) views.push(deviceView(d, names, { gc, recording: v3 ? await rights.policyFor(gc, user, d, { rights: r }) : null, files: o.app ? null : await files.forDevice(gc, o.cfg, user, d, r) }));
+  for (const d of shown) views.push(deviceView(d, names, { gc, recording: v3 ? await rights.policyFor(gc, user, d, { rights: r }) : null, files: o.app && !o.appDevice ? null : await files.forDevice(gc, o.cfg, user, d, r, o.app ? 'app' : 'browser') }));
   return {
     rights: { rdp: r.rdp, ssh: r.ssh, support: r.support, share: r.share },
     devices: views,
@@ -173,6 +176,12 @@ function helperDevice(req) {
   try { return hosts.appDevice(req); } catch { return null; }
 }
 
+/** 1.16: the id of the asking app, for a ticket with files; null: a browser, or somebody signed in on a shared device. */
+function filesDevice(req) {
+  const d = req.user && req.user.shared !== true ? helperDevice(req) : null;
+  return d ? d.id : null;
+}
+
 /** "Verbinden" with a PC: only "ohne Code" (owner's switch, admin allows) and with the right and access. */
 async function connectHost(gc, user, d, req, { admin = false, cfg = {} } = {}) {
   if (devices.connectMode(d) !== 'open') throw fail('code_required');
@@ -185,7 +194,7 @@ async function connectHost(gc, user, d, req, { admin = false, cfg = {} } = {}) {
   // 1.6: SSH of a Linux device "ohne Code" — GateControl's terminal like any SSH device (rights and access checked above)
   if (support.kindFor(d, b.kind, via) === 'ssh') {
     support.checkReady(d, 'ssh');
-    return { session: await connect.open(gc, user, d.id, cfg, { admin, via, tmux: b.tmux, record: b.record }) };
+    return { session: await connect.open(gc, user, d.id, cfg, { admin, via, tmux: b.tmux, record: b.record, beside: b.files === true, appDevice: filesDevice(req) }) };
   }
   return support.connectTo(gc, user, d, { mode: b.mode === 'view' && via === 'browser' ? 'view' : 'control', via, helperDevice: helperDevice(req) });
 }
@@ -239,10 +248,10 @@ async function route(req, gc, seg, cfg) {
   const m = String(req.method || 'GET').toUpperCase();
   const user = personOf(req);
   const app = !!(req.user && req.user.app === true);
-  if (seg[0] === 'overview' && m === 'GET' && seg.length === 1) return overview(gc, user, { app, cfg });
+  if (seg[0] === 'overview' && m === 'GET' && seg.length === 1) return overview(gc, user, { app, appDevice: filesDevice(req), cfg });
   if (seg[0] === 'profile' && m === 'GET' && seg.length === 1) return profile(gc, user, cfg);
   if (seg[0] === 'devices' && seg.length === 1 && m === 'GET') {
-    const o = await overview(gc, user, { app, cfg });
+    const o = await overview(gc, user, { app, appDevice: filesDevice(req), cfg });
     return { devices: o.devices, rights: o.rights, codeEntry: o.codeEntry };
   }
   if (seg[0] === 'devices' && seg.length === 3 && seg[2] === 'tmux' && m === 'GET') {
@@ -264,11 +273,10 @@ async function route(req, gc, seg, cfg) {
       // an app is one, whether it says so or not
       const via = app ? 'app' : 'browser';
       if (b.via === 'app' && !app) throw fail('invalid', { field: 'via' });
-      return { session: await connect.open(gc, user, seg[1], cfg, { admin: false, via, tmux: b.tmux, record: b.record, confirm: b.confirm === true }) };
+      return { session: await connect.open(gc, user, seg[1], cfg, { admin: false, via, tmux: b.tmux, record: b.record, confirm: b.confirm === true, beside: b.files === true, appDevice: filesDevice(req) }) };
     }
     if (seg[2] === 'files') {
-      if (app) throw fail('invalid', { field: 'via' });
-      return { session: await connect.openFiles(gc, user, seg[1], cfg, { confirm: !!req.body && req.body.confirm === true }) };
+      return { session: await connect.openFiles(gc, user, seg[1], cfg, { confirm: !!req.body && req.body.confirm === true, via: app ? 'app' : 'browser', appDevice: filesDevice(req) }) };
     }
     if (seg[2] === 'wake') return { wake: await connect.wake(gc, user, seg[1], { admin: false }) };
   }

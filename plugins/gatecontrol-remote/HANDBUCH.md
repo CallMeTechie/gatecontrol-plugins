@@ -1,4 +1,4 @@
-<!-- version: 1.15.0 -->
+<!-- version: 1.16.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -321,11 +321,13 @@ Auf SSH-Geräten im Terminal von GateControl kannst du im Browser Dateien ansehe
 - **Öffnen:** mit **„Dateien“** beim Gerät (Portal und Geräteliste) oder im geöffneten Terminal unten mit **„Dateien“**.
 - **Einmal im Terminal verbinden:** Der Host-Schlüssel muss bestätigt sein, bevor sich „Dateien“ öffnen lässt.
 - **Löschen** legt die Datei in den Papierkorb auf dem Gerät. Von dort holst du sie 30 Tage lang zurück.
+- **Direkt als root angemeldet:** Meldet sich GateControl am Gerät direkt als root an, gibt es an vielen Orten keinen sicheren Papierkorb. Dort lässt sich hier nichts löschen, nur im Terminal.
+- **In den Apps:** Mit einem GateControl ab Fernzugriff-Schnittstelle Version 16 gelten Schalter und Rechte auch für die GateControl-Apps, sobald deine App „Dateien“ anbietet. „Im Browser verbinden“ muss dafür nicht an sein. Ein Zugang gilt nur für die App, die ihn geöffnet hat. Schaltest du ihr Gerät im VPN aus, enden auch die Dateien sofort.
 - **Wegnehmen wirkt sofort:** Schaltest du den Schalter aus, nimmst du das Recht oder sudo weg oder änderst du „Lesen und ändern“ in „Nur lesen“, enden offene Dateibereiche und laufende Übertragungen. Ein Terminal läuft weiter. Dasselbe gilt, wenn das Gerät eine neue Adresse oder neue Zugangsdaten bekommt oder auf Guacamole umgestellt wird. Schaltest du „Im Browser verbinden“ aus, endet auch das Terminal im Browser.
 - **Protokoll:** Jede Aktion steht mit Person, Gerät und Pfad im Aktivitätsprotokoll von GateControl, nie der Inhalt einer Datei.
 - **Aufzeichnung:** Sie gilt für das Terminal, nicht für Dateien – auch bei „immer“. Was mit Dateien geschieht, hält das Protokoll fest.
-- **Gateways:** Dateien gibt es dort neben dem Terminal, wenn zusätzlich in GateControl unter **Einstellungen › Fernwartung per SSH** „Dateien auf Gateways erlauben“ an ist. Die Bestätigung vor der Sitzung bleibt.
-- **Nicht dabei:** Geräte mit Guacamole, Sitzungen, die am Gerät mit einem Code erlaubt wurden, und die Apps.
+- **Gateways:** Dateien gibt es dort neben dem Terminal, wenn zusätzlich in GateControl unter **Einstellungen › Fernwartung per SSH** „Dateien auf Gateways erlauben“ an ist. Die Bestätigung vor der Sitzung bleibt. In den Apps gibt es das nicht.
+- **Nicht dabei:** Geräte mit Guacamole und Sitzungen, die am Gerät mit einem Code erlaubt wurden.
 
 ### Aufzeichnung {#aufzeichnung}
 
@@ -399,6 +401,11 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.16.0 {#neu-1-16-0}
+
+- **Dateien in den GateControl-Apps:** vorbereitet für die Apps, die „Dateien“ anbieten. Es gelten derselbe Schalter und dieselben Rechte wie im
+  Browser (siehe [Dateien](#dateien)). Braucht ein GateControl mit Fernzugriff-Schnittstelle Version 16. Mit einem älteren ändert sich nichts.
 
 ## Neu in 1.15.0 {#neu-1-15-0}
 
