@@ -136,6 +136,36 @@ const TEXTS = {
     'internet.pause_over_body': 'Die Pause ist vorbei.',
     'internet.extend_over': 'Die Extra-Zeit ist vorbei',
     'internet.extend_over_body': 'Die Sperrzeiten zu Hause gelten wieder.',
+    'rulefail.title': 'Eine Regel hat nicht geklappt',
+    'rulefail.open': 'Protokoll öffnen',
+    'rulefail.quick_action': 'Schnellaktion',
+    'rulefail.notify': 'Mitteilung senden',
+    'rulefail.messenger': 'Nachricht senden',
+    'rulefail.internet_pause': 'Internet pausieren',
+    'rulefail.internet_resume': 'Internet fortsetzen',
+    'rulefail.err.failed': 'Das hat nicht funktioniert. Einen Grund gibt es dazu nicht.',
+    'rulefail.err.error': 'Dabei ist ein Fehler aufgetreten.',
+    'rulefail.err.timeout': 'Es kam keine Antwort.',
+    'rulefail.err.not_found': 'Diese Aktion ist gerade nicht verfügbar.',
+    'rulefail.err.plugin_error': 'Das zuständige Plugin hatte einen Fehler oder läuft nicht.',
+    'rulefail.err.rate_limit': 'Zu viele Aktionen in kurzer Zeit.',
+    'rulefail.err.denied': 'Familie darf diese Aktion nicht ausführen.',
+    'rulefail.err.forbidden': 'Das ist nicht erlaubt.',
+    'rulefail.err.not_allowed': 'Das ist nicht mehr erlaubt. Ein Elternteil muss die Regel neu speichern.',
+    'rulefail.err.unavailable': 'Dafür ist GateControl zu alt.',
+    'rulefail.err.invalid': 'Dein Konto kann diese Aktion nicht ausführen.',
+    'rulefail.err.needs_target': 'Es fehlt, ob ein- oder ausgeschaltet werden soll. Bitte die Regel bearbeiten.',
+    'rulefail.err.state_unknown': 'Der aktuelle Zustand des Geräts ist unbekannt.',
+    'rulefail.err.invalid_state': 'Dieser Zustand lässt sich nicht einstellen. Bitte die Regel bearbeiten.',
+    'rulefail.err.no_recipients': 'Es ist niemand mehr da, der sie bekommen kann. Bitte die Regel bearbeiten.',
+    'rulefail.err.group_off': 'Die Gruppe „Familie“ ist ausgeschaltet.',
+    'rulefail.err.messenger.unavailable': 'Der Messenger ist nicht erreichbar.',
+    'rulefail.err.messenger.not_found': 'Der Chat wurde nicht gefunden.',
+    'rulefail.err.messenger.invalid': 'Der Messenger hat die Nachricht abgelehnt.',
+    'rulefail.err.messenger.rate_limit': 'Zu viele Nachrichten in kurzer Zeit.',
+    'rulefail.err.internet.unavailable': '„Internet zu Hause“ ist gerade nicht verfügbar.',
+    'rulefail.err.internet.not_found': 'Das gilt nur für minderjährige Kinder der Familie. Bitte die Regel bearbeiten.',
+    'rulefail.err.internet.invalid': 'Die Angaben passen nicht mehr. Bitte die Regel bearbeiten.',
   },
   en: {
     'shopping.going': '{{name}} is going shopping ({{list}} list) – anything missing?',
@@ -259,6 +289,36 @@ const TEXTS = {
     'internet.pause_over_body': 'The pause is over.',
     'internet.extend_over': 'The extra time is over',
     'internet.extend_over_body': 'The blocked times at home apply again.',
+    'rulefail.title': 'A rule did not work',
+    'rulefail.open': 'Open the log',
+    'rulefail.quick_action': 'Quick action',
+    'rulefail.notify': 'Send a notification',
+    'rulefail.messenger': 'Send a message',
+    'rulefail.internet_pause': 'Pause the internet',
+    'rulefail.internet_resume': 'Resume the internet',
+    'rulefail.err.failed': 'That did not work. No reason was given.',
+    'rulefail.err.error': 'An error occurred.',
+    'rulefail.err.timeout': 'There was no answer.',
+    'rulefail.err.not_found': 'This action is not available right now.',
+    'rulefail.err.plugin_error': 'The plugin in charge had an error or is not running.',
+    'rulefail.err.rate_limit': 'Too many actions in a short time.',
+    'rulefail.err.denied': 'Family may not run this action.',
+    'rulefail.err.forbidden': 'That is not allowed.',
+    'rulefail.err.not_allowed': 'That is no longer allowed. A parent has to save the rule again.',
+    'rulefail.err.unavailable': 'GateControl is too old for this.',
+    'rulefail.err.invalid': 'Your account cannot run this action.',
+    'rulefail.err.needs_target': 'It is not set whether to switch on or off. Please edit the rule.',
+    'rulefail.err.state_unknown': 'The current state of the device is unknown.',
+    'rulefail.err.invalid_state': 'This state cannot be set. Please edit the rule.',
+    'rulefail.err.no_recipients': 'There is nobody left who can get it. Please edit the rule.',
+    'rulefail.err.group_off': 'The group “Family” is switched off.',
+    'rulefail.err.messenger.unavailable': 'The Messenger cannot be reached.',
+    'rulefail.err.messenger.not_found': 'The chat was not found.',
+    'rulefail.err.messenger.invalid': 'The Messenger refused the message.',
+    'rulefail.err.messenger.rate_limit': 'Too many messages in a short time.',
+    'rulefail.err.internet.unavailable': '“Internet at home” is not available right now.',
+    'rulefail.err.internet.not_found': 'This only works for minor children of the family. Please edit the rule.',
+    'rulefail.err.internet.invalid': 'The details no longer fit. Please edit the rule.',
   },
 };
 
@@ -301,10 +361,16 @@ async function send(gc, n) {
   }
 }
 
-/** Send a list of collected messages (after the transaction committed). */
+/** Send a list of collected messages (after the transaction committed). n.unsent (1.32.0): called when it did not go out. */
 async function flush(gc, list) {
   const out = [];
-  for (const n of list || []) out.push(await send(gc, n));
+  for (const n of list || []) {
+    const r = await send(gc, n);
+    if (!r.sent && typeof n.unsent === 'function') {
+      try { await n.unsent(); } catch (e) { gc.log.warn('notification state not reset', n.topic, (e && e.code) || 'error'); }
+    }
+    out.push(r);
+  }
   return out;
 }
 
