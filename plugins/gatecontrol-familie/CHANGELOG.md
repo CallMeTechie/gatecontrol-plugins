@@ -13,7 +13,8 @@ Bisher stand es nur im Protokoll der Regeln.
   (`push.js` `rulefail.*`). Der Titel nennt die Regel nicht (GateControl schreibt ihn in sein Aktivitätsprotokoll).
 - Keine Mitteilung bei nicht erfüllter Bedingung, `unchanged` und einer Mitteilung nur an die auslösende Person.
 - Je Regel, Schritt und Grund einmal, bis der Schritt wieder klappt; derselbe Grund frühestens nach 23 Stunden erneut
-  (Tabelle `rule_failures`, Migration 018). Geht die Mitteilung nicht hinaus, meldet der nächste Lauf (`push.flush`: `unsent`).
+  (Tabelle `rule_failures`, Migration 018). Ausnahme: Scheitert das Verriegeln eines Autos oder einer Tür, meldet Familie
+  jeden Lauf, denn es steht dann jedes Mal offen; die neue Mitteilung ersetzt die vorige (`collapseKey`). Geht die Mitteilung nicht hinaus, meldet der nächste Lauf (`push.flush`: `unsent`).
 - Priorität `high` bei Schlössern, sonst `normal`; in der Ruhezeit lautlos. Nicht `critical`: das ginge am Schalter vorbei.
 - `data.familie`: `presence_rule` mit `failed: true` und `ruleId`; Knopf „Protokoll öffnen“ (Portal).
 - Tests in `test/rulefail.test.js`.

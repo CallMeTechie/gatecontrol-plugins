@@ -13,6 +13,8 @@
 //
 // Not twice: per rule, step and reason once (rule_failures), until the step works again; the same one
 // again after a day. Several failed steps of a run are one notification.
+// Except locking a car or a door: every run that fails is told, for each time it stands open. The
+// collapseKey replaces the notification of before.
 //
 // Quiet hours and the switch: priority `high` for a lock, else `normal`. In quiet hours GateControl delivers
 // both without a sound. `critical` would ring, but GateControl also sends it past the person's topic
@@ -28,6 +30,8 @@ const REPEAT_MS = 23 * 3600000;
 const REASON_MAX = 160;
 
 const isLock = (a) => a.type === 'quick_action' && (a.plugin === 'gatecontrol-door' || /(?:^|:)(?:un)?lock(?::|$)/.test(a.id));
+/** A step that locks („<n>:toggle“: the lock switch of Tür & Kamera) — also one without a target, never one that unlocks. */
+const isLocking = (a) => isLock(a) && a.state !== 'off' && /(?:^|:)(?:lock|toggle)(?::|$)/.test(a.id);
 
 /** What the step is, for rule_failures. */
 function stepOf(a) {
@@ -70,15 +74,15 @@ function reasonKey(res) {
 async function report(gc, fam, cfg, now, run, steps, pushes) {
   const { rule } = run;
   try {
-    const failed = new Map(); // step → { step, reason, line, lock }
+    const failed = new Map(); // step → { step, reason, line, lock, always }
     for (const { action, result } of steps) {
       const step = stepOf(action);
       if (result.ok || failed.has(step)) continue;
-      failed.set(step, { step, reason: reasonKey(result), line: `${labelOf(action, cfg.lang)}: ${reasonText(action, result, cfg.lang)}`, lock: isLock(action) });
+      failed.set(step, { step, reason: reasonKey(result), line: `${labelOf(action, cfg.lang)}: ${reasonText(action, result, cfg.lang)}`, lock: isLock(action), always: isLocking(action) });
     }
     const told = await store.all(gc, 'SELECT step, reason, told_at FROM rule_failures WHERE rule_id = ?', [rule.id]);
     const works = [...new Set(told.map((x) => x.step))].filter((s) => !failed.has(s));
-    const fresh = [...failed.values()].filter((f) => !told.some((x) => x.step === f.step && x.reason === f.reason && now - x.told_at < REPEAT_MS));
+    const fresh = [...failed.values()].filter((f) => f.always || !told.some((x) => x.step === f.step && x.reason === f.reason && now - x.told_at < REPEAT_MS));
     const tell = fresh.length > 0 && fam.users.has(rule.ownerId);
     if (!works.length && !tell) return;
     await store.tx(gc, async () => {
@@ -109,4 +113,4 @@ async function purge(gc, now) {
   await store.run(gc, 'DELETE FROM rule_failures WHERE told_at < ?', [now - DAY]);
 }
 
-module.exports = { REPEAT_MS, report, purge };
+module.exports = { REPEAT_MS, isLocking, report, purge };

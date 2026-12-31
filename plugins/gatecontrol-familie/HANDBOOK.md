@@ -3,7 +3,7 @@
 
 ## New in 1.32.0
 
-- **A notification when a rule does not work:** if a step could not be carried out, e.g. “Lock”, the person who owns the rule gets a notification with the reason. Family reports the same reason again only after the rule worked in between, or after about a day. If only a condition was not met or there was nothing to do, nothing comes.
+- **A notification when a rule does not work:** if a step could not be carried out, e.g. “Lock”, the person who owns the rule gets a notification with the reason. Family reports the same reason again only after the rule worked in between, or after about a day. The exception: if locking a car or a door fails, a notification comes every time; it replaces the previous one. If only a condition was not met or there was nothing to do, nothing comes.
 - **Switching it off:** topic “Rule did not work” in your notification settings. In quiet hours the notification comes without a sound.
 
 ## New in 1.31.0

@@ -3,7 +3,7 @@
 
 ## Neu in 1.32.0
 
-- **Mitteilung, wenn eine Regel nicht klappt:** Konnte ein Schritt nicht ausgeführt werden, z. B. „Verriegeln“, bekommt die Person, der die Regel gehört, eine Mitteilung mit dem Grund. Denselben Grund meldet Familie erst wieder, wenn die Regel zwischendurch geklappt hat, spätestens nach etwa einem Tag. War nur eine Bedingung nicht erfüllt oder nichts zu tun, kommt nichts.
+- **Mitteilung, wenn eine Regel nicht klappt:** Konnte ein Schritt nicht ausgeführt werden, z. B. „Verriegeln“, bekommt die Person, der die Regel gehört, eine Mitteilung mit dem Grund. Denselben Grund meldet Familie erst wieder, wenn die Regel zwischendurch geklappt hat, spätestens nach etwa einem Tag. Ausnahme: Klappt das Verriegeln von Auto oder Tür nicht, kommt jedes Mal eine Mitteilung; sie ersetzt die vorige. War nur eine Bedingung nicht erfüllt oder nichts zu tun, kommt nichts.
 - **Abschalten:** Thema „Regel hat nicht geklappt“ in deinen Benachrichtigungs-Einstellungen. In der Ruhezeit kommt die Mitteilung ohne Ton.
 
 ## Neu in 1.31.0

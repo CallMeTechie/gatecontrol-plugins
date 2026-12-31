@@ -2,7 +2,7 @@
 
 // „Regel hat nicht geklappt“ (1.32.0, server/rulefail.js): a failed step of a rule → one notification to the rule's
 // owner with the reason; none for a condition that was not met or when nothing was to do; the same reason not again
-// until the step worked or a day went by; not lost when GateControl does not take the notification.
+// until the step worked or a day went by, but every failed locking; not lost when GateControl does not take the notification.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -27,6 +27,7 @@ function plugins(world) {
   ];
 }
 const LOCK = { type: 'quick_action', plugin: SK, id: 'lock:1', title: 'Elroq – Schloss', state: 'on' };
+const UNLOCK = { ...LOCK, state: 'off' };
 const LIGHT = { type: 'quick_action', plugin: SH, id: 'light:hall', title: 'Flurlicht', state: 'off' };
 
 /** Anna's rule: Marc leaves → actions. leave() sets it off again (20 minutes later, past the throttle). */
@@ -57,9 +58,28 @@ test('locking fails: the owner gets one notification with the other plugin\'s re
     assert.deepEqual(n.data.actions, [{ type: 'open_portal', id: 'log', label: 'Protokoll öffnen', target: '/portal#plg-gatecontrol-familie' }]);
   }));
 
-test('the same reason once until the step works again; another reason at once; the two S-PIN messages are one reason', () => {
+test('locking a car or a door: every failed run is told, one notification per run, the later one replaces the one before', () =>
+  run({ car: { ok: false, message: SPIN }, hall: { ok: false, message: 'Lampe nicht erreichbar' } }, [LOCK, LIGHT, LOCK], async ({ id, leave }) => {
+    const first = await leave();
+    const second = await leave();
+    assert.deepEqual([first.length, second.length], [1, 1]);
+    assert.equal(first[0].body, `Marc geht\nVerriegeln: ${SPIN}\nFlurlicht – Ausschalten: Lampe nicht erreichbar`);
+    assert.equal(second[0].body, `Marc geht\nVerriegeln: ${SPIN}`, 'the lamp only once');
+    assert.deepEqual([first[0].collapseKey, second[0].collapseKey], [`rulefail:${id}`, `rulefail:${id}`]);
+  }));
+
+test('which steps lock: the car, the buttons and the switch of Tür & Kamera — not unlocking or opening', () => {
+  const { isLocking } = require('../server/rulefail');
+  const qa = (plugin, id, state = null) => isLocking({ type: 'quick_action', plugin, id, state });
+  const DOOR = 'gatecontrol-door';
+  assert.deepEqual([qa(SK, 'lock:1', 'on'), qa(DOOR, '3:lock'), qa(DOOR, '3:toggle', 'on')], [true, true, true]);
+  assert.deepEqual([qa(SK, 'lock:1', 'off'), qa(DOOR, '3:unlock'), qa(DOOR, '3:open'), qa(DOOR, '3:toggle', 'off'), qa(SK, 'climate:1', 'on'), qa(SH, 'light:hall', 'off')],
+    [false, false, false, false, false, false]);
+});
+
+test('any other step (unlocking too): the same reason once until it works again; another reason at once; the two S-PIN messages are one reason', () => {
   const world = { car: { ok: false, message: SPIN_FIRST } };
-  return run(world, [LOCK], async ({ leave }) => {
+  return run(world, [UNLOCK], async ({ leave }) => {
     assert.equal((await leave()).length, 1);
     world.car = { ok: false, message: SPIN };
     assert.equal((await leave()).length, 0, 'still the S-PIN');
@@ -75,7 +95,7 @@ test('the same reason once until the step works again; another reason at once; t
 });
 
 test('the same reason again after a day, also with the hourly purge in between', () =>
-  run({ car: { ok: false, message: SPIN } }, [LOCK], async ({ leave }, host, { clock }) => {
+  run({ car: { ok: false, message: SPIN } }, [UNLOCK], async ({ leave }, host, { clock }) => {
     assert.equal((await leave()).length, 1);
     clock.add(20 * HOUR);
     await host.tick();
@@ -86,10 +106,10 @@ test('the same reason again after a day, also with the hourly purge in between',
 
 test('two failed steps are one notification; later only the new one; codes become sentences', () => {
   const world = { car: { ok: false }, hall: 'throw' };
-  return run(world, [LOCK, LIGHT], async ({ leave }) => {
+  return run(world, [UNLOCK, LIGHT], async ({ leave }) => {
     const [n, ...more] = await leave();
     assert.equal(more.length, 0);
-    assert.equal(n.body, 'Marc geht\nVerriegeln: Das hat nicht funktioniert. Einen Grund gibt es dazu nicht.\nFlurlicht – Ausschalten: Das zuständige Plugin hatte einen Fehler oder läuft nicht.');
+    assert.equal(n.body, 'Marc geht\nEntriegeln: Das hat nicht funktioniert. Einen Grund gibt es dazu nicht.\nFlurlicht – Ausschalten: Das zuständige Plugin hatte einen Fehler oder läuft nicht.');
     world.hall = { ok: false, message: 'Lampe nicht erreichbar' };
     const next = await leave();
     assert.deepEqual(next.map((x) => [x.body, x.priority]), [['Marc geht\nFlurlicht – Ausschalten: Lampe nicht erreichbar', 'normal']]);
