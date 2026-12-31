@@ -323,6 +323,12 @@ On SSH devices in GateControl’s terminal you can view, upload, download, renam
 - **Deleting** puts the file into the bin on the device. You can take it back from there for 30 days.
 - **Signed in directly as root:** when GateControl signs in to the device directly as root, many places have no safe bin. Nothing can be deleted there from here, only in the terminal.
 - **In the apps:** with a GateControl from remote access interface version 16 on, the switch and the permissions hold for the GateControl apps too, as soon as your app offers “Files”. “Connect in the browser” need not be on for it. An access holds only for the app that opened it. When you switch off its device in the VPN, the files end at once as well.
+- **Windows app:** “Files” is at the top of the terminal window beside “Copy”, and at the device beside “Resume”.
+  - **Upload** with the button, also several files and whole folders. Dragging from Explorer does not work yet. Links inside a folder are not uploaded, the app names them.
+  - **Downloads** go to your Downloads folder. “Show in folder” opens it. Characters Windows does not allow become “_”. When the name is taken, the new file gets a number.
+  - **Warning when opening:** the app marks downloads as a browser does, so Windows asks before it starts a program. Some drives cannot store that (for example USB sticks with FAT). The app tells you then.
+  - **Keys in the list:** F2 renames, Del deletes, Ctrl+C copies to, Ctrl+X moves to, Ctrl+A selects all, arrow keys and Enter. Ctrl+S saves a text.
+  - **Portable version:** it has no upload or download. Everything else works.
 - **Taking away works at once:** when you switch it off, take away the right or sudo, or change “Read and change” to “Read only”, open file areas and running transfers end. A terminal goes on. The same happens when the device gets a new address or a new login, or is switched to Guacamole. When you switch off “Connect in the browser”, the terminal in the browser ends as well.
 - **Log:** every action is in GateControl’s activity log with person, device and path, never the contents of a file.
 - **Recording:** it covers the terminal, not files – with “always” too. What happens to files is in the log.
