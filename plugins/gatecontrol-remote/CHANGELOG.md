@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.0
+
+Mindestversion unverändert **GateControl 1.375.0**. Dateien in den Apps gibt es erst mit einem GateControl, dessen `gc.remote` **Version 16** hat, und mit
+einer App, die sie anbietet.
+
+- **Dateien in den GateControl-Apps** (`gc.remote` Version 16): `GET devices` nennt sie auch dort, `POST devices/<id>/files` und `POST devices/<id>/connect` mit
+  `files: true` geben ein Ticket. Es gelten derselbe Hauptschalter, dieselben Rechte, „Vor jeder Sitzung bestätigen“ und derselbe sofortige Entzug.
+- **Ein Ticket gehört genau der App, die fragt.** Kein Browser und kein anderes Gerät kann es öffnen.
+- „Im Browser verbinden“ zählt in den Apps nicht. Ausschalten beendet nur die Dateien im Browser.
+- Eine App, die nicht danach fragt, bekommt am Terminal wie bisher keine Dateien. Gateways und Sitzungen mit Code bleiben ausgenommen.
+
 ## 1.15.0
 
 Mindestversion jetzt **GateControl 1.375.0** (Seite „Rechner verbinden“).

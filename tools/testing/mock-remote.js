@@ -143,6 +143,8 @@ const HUB = '10.8.0.1';
 // GateControl with gc.remote version 15 (opt-in opts.remote.v15 — implies v14): session({ engine: 'files', files: { mode, sudo? } }) — ssh
 //   only, no mode and no record —, files beside engine term; end({ files: true, user?, target?, reason? }): the files go (a ticket of
 //   engine files with them), a terminal stays. File areas take no place of the limits. host.remoteFilesOpen(ref): the area opens → row
+// GateControl with gc.remote version 16 (opt-in opts.remote.v16 — implies v15): session({ …, device }) — engine term or files, an app
+//   device of `user` (opts.devices; ERR_REMOTE_NOT_ALLOWED): the ticket is this app's (host.remote.tickets.get(ref).device)
 
 const TMUX_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const REC_RE = /^rr_[0-9a-f]{32}$/;
@@ -173,7 +175,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const next = !!(o && (o.gateways || o.pools || o.connectHost)) || atLeast(283);
   const v2 = !!(o && o.v2) || atLeast(284);
   const v3 = !!(o && o.v3) || atLeast(285);
-  const v15 = !!(o && o.v15);
+  const v16 = !!(o && o.v16);
+  const v15 = v16 || !!(o && o.v15);
   const v14 = v15 || !!(o && o.v14);
   const v13 = v14 || !!(o && o.v13);
   const v12 = v13 || !!(o && o.v12);
@@ -332,6 +335,12 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
       const engine = a.engine == null || !v3 ? 'guac' : a.engine;
       if (engine !== 'guac' && engine !== 'term' && !(v15 && engine === 'files')) throw hostError('ERR_INVALID', 'engine: guac or term');
       const term = engine === 'term' || engine === 'files';
+      const device = a.device == null ? null : String(a.device);
+      if (device !== null) {
+        if (!v16 || !term || !/^[1-9]\d{0,14}$/.test(device)) throw hostError('ERR_INVALID', 'device: an app device id, engine term or files only');
+        const dev = deviceList ? deviceList().find((d) => d.id === device) : null;
+        if (!dev || dev.userId !== uid) throw hostError('ERR_REMOTE_NOT_ALLOWED', 'device is no app device of user');
+      }
       if (term && a.protocol !== 'ssh') throw hostError('ERR_INVALID', 'engine term: protocol ssh only');
       if (a.record != null && typeof a.record !== 'boolean') throw hostError('ERR_INVALID', 'record: true or false');
       if (a.record === true) {
@@ -363,7 +372,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         throw hostError('ERR_REMOTE_LIMIT', 'too many open sessions');
       }
       const ref = crypto.randomBytes(32).toString('base64url').slice(0, 43);
-      const tk = { ref, userId: uid, target: t, endpoint: ep, protocol: a.protocol, mode, credential, options, engine, files, record: a.record === true, tmux, openBy: Date.now() + ttl * 1000, opened: false };
+      const tk = { ref, userId: uid, target: t, endpoint: ep, protocol: a.protocol, mode, credential, options, engine, files, device, record: a.record === true, tmux, openBy: Date.now() + ttl * 1000, opened: false };
       state.tickets.set(ref, tk);
       state.calls.push({ op: 'session', ref, user: uid, target: t, protocol: a.protocol, mode, credential, options, engine, record: a.record === true, tmux });
       return ticketView(tk);
@@ -1062,7 +1071,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     listener.remove = (key) => call('remote.listener.remove', { key });
     const ob = (x) => (x && typeof x === 'object' ? x : {});
     return Object.freeze({
-      version: v15 ? 15 : v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
+      version: v16 ? 16 : v15 ? 15 : v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
       ...(v4 ? { screen: (x) => call('remote.screen', ob(x)) } : {}),
       session: (x) => call('remote.session', ob(x)),
       end: (x) => call('remote.end', ob(x)),
