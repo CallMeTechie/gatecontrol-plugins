@@ -73,7 +73,7 @@ describe('pages and texts', () => {
       const want = new RegExp('(?:^|;)' + prop + ':max\\(300px,calc\\(var\\(--gc-viewport-height,100vh\\) - ' + off + 'px\\)\\)');
       assert.ok(rules.some((r) => want.test(r)), sel);
     }
-    assert.equal(require('../plugin.json').gatecontrol, '>=1.373.0');
+    assert.equal(require('../plugin.json').gatecontrol, '>=1.375.0');
   });
 
   it('1.7.1: the Linux set-up names the fixed download links of the agent, no placeholders', () => {
@@ -139,11 +139,29 @@ describe('pages and texts', () => {
   it('plugin.json: the permissions of the contract, an own licence, the profile section', () => {
     const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
     assert.equal(m.id, 'gatecontrol-remote');
-    assert.equal(m.version, '1.14.0');
+    assert.equal(m.version, '1.15.0');
     assert.equal(m.name.de, 'Fernzugriff');
     assert.equal(m.permissions.remote, true);
     assert.equal(m.license.required, true);
     assert.equal(m.ui.pages[0].id, 'devices');
     assert.equal(m.ui.portal.profileSections[0].id, 'rights');
+  });
+});
+
+describe('1.15.0: the computer shows a code', () => {
+  it('leads to the page of GateControl, only where there is one, and takes no code itself', () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../ui/agent.js'), 'utf8');
+    assert.match(src, /typeof \(window\.GC \|\| \{\}\)\.openLinuxPairing === 'function'\) left\.appendChild\(showsCode\(\)\)/);
+    const part = src.slice(src.indexOf('function showsCode'), src.indexOf('function drawLeft'));
+    assert.match(part, /window\.GC\.openLinuxPairing\(\);/);
+    assert.ok(!/el\('input'/.test(part), 'no field: the code is typed there');
+    assert.match(src, /if \(S\.e\) \{ var hint = left\.querySelector\('#rma-shows-code'\); if \(hint\) hint\.remove\(\); \}/, 'gone as soon as a code was made here');
+  });
+
+  it('names the computer as it was named, the name in the VPN only beside it when it differs', () => {
+    const read = (f) => fs.readFileSync(path.join(UI, f), 'utf8');
+    assert.match(read('agent.js'), /T\('ag\.s_redeemed', \{ name: e\.name,/);
+    assert.match(read('wizard.js'), /e\.peerName !== e\.name \? T\('ag\.d_peer_vpn', \{ name: e\.name, peer: e\.peerName \}\) : e\.name\)/);
+    for (const f of fs.readdirSync(UI).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(read(f), /peerName \|\| /, f);
   });
 });

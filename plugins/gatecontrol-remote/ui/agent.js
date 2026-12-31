@@ -115,9 +115,15 @@
     }
 
     // ── left: for whom and how ──
+    /** 1.14: the computer shows a code itself (its set-up page). It is typed on GateControl's page, never here. */
+    function showsCode() {
+      return el('div', { class: 'rmx-note info', id: 'rma-shows-code' }, [P.icon('info', 18), el('div', null, [el('b', { text: T('ag.shows_code') }), el('span', { class: 'rmx-small', text: T('ag.shows_code_sub') }),
+        el('button', { type: 'button', class: 'rmx-lnk', text: T('ag.shows_code_go'), on: { click: function () { window.GC.openLinuxPairing(); } } })])]);
+    }
     function drawLeft() {
       P.clear(left);
       if (adopt) left.appendChild(adoptInfo());
+      else if (!S.e && typeof (window.GC || {}).openLinuxPairing === 'function') left.appendChild(showsCode());
       left.appendChild(el('div', { class: 'rm-ctitle', text: T('ag.device') }));
       var nm = el('input', { class: 'form-input', type: 'text', id: 'rma-name', maxlength: '100', value: S.name, autocomplete: 'off', spellcheck: 'false', disabled: !!adopt });
       nm.addEventListener('input', function () { S.name = nm.value; update(); });
@@ -203,6 +209,8 @@
     function drawRight() {
       P.hideTip();
       P.clear(right);
+      // a code from here is under way: the hint has done its job
+      if (S.e) { var hint = left.querySelector('#rma-shows-code'); if (hint) hint.remove(); }
       if (S.err) right.appendChild(el('p', { class: 'rm-field-error', role: 'alert', text: S.err }));
       if (!S.e) {
         right.appendChild(el('div', { class: 'rm-ctitle', text: T('ag.code_title') }));
@@ -261,7 +269,7 @@
         if (e.state === 'conflict' && k === 'registered') state = 'ask';
         var detail = null;
         if (k === 'created') detail = T('ag.s_created_by', { name: e.createdByName || '' });
-        if (k === 'redeemed') detail = at ? T('ag.s_redeemed', { name: e.peerName || e.name, ip: e.vpnIp || '' }) : T('ag.s_redeem_wait');
+        if (k === 'redeemed') detail = at ? T('ag.s_redeemed', { name: e.name, ip: e.vpnIp || '' }) : T('ag.s_redeem_wait');
         if (k === 'vpn') detail = at ? (e.vpnIp || '') : T('ag.s_vpn_wait');
         if (k === 'registered') detail = at ? (sharePending(e) ? T('ag.s_share_wait') : T(adopt ? 'ag.s_merged' : 'ag.s_registered', { user: S.own ? 'gcwartung' : S.user })) : (e.state === 'conflict' ? T('ag.s_conflict') : T(adopt ? 'ag.s_merge_wait' : 'ag.s_register_wait'));
         var mark = state === 'done' ? P.icon('ok', 14, 2.6) : (state === 'run' ? el('span', { class: 'rm-spin' }) : el('b', { text: state === 'ask' ? '!' : String(i + 1) }));

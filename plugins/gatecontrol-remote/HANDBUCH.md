@@ -1,4 +1,4 @@
-<!-- version: 1.14.0 -->
+<!-- version: 1.15.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -30,7 +30,7 @@ Passwörter und SSH-Schlüssel speichert nicht das Plugin, sondern der verschlü
 
 ## Voraussetzungen {#voraussetzungen}
 
-- GateControl **1.373.0** oder neuer. Damit gibt es Dateien auf SSH-Geräten, und offene Sitzungen enden, sobald der Zugang entzogen wird. Seit 1.300.1 dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
+- GateControl **1.375.0** oder neuer. Damit gibt es die Seite „Rechner verbinden“ für Linux-Rechner, Dateien auf SSH-Geräten, und offene Sitzungen enden, sobald der Zugang entzogen wird. Seit 1.300.1 dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
 - Für die Tastaturbelegung je Gerät und Browser-Sitzungen zu einem Windows-PC ohne hinterlegte Zugangsdaten: GateControl mit der Fernzugriff-Schnittstelle **Version 10** (gatecontrol#580). Mit einem älteren GateControl wählt die Sitzung immer die US-Belegung, und ohne Zugangsdaten kann die Anmeldung im Browser scheitern (siehe [Fehlersuche](#fehlersuche)).
 - Für den GateControl-Schlüssel, die Gateways mit Fernwartung und die Wartung über den Linux-Agent: GateControl mit der Fernzugriff-Schnittstelle **Version 11** (GateControl **1.355.0** oder neuer) und in Einstellungen › Fernwartung „Fernwartung der Gateways erlauben“ und „Auch im Fernzugriff verwenden“. Für die Wartung über den Agent zusätzlich ein Linux-Agent mit Root-Helfer. Mit einem älteren GateControl fehlen diese Teile, alles andere bleibt wie bisher.
 - Für „Schlüssel automatisch einrichten“, das Beenden von tmux-Sitzungen und Codes für den Linux-Agent auf der Admin-Seite: GateControl mit der Fernzugriff-Schnittstelle **Version 9** (GateControl **1.297.0** oder neuer). Mit einem älteren GateControl fehlen diese Knöpfe; „SSH-Schlüssel erzeugen“ bleibt, und den Code für den Agent erzeugst du wie bisher unter Benutzer › Gerät hinzufügen.
@@ -210,6 +210,8 @@ Mit GateControl ab Fernzugriff-Schnittstelle Version 9 erzeugst du den Code für
 1. **Gerät hinzufügen › „Linux-Gerät mit Agent“ › Weiter.**
 2. Links Name, **Besitzer** (Vorgabe: du selbst; sonst eine Person mit dem Recht „Eigene Geräte freigeben“ – sie sieht das Gerät dann im Portal), SSH mit Konto (nicht root), tmux, „tmux installieren, falls es fehlt“, Desktop und **wer verbinden darf** wählen. Vorgabe ist **„Ohne Code für Berechtigte“** – an einem Server ohne Bildschirm bestätigt sonst niemand; beim Gerät einer anderen Person mit Desktop „Nur mit Code“.
 3. **„Code erzeugen“**: rechts stehen der Code (10 Minuten, einmal), der fertige Befehl zum Kopieren und der **Live-Status** in vier Schritten – Code erzeugt, eingelöst, VPN verbunden, im Fernzugriff angemeldet. Jede Änderung links baut den Befehl neu, der Code bleibt. „Neuer Code“ macht den alten ungültig. Du kannst den Dialog schließen; der Code bleibt als Platzhalter in der Liste.
+
+**Zeigt dir der Rechner selbst einen Code** (Einrichtungsseite oder Konsole des Agents)? Dann fülle hier nichts aus: „Code eingeben“ öffnet die Seite **Rechner verbinden** von GateControl. Dort gibst du den Code ein, siehst, was der Rechner über sich meldet, und bestätigst.
 
 Mit GateControl ab der Fernzugriff-Schnittstelle Version 12 ist es **eine Zeile**. Füge sie auf dem Linux-Gerät ein, als root oder mit einem Konto, das sudo darf:
 
@@ -397,6 +399,13 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.15.0 {#neu-1-15-0}
+
+- **Zeigt dir der Rechner einen Code?** „Linux-Gerät mit Agent“ führt dann mit einem Klick auf die Seite „Rechner verbinden“ von GateControl ([mehr](#agent-code)).
+- **Der Name, wie du ihn vergeben hast:** Beim Verbinden steht „Ölkeller“ statt `Oelkeller`. Weicht der Name im VPN ab, steht er am Ende dabei.
+
+Braucht GateControl **1.375.0** oder neuer.
 
 ## Neu in 1.14.0 {#neu-1-14-0}
 

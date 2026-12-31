@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.0
+
+Mindestversion jetzt **GateControl 1.375.0** (Seite „Rechner verbinden“).
+
+- **„Zeigt dir der Rechner einen Code?“** in „Linux-Gerät mit Agent“ öffnet die Seite „Rechner verbinden“ von GateControl. Der Code wird nur dort
+  eingegeben, das Plugin sieht ihn nicht.
+- **Der Name, wie du ihn vergeben hast:** Beim Verbinden steht „Ölkeller“ statt `Oelkeller`. Weicht der Name im VPN ab, steht er am Ende dabei.
+
 ## 1.14.0
 
 Mindestversion jetzt **GateControl 1.373.0** (`gc.remote` Version 15).

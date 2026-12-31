@@ -1,4 +1,4 @@
-<!-- version: 1.14.0 -->
+<!-- version: 1.15.0 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -30,7 +30,7 @@ Passwords and SSH keys are not stored by the plugin but in GateControl's encrypt
 
 ## Requirements {#voraussetzungen}
 
-- GateControl **1.373.0** or newer: files on SSH devices, and open sessions end as soon as the access is withdrawn. Since 1.300.1 GateControl also dims the header when a long dialog moves the page, and tells the plugin the free room correctly – the dialogs then fit the window exactly.
+- GateControl **1.375.0** or newer: the page “Connect a computer” for Linux computers, files on SSH devices, and open sessions end as soon as the access is withdrawn. Since 1.300.1 GateControl also dims the header when a long dialog moves the page, and tells the plugin the free room correctly – the dialogs then fit the window exactly.
 - For the keyboard layout per device and browser sessions to a Windows PC without stored credentials: GateControl with remote access interface **version 10** (gatecontrol#580). With an older GateControl the session always uses the US layout, and without credentials the sign-in in the browser can fail (see [Troubleshooting](#fehlersuche)).
 - For the GateControl key, the gateways with remote maintenance and maintenance through the Linux agent: GateControl with remote access interface **version 11** (GateControl **1.355.0** or newer) and, in Settings › Remote maintenance, “Allow remote maintenance of the gateways” and “Use in remote access too”. For maintenance through the agent also a Linux agent with the root helper. With an older GateControl these parts are missing, everything else stays as it was.
 - For “Set up the key automatically”, ending tmux sessions and codes for the Linux agent on the admin page: GateControl with remote access interface **version 9** (GateControl **1.297.0** or newer). With an older GateControl these buttons are missing; “Generate SSH key” stays, and you make the code for the agent as before under Users › Add device.
@@ -210,6 +210,8 @@ With GateControl from remote access interface version 9 you make the code for th
 1. **Add device › “Linux device with agent” › Next.**
 2. On the left choose name, **owner** (default: yourself; else a person with the right “Share own devices” – they then see the device in the portal), SSH with the account (not root), tmux, “install tmux when it is missing”, desktop and **who may connect**. The default is **“Without a code for people with access”** – on a server without a screen nobody would confirm otherwise; for another person's device with a desktop “Only with a code”.
 3. **“Make a code”**: on the right the code (10 minutes, once), the finished command to copy and the **live state** in four steps – code made, redeemed, VPN connected, registered in Remote access. Every change on the left builds the command again, the code stays. “New code” makes the old one invalid. You can close the dialog; the code stays a placeholder in the list.
+
+**Does the computer itself show you a code** (set-up page or console of the agent)? Then fill in nothing here: “Enter the code” opens GateControl's page **Connect a computer**. You type the code there, see what the computer says about itself, and confirm.
 
 With GateControl from remote access interface version 12 it is **one line**. Paste it on the Linux device, as root or with an account that may use sudo:
 
@@ -397,6 +399,13 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.15.0 {#neu-1-15-0}
+
+- **Does the computer show you a code?** “Linux device with agent” then leads with one click to GateControl's page “Connect a computer” ([more](#agent-code)).
+- **The name as you gave it:** while connecting it says “Ölkeller” instead of `Oelkeller`. If the name in the VPN differs, it is added at the end.
+
+Needs GateControl **1.375.0** or newer.
 
 ## New in 1.14.0 {#neu-1-14-0}
 
