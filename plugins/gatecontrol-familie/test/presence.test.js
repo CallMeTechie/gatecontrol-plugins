@@ -302,6 +302,7 @@ test('gc.actions refused by the host (rate limit): logged per action, the rule r
     await as(ANNA)('POST', '/presence', { home: true });
     const l = (await as(ANNA)('GET', '/presence/log')).json.log[0];
     assert.deepEqual([l.ruleId, l.ok, l.results.map((x) => [x.type, x.ok, x.error])], [rule.id, false, [['quick_action', false, 'rate_limit'], ['notify', true, null]]]);
-    assert.equal(pushes(host, 'presence_rule').length, 1);
+    // 1.32.0: and the owner is told
+    assert.deepEqual(pushes(host, 'presence_rule').map((n) => [n.topic, n.users]), [['presence', [MARC.id]], ['rule_failed', [ANNA.id]]]);
   });
 });

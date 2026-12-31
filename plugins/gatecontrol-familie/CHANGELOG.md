@@ -3,6 +3,21 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.32.0
+
+**„Regel hat nicht geklappt“:** Scheitert ein Schritt einer Regel, bekommt die Person, der sie gehört, eine Mitteilung.
+Bisher stand es nur im Protokoll der Regeln.
+
+- `server/rulefail.js` (aus `presence.execute()`): Thema `rule_failed`, Standard an, abschaltbar. Text: Name der Regel, dann je
+  gescheitertem Schritt „Verriegeln: <Grund>“ – die Meldung des anderen Plugins, sonst ein Satz je Fehlercode
+  (`push.js` `rulefail.*`). Der Titel nennt die Regel nicht (GateControl schreibt ihn in sein Aktivitätsprotokoll).
+- Keine Mitteilung bei nicht erfüllter Bedingung, `unchanged` und einer Mitteilung nur an die auslösende Person.
+- Je Regel, Schritt und Grund einmal, bis der Schritt wieder klappt; derselbe Grund frühestens nach 23 Stunden erneut
+  (Tabelle `rule_failures`, Migration 018). Geht die Mitteilung nicht hinaus, meldet der nächste Lauf (`push.flush`: `unsent`).
+- Priorität `high` bei Schlössern, sonst `normal`; in der Ruhezeit lautlos. Nicht `critical`: das ginge am Schalter vorbei.
+- `data.familie`: `presence_rule` mit `failed: true` und `ruleId`; Knopf „Protokoll öffnen“ (Portal).
+- Tests in `test/rulefail.test.js`.
+
 ## 1.31.0
 
 - **Haushaltsgeräte (GateControl ≥ 1.329.0):** Ein GateControl TV ohne Anmeldung ist die Wand der Familie – ohne Mitglied zu sein und auch, wenn das Modul „Wand-Tablet“ aus ist: `me`, `wall`, Termine, Fahrten, Aufgaben, Einkauf lesen; Aufgabe abhaken, Einkauf hinzufügen/abhaken. Nie Ortung, SOS, Orte, Regeln, Notfallkarte, Termine bearbeiten; keine Pushes.

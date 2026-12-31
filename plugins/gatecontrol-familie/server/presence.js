@@ -98,6 +98,8 @@
 // the rules once, like before; a second source saying the same changes nothing (no duplicate run).
 // `share` of a person = at least one source on. Member objects carry `source` ('app' | 'wifi' |
 // null) — which source the state comes from.
+//
+// 1.32.0 — a step that failed is told to the rule's owner (server/rulefail.js, topic rule_failed).
 
 const crypto = require('node:crypto');
 const store = require('./store');
@@ -107,6 +109,7 @@ const pp = require('./profileplaces');
 const rulerow = require('./rulerow');
 const conditions = require('./conditions');
 const reminders = require('./reminders');
+const rulefail = require('./rulefail');
 const messenger = require('./messenger');
 const texts = require('./texts.json');
 const { fail, posInt, optText, bool, intIn, iso, parseIso, parseJson, userIds, TIME_RE } = require('./util');
@@ -430,7 +433,7 @@ function recipients(action, fam, triggerUser, rule) {
 
 /**
  * Run the collected rules (after the commit): quick actions as the owner,
- * notifications into `pushes`; one log row per run.
+ * notifications into `pushes`; one log row per run. 1.32.0: failed steps → the owner (server/rulefail.js).
  */
 async function execute(gc, fam, cfg, now, runs, pushes) {
   const lists = new Map(); // ownerId → Promise<Map('plugin|id' → action)> (only for actions stored without a known kind)
@@ -445,6 +448,7 @@ async function execute(gc, fam, cfg, now, runs, pushes) {
     // 1.12.0: nobody is left out of a school event's notification (the child did not cause it)
     const causer = run.trigger === 'school_change' ? null : run.userId;
     const results = [];
+    const nobodyLeft = new Set(); // 1.32.0: messages only for the person who set the rule off — nothing to do, no failure
     // 1.9.0: the conditions that need other plugins (device values, calendar), right before the actions
     let ev = null;
     if (conditions.needsEvaluate(rule)) {
@@ -482,6 +486,7 @@ async function execute(gc, fam, cfg, now, runs, pushes) {
         const out = await reminders.notifyPushes(gc, fam, cfg, now, { rule, run, action: a, person, ev, to, key, cache });
         pushes.push(...out.pushes);
         if (out.keyed.length) await reminders.remember(gc, cfg, now, rule.id, key, out.keyed);
+        if (!to.length && recipients(a, fam, null, rule).length) nobodyLeft.add(a);
         results.push({ type: 'notify', ok: to.length > 0, sent: to.length, error: to.length ? null : 'no_recipients' });
       } else if (a.type === 'messenger' && (rule.scope === 'personal' || a.to !== 'family')) {
         // 1.15.2: to single people (and a person's own rule, which only ever writes to its owner) the message goes to
@@ -491,6 +496,7 @@ async function execute(gc, fam, cfg, now, runs, pushes) {
         const to = recipients(n, fam, rule.scope === 'personal' ? null : causer, rule);
         const out = await reminders.notifyPushes(gc, fam, cfg, now, { rule, run, action: n, person, ev, to, key, cache });
         pushes.push(...out.pushes);
+        if (!to.length && recipients(n, fam, null, rule).length) nobodyLeft.add(a);
         results.push({ type: 'messenger', to: Array.isArray(n.to) ? n.to.slice() : [], via: 'inbox', ok: to.length > 0, sent: to.length, error: to.length ? null : 'no_recipients' });
       } else if (a.type === 'internet') {
         // 1.20.0: „Internet pausieren“ / „fortsetzen“ as the rule's owner — who must still be a parent, the target still
@@ -507,6 +513,9 @@ async function execute(gc, fam, cfg, now, runs, pushes) {
     const ok = results.every((x) => x.ok);
     await writeLog(gc, run, now, ok, results);
     if (!ok) gc.log.warn('presence rule run failed', rule.id, results.filter((x) => !x.ok).map((x) => x.error).join(','));
+    // every action has one result, in the same order
+    const steps = rule.actions.map((action, i) => ({ action, result: results[i] })).filter((x) => x.result && !nobodyLeft.has(x.action));
+    await rulefail.report(gc, fam, cfg, now, run, steps, pushes);
   }
 }
 

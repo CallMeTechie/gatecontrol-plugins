@@ -1,5 +1,10 @@
-<!-- version: 1.31.0 -->
+<!-- version: 1.32.0 -->
 # Family
+
+## New in 1.32.0
+
+- **A notification when a rule does not work:** if a step could not be carried out, e.g. “Lock”, the person who owns the rule gets a notification with the reason. Family reports the same reason again only after the rule worked in between, or after about a day. If only a condition was not met or there was nothing to do, nothing comes.
+- **Switching it off:** topic “Rule did not work” in your notification settings. In quiet hours the notification comes without a sound.
 
 ## New in 1.31.0
 
@@ -123,7 +128,7 @@ The person is not a member, or no function is switched on.
 The phone did not answer within 10 minutes (off, no network, app closed). Try again later; at least 60 seconds lie between two requests.
 
 **A rule does not fire.**
-Did everyone involved switch on “Share presence”? A rule fires once per change and at most every 10 minutes. The rules' log shows every run; “action no longer available” means the other plugin no longer offers the quick action.
+Did everyone involved switch on “Share presence”? A rule fires once per change and at most every 10 minutes. The rules' log shows every run; if a step fails, the person who owns the rule gets a notification; “action no longer available” means the other plugin no longer offers the quick action.
 
 **The wall tablet cannot be paired.**
 An administrator account or a disabled account cannot be a wall tablet. Use an account of its own with the role member.
