@@ -209,6 +209,8 @@
     function drawRight() {
       P.hideTip();
       P.clear(right);
+      // a code from here is under way: the hint has done its job
+      if (S.e) { var hint = left.querySelector('#rma-shows-code'); if (hint) hint.remove(); }
       if (S.err) right.appendChild(el('p', { class: 'rm-field-error', role: 'alert', text: S.err }));
       if (!S.e) {
         right.appendChild(el('div', { class: 'rm-ctitle', text: T('ag.code_title') }));

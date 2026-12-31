@@ -155,6 +155,7 @@ describe('1.15.0: the computer shows a code', () => {
     const part = src.slice(src.indexOf('function showsCode'), src.indexOf('function drawLeft'));
     assert.match(part, /window\.GC\.openLinuxPairing\(\);/);
     assert.ok(!/el\('input'/.test(part), 'no field: the code is typed there');
+    assert.match(src, /if \(S\.e\) \{ var hint = left\.querySelector\('#rma-shows-code'\); if \(hint\) hint\.remove\(\); \}/, 'gone as soon as a code was made here');
   });
 
   it('names the computer as it was named, the name in the VPN only beside it when it differs', () => {
