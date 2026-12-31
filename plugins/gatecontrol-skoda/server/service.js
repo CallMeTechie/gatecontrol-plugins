@@ -13,6 +13,7 @@ const { fetchFor } = require('./http');
 const store = require('./store');
 const alerts = require('./alerts');
 const logbook = require('./logbook');
+const incidents = require('./incidents');
 
 const REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 const COMMAND_REFRESH_COOLDOWN_MS = 30 * 1000;
@@ -103,9 +104,13 @@ async function syncVehicle(gc, client, accountId, garageEntry) {
 }
 
 function syncAccount(gc, accountId) {
-  return withAccountLock(accountId, () => syncAccountLocked(gc, accountId)).then(async (r) => {
+  let startedAt = 0;
+  return withAccountLock(accountId, () => { startedAt = Date.now(); return syncAccountLocked(gc, accountId); }).then(async (r) => {
     // notifications from the fresh state (outside the account lock; errors are logged there)
-    if (r && r.ok) await alerts.check(gc).catch(() => {});
+    if (r && r.ok) {
+      await alerts.check(gc).catch(() => {});
+      await incidents.onSynced(gc, accountId, startedAt);
+    } else await incidents.checkAccounts(gc);
     return r;
   });
 }
@@ -152,6 +157,16 @@ async function syncAll(gc, { ignoreRetryAt = false } = {}) {
   }
 }
 
+/** Background (1.7.0): read the state once more for commands no vehicle has confirmed yet (one extra sync per command). */
+async function checkCommands(gc) {
+  for (const id of await incidents.accountsToCheck(gc)) {
+    const acc = await store.getAccount(gc, id);
+    if (!acc || acc.status === 'login_failed') continue;
+    if (acc.status === 'rate_limited' && acc.next_retry_at && new Date(acc.next_retry_at) > new Date()) continue;
+    await syncAccount(gc, id);
+  }
+}
+
 async function refreshVehicle(gc, vehicleId, { afterCommand = false } = {}) {
   const map = afterCommand ? cmdRefreshCooldown : refreshCooldown;
   const cooldown = afterCommand ? COMMAND_REFRESH_COOLDOWN_MS : REFRESH_COOLDOWN_MS;
@@ -194,6 +209,6 @@ function reset() {
 
 module.exports = {
   state, withAccountLock, clientFor, pollIntervalMin, firstRenderUrl,
-  syncAccount, syncAll, refreshVehicle, removeAccount, pollTick, reset,
+  syncAccount, syncAll, checkCommands, refreshVehicle, removeAccount, pollTick, reset,
   MAX_IMAGE_BYTES, POLL_MIN, POLL_MAX,
 };

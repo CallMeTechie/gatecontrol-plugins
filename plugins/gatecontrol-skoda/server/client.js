@@ -26,8 +26,16 @@ async function errorDetail(res) {
       .filter((x) => typeof x === 'string' && x.trim());
     if (parts.length) out = [...new Set(parts)].join(' – ');
   } catch { /* not JSON: the text itself */ }
-  out = out.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  out = redact(out.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 200);
   return out || null;
+}
+
+/** Škoda's text without what must not be in a log: tokens and VINs (long runs of letters and digits), email addresses, coordinates. */
+function redact(s) {
+  return s.replace(/[A-Za-z0-9._~+/=-]{24,}/g, '…')
+    .replace(/\b(?=[A-Z0-9]*\d)[A-Z0-9]{15,}\b/gi, '…')
+    .replace(/[^\s@]{1,64}@[^\s@]{1,255}/g, '…')
+    .replace(/-?\b\d{1,3}\.\d{3,}/g, '…');
 }
 
 // Hosts serving compositeRenders images — the rule of the built-in
@@ -77,7 +85,7 @@ class SkodaClient {
     if (res.status === 401) throw new SkodaApiError('unauthorized', 'SKODA_UNAUTHORIZED', 401);
     if (res.status === 429) throw new SkodaApiError('rate limited', 'SKODA_RATE_LIMITED', 429);
     if (res.status >= 400) {
-      const e = new SkodaApiError(`api error ${res.status} for ${path}`, 'SKODA_API_ERROR', res.status);
+      const e = new SkodaApiError(`api error ${res.status} for ${path.replace(/[A-Z0-9]{15,}/gi, '…')}`, 'SKODA_API_ERROR', res.status);
       e.detail = await errorDetail(res);
       throw e;
     }
@@ -248,6 +256,11 @@ function normalizeVehicleState({ status, drivingRange, charging, airConditioning
       dueInDays: maintenance && maintenance.maintenanceReport ? num(maintenance.maintenanceReport.inspectionDueInDays) : null,
       dueInKm: maintenance && maintenance.maintenanceReport ? num(maintenance.maintenanceReport.inspectionDueInKm) : null,
       partner: (maintenance && maintenance.preferredServicePartner && maintenance.preferredServicePartner.name) || null,
+    },
+    // when the vehicle reported charging and climate (the lock: capturedAt), for incidents.js
+    captured: {
+      charging: (charging && charging.carCapturedTimestamp) || null,
+      climate: (airConditioning && airConditioning.carCapturedTimestamp) || null,
     },
   };
 }

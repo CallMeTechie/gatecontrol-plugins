@@ -351,7 +351,7 @@ test('right after a command the apps show the state it aims for, until the vehic
   assert.deepEqual([(await action('lock')).state, (await action('lock')).title, (await lockItem()).icon, (await lockItem()).label], ['on', 'Verriegelt', LOCKED, 'Verriegelt']);
 }));
 
-test('runQuickAction: a command queued past the time budget answers "on its way" without a state; a late failure is only logged', () => withHost({}, async (host, cloud) => {
+test('runQuickAction: a command queued past the time budget answers "on its way" without a state; a late failure is logged (and told: incidents.test.js)', () => withHost({}, async (host, cloud) => {
   const { accountId, vehicleId: v } = await owned(host, cloud);
   host.plugin._setQuickActionBudgetForTest(60);
   // the account is busy (e.g. the sync after the previous command): the lock call waits for it
