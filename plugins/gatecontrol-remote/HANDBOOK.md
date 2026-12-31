@@ -323,7 +323,7 @@ On SSH devices in GateControl’s terminal you can view, upload, download, renam
 - **Deleting** puts the file into the bin on the device. You can take it back from there for 30 days.
 - **Signed in directly as root:** when GateControl signs in to the device directly as root, many places have no safe bin. Nothing can be deleted there from here, only in the terminal.
 - **In the apps:** with a GateControl from remote access interface version 16 on, the switch and the permissions hold for the GateControl apps too, as soon as your app offers “Files”. “Connect in the browser” need not be on for it. An access holds only for the app that opened it. When you switch off its device in the VPN, the files end at once as well.
-- **Windows app:** “Files” is at the top of the terminal window beside “Copy”, and at the device beside “Resume”.
+- **Windows app** (from the Windows app on that brings “Files”; it comes out after this update): “Files” is at the top of the terminal window beside “Copy”, and at the device beside “Resume”.
   - **Upload** with the button, also several files and whole folders. Dragging from Explorer does not work yet. Links inside a folder are not uploaded, the app names them.
   - **Downloads** go to your Downloads folder. “Show in folder” opens it. Characters Windows does not allow become “_”. When the name is taken, the new file gets a number.
   - **Warning when opening:** the app marks downloads as a browser does, so Windows asks before it starts a program. Some drives cannot store that (for example USB sticks with FAT). The app tells you then.

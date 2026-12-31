@@ -323,7 +323,7 @@ Auf SSH-Geräten im Terminal von GateControl kannst du im Browser Dateien ansehe
 - **Löschen** legt die Datei in den Papierkorb auf dem Gerät. Von dort holst du sie 30 Tage lang zurück.
 - **Direkt als root angemeldet:** Meldet sich GateControl am Gerät direkt als root an, gibt es an vielen Orten keinen sicheren Papierkorb. Dort lässt sich hier nichts löschen, nur im Terminal.
 - **In den Apps:** Mit einem GateControl ab Fernzugriff-Schnittstelle Version 16 gelten Schalter und Rechte auch für die GateControl-Apps, sobald deine App „Dateien“ anbietet. „Im Browser verbinden“ muss dafür nicht an sein. Ein Zugang gilt nur für die App, die ihn geöffnet hat. Schaltest du ihr Gerät im VPN aus, enden auch die Dateien sofort.
-- **Windows-App:** „Dateien“ steht im Terminalfenster oben neben „Kopieren“ und beim Gerät neben „Fortsetzen“.
+- **Windows-App** (ab der Windows-App, die „Dateien“ mitbringt; sie erscheint nach diesem Update): „Dateien“ steht im Terminalfenster oben neben „Kopieren“ und beim Gerät neben „Fortsetzen“.
   - **Hochladen** mit dem Knopf, auch mehrere Dateien und ganze Ordner. Ziehen aus dem Explorer geht noch nicht. Verknüpfungen in einem Ordner lädt die App nicht hoch, sie nennt sie dir.
   - **Heruntergeladenes** liegt in deinem Ordner „Downloads“. „Im Ordner zeigen“ öffnet ihn. Zeichen, die Windows nicht erlaubt, werden zu „_“. Gibt es den Namen schon, bekommt die neue Datei eine Nummer.
   - **Warnung beim Öffnen:** Die App kennzeichnet Heruntergeladenes wie ein Browser, Windows fragt dann vor dem Start von Programmen nach. Manche Laufwerke können das nicht speichern (zum Beispiel USB-Sticks mit FAT). Dann sagt es die App.
