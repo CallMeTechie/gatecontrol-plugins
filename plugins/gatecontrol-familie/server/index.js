@@ -105,6 +105,7 @@ const messenger = require('./messenger');
 const services = require('./services');
 const rules = require('./rules');
 const reminders = require('./reminders');
+const rulefail = require('./rulefail');
 const quick = require('./quick');
 const school = require('./school');
 const schoolend = require('./schoolend');
@@ -218,6 +219,7 @@ async function background(gc, now) {
       await meals.purge(gc, cfg, now);
       await presence.purge(gc, now);
       await reminders.purge(gc, now);
+      await rulefail.purge(gc, now);
       await school.purge(gc, now);
       await schoolend.purge(gc, now);
       await wifi.purge(gc, now);

@@ -140,9 +140,9 @@ test('Leaflet: one constant (server/ui.js), nowhere else', () => {
   assert.equal(ui.TILES, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
 });
 
-test('plugin.json: permissions (kiosk, actions), app tab, maps, the twelve topics with SOS allowed critical', () => {
+test('plugin.json: permissions (kiosk, actions), app tab, maps, the thirteen topics with SOS allowed critical', () => {
   assert.equal(manifest.id, 'gatecontrol-familie');
-  assert.equal(manifest.version, '1.31.0');
+  assert.equal(manifest.version, '1.32.0');
   // 1.6.0 stays on 1.173.0: the messenger services (GateControl ≥ 1.177.0) are optional — an older host ignores
   // permissions.services and has no gc.services, so the group and the rule action stay hidden there.
   // 1.14.2 too: GC.viewport (GateControl ≥ 1.199.0) is optional — without it the wall keeps its 640 px
@@ -195,8 +195,9 @@ test('plugin.json: permissions (kiosk, actions), app tab, maps, the twelve topic
     assert.ok(ICON.test(manifest.ui[k].icon), k);
     assert.deepEqual(manifest.ui[k].label, { de: 'Familie', en: 'Family' });
   }
-  assert.deepEqual(manifest.notifyTopics.map((x) => x.id), ['shopping', 'tasks', 'dates', 'locate', 'arrival', 'sos', 'places', 'rides', 'allowance', 'presence', 'reminders', 'internet']);
+  assert.deepEqual(manifest.notifyTopics.map((x) => x.id), ['shopping', 'tasks', 'dates', 'locate', 'arrival', 'sos', 'places', 'rides', 'allowance', 'presence', 'reminders', 'internet', 'rule_failed']);
   assert.deepEqual(manifest.notifyTopics.find((x) => x.id === 'internet').label, { de: 'Internet zu Hause', en: 'Internet at home' });
+  assert.deepEqual(manifest.notifyTopics.find((x) => x.id === 'rule_failed'), { id: 'rule_failed', label: { de: 'Regel hat nicht geklappt', en: 'Rule did not work' }, default: true }, '1.32.0: on, can be switched off (not critical)');
   assert.deepEqual(manifest.notifyTopics.find((x) => x.id === 'reminders').label, { de: 'Regeln & Erinnerungen', en: 'Rules & reminders' });
   assert.deepEqual(manifest.notifyTopics.find((x) => x.id === 'allowance').label, { de: 'Taschengeld', en: 'Pocket money' });
   assert.deepEqual(manifest.notifyTopics.find((x) => x.id === 'presence').label, { de: 'Anwesenheit & Smart Home', en: 'Presence & smart home' });

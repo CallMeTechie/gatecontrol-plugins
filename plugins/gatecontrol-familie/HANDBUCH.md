@@ -1,5 +1,10 @@
-<!-- version: 1.31.0 -->
+<!-- version: 1.32.0 -->
 # Familie
+
+## Neu in 1.32.0
+
+- **Mitteilung, wenn eine Regel nicht klappt:** Konnte ein Schritt nicht ausgeführt werden, z. B. „Verriegeln“, bekommt die Person, der die Regel gehört, eine Mitteilung mit dem Grund. Denselben Grund meldet Familie erst wieder, wenn die Regel zwischendurch geklappt hat, spätestens nach etwa einem Tag. Ausnahme: Klappt das Verriegeln von Auto oder Tür nicht, kommt jedes Mal eine Mitteilung; sie ersetzt die vorige. War nur eine Bedingung nicht erfüllt oder nichts zu tun, kommt nichts.
+- **Abschalten:** Thema „Regel hat nicht geklappt“ in deinen Benachrichtigungs-Einstellungen. In der Ruhezeit kommt die Mitteilung ohne Ton.
 
 ## Neu in 1.31.0
 
@@ -123,7 +128,7 @@ Die Person ist kein Mitglied, oder keine Funktion ist eingeschaltet.
 Das Handy hat 10 Minuten nicht geantwortet (aus, kein Netz, App beendet). Versuch es später noch einmal; zwischen zwei Anfragen liegen mindestens 60 Sekunden.
 
 **Eine Regel löst nicht aus.**
-Haben alle betroffenen Personen „Anwesenheit teilen“ eingeschaltet? Eine Regel greift einmal pro Wechsel und höchstens alle 10 Minuten. Das Protokoll der Regeln zeigt jeden Lauf; „Aktion nicht mehr verfügbar“ heißt, das andere Plugin bietet die Schnellaktion nicht mehr an.
+Haben alle betroffenen Personen „Anwesenheit teilen“ eingeschaltet? Eine Regel greift einmal pro Wechsel und höchstens alle 10 Minuten. Das Protokoll der Regeln zeigt jeden Lauf; scheitert ein Schritt, bekommt die Person, der die Regel gehört, eine Mitteilung; „Aktion nicht mehr verfügbar“ heißt, das andere Plugin bietet die Schnellaktion nicht mehr an.
 
 **Das Wand-Tablet lässt sich nicht koppeln.**
 Ein Administrator-Konto oder ein deaktiviertes Konto kann kein Wand-Tablet sein. Nimm ein eigenes Konto mit der Rolle Mitglied.

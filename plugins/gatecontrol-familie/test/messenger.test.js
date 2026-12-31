@@ -206,7 +206,7 @@ test('the messenger disappears: the rule logs „unavailable“, the rest of the
   await as(ANNA)('POST', '/presence', { home: true });
   const entry = await lastLog(as);
   assert.deepEqual(entry.results.map((x) => [x.type, x.ok, x.error]), [['messenger', false, 'unavailable'], ['notify', true, null]]);
-  assert.equal(host.notifications.length, pushes + 1, 'the push still went out');
+  assert.deepEqual(host.notifications.slice(pushes).map((n) => [n.topic, n.users]), [['presence', [MARC.id]], ['rule_failed', [ANNA.id]]], 'the push still went out; 1.32.0: the owner is told');
   assert.ok(host.logs.some((l) => l.level === 'warn' && l.message.includes('messenger not available')), 'logged');
   let info = (await as(ANNA)('GET', '/presence/rules')).json.messenger;
   assert.deepEqual([info.available, info.reason], [false, 'not_running']);

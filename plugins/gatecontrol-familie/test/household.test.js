@@ -49,7 +49,7 @@ test('a person\'s kiosk device without a wall membership is still no member; plu
     assert.equal((await call(notTv, 'GET', '/shopping')).json.code, 'not_member');
   });
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'plugin.json'), 'utf8'));
-  assert.equal(m.version, '1.31.0');
+  assert.equal(m.version, '1.32.0');
   assert.deepEqual(m.app.household.api, [['GET', 'me'], ['GET', 'wall'], ['GET', 'dates'], ['GET', 'rides'], ['GET', 'tasks'], ['GET', 'shopping'],
     ['POST', 'tasks/*/done'], ['POST', 'shopping/ops']]);
   assert.equal(m.app.household.push, undefined, 'no family pushes on the TV');
