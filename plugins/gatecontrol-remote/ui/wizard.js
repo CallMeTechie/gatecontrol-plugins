@@ -979,7 +979,8 @@
       var kv = el('div', { class: 'rmx-kv rm-kv-left' });
       var add = function (k, v) { if (v) { kv.appendChild(el('span', { text: k })); kv.appendChild(el('b', { text: v })); } };
       add(T('ag.d_vpn'), dv.vpnIp || e.vpnIp);
-      add(T('ag.d_peer'), (e.peerName || e.name) + (dv.appVersion ? ' (Linux Agent ' + dv.appVersion + ')' : ''));
+      // in the VPN a name has plain letters only: „Ölkeller“ is Oelkeller there
+      add(T('ag.d_peer'), (e.peerName && e.peerName !== e.name ? T('ag.d_peer_vpn', { name: e.name, peer: e.peerName }) : e.name) + (dv.appVersion ? ' (Linux Agent ' + dv.appVersion + ')' : ''));
       add(T('ag.d_ssh'), dv.ssh ? T('ag.d_ssh_v', { user: dv.ssh.user, tmux: dv.ssh.tmux ? 'tmux ' + dv.ssh.tmux : T('dev.linux_no_tmux') }) : null);
       add(T('ag.d_hostkey'), dv.hostKey ? dv.hostKey.alg + ' SHA256:' + String(dv.hostKey.sha256).slice(0, 4) + '…' + String(dv.hostKey.sha256).slice(-4) : null);
       add(T('ag.d_desktop'), dv.desktop ? String(dv.desktop.protocol || '').toUpperCase() + ' · ' + dv.desktop.kind : null);

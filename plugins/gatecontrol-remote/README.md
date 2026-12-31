@@ -15,6 +15,7 @@ owns the devices, the rights, the history and the pages. User manual: [HANDBUCH.
 | Portal tab "Fernzugriff", profile section `rights` | `ui/portal.*`, `ui/profile.*`, API below (`server/api.js`) |
 | Devices (the settings of `rdp_routes`, JSON per device) | `server/devices.js` |
 | Rights and access lists | `server/rights.js` |
+| 1.14: the files of an SSH device (main switch, rights, which devices) | `server/files.js`, `server/recheck.js` (`gc.remote` version 15) |
 | Sessions in the browser (`gc.remote.session` → `GC.openSession`) | `server/connect.js` |
 | History (apps and browser) | `server/history.js` |
 | Take-over of the built-in data (hook `legacyImport`) | `server/legacy.js` |
@@ -71,6 +72,7 @@ status of `server/util.js` `STATUS`.
 | `GET devices/<id>/tmux` | 1.2: `{ sessions: [{ name, windows, attached, created, activity, attachable }], tmux, hostKey: pinned\|unpinned }` — right `ssh` and access; `tmux_unavailable`, `host_key_mismatch`, `credential_required`, `offline` (GateControl before version 3) |
 | `POST devices/<id>/connect` (1.2) | `{ via?: browser\|app, tmux?: { attach\|create: name }, record?: bool }` → `{ session: { ref, expiresAt, protocol, mode, engine, recording, tmux, device } }`. `via: app` (app requests only, engine `term` only — no browser switch needed): the app sends `ref` to `POST /api/v1/client/remote/term-token` and opens `/api/v1/remote/ssh-tunnel` (`gc-term.v1`). Codes `recording_required`, `recording_unavailable`, `credential_required`, `invalid` (`tmux`, `record`, `via`) |
 | `GET devices/<id>/tmux?windows=1` | 1.8 (`gc.remote` version 9): each session also `id` (`$3`) and `windowList: [{ id: '@7', index, name, active, panes, command }]` (`windows` stays the number); `kill: true` when GateControl can close them (else `false`, no ids) |
+| `POST devices/<id>/files` | 1.14 (`gc.remote` version 15, portal only): `{ confirm? }` → `{ session: { ref, expiresAt, engine: 'files', files: { mode: view\|control, sudo } } }` — GateControl's file area without a terminal; `files_off` (main switch), `no_right`, `code_required` (a Linux device „Nur mit Code“), `confirm_required`. `GET overview`: a device whose files the person may open has `files: { mode, sudo }`. A terminal opened in the browser has them beside it |
 | `POST devices/<id>/tmux/kill` | 1.8: `{ session: { id, name, created }, window?: { id, index } }` → `{ killed: session\|window, sessions, tmux, hostKey, kill }` (the new list with windows) — the right of listing (who may connect; administrators always). GateControl lists again and closes by number only when number, name and time still match. `tmux_gone` (reload quietly), `tmux_changed`, `host_key_unpinned`, `host_key_mismatch`, `auth_failed`, `no_right`, `invalid` (`session`, `window`, `tmux`, `ssh_engine`). Protocol `remote_tmux_killed { session, window, attached, admin }` |
 | `POST devices/<id>/tmux/kill-detached` | 1.8: `{ sessions: [{ id, name, created }] }` (1…50) → `{ killed: [ids], skipped: [{ id, reason: attached\|tmux_gone\|tmux_changed }], sessions, … }` — a session someone is attached to is never closed |
 | `GET recordings?device&limit` · `POST recordings/<id>/play` | 1.2: the recordings this person may watch (administrators all, owners of a PC its own) `{ recordings: [{ id, deviceId, deviceName, userId, userName, protocol, format, status, startedAt, durationSeconds, bytes }] }` · `{ ref, url, expiresAt, format }` (`not_found` for anybody else) |
@@ -159,6 +161,9 @@ Helpers: `POST code/redeem` → `{ request }` (`kind: 'screen'`, `mode: 'view'`)
 | `POST devices` (1.7) | `browser_enabled` on unless sent; `access: 'admins'` = only administrators at first; a gateway device without `gateway_listen_port` gets the port GateControl picks (`listenPort: 'auto'`, version 7) |
 | `GET recordings?device&limit` · `POST recordings/<id>/play` · `DELETE recordings/<id>` | 1.2: `{ recordings, available }` · `{ ref, url, expiresAt, format }` · `{ removed }` (protocol `remote_recording_deleted`) |
 | `PUT rights/user/<id>` · `PUT rights/group/<id>` with `recording` | 1.2: `off` \| `optional` \| `always` \| `null` |
+| … with `files`, `filesSudo` | 1.14: `off` \| `view` \| `control` \| `null`; `true` \| `false` \| `null`. `GET rights`: `files: { available, on }` |
+| `PUT settings` `{ files }` | 1.14: the main switch; `false` ends every file area |
+| `POST devices/<id>/files` | 1.14: the call of the person API as an administrator |
 
 ## Take-over (`legacyImport`, dataset `remote`)
 

@@ -267,7 +267,7 @@
         if (e.state === 'conflict' && k === 'registered') state = 'ask';
         var detail = null;
         if (k === 'created') detail = T('ag.s_created_by', { name: e.createdByName || '' });
-        if (k === 'redeemed') detail = at ? T('ag.s_redeemed', { name: e.peerName || e.name, ip: e.vpnIp || '' }) : T('ag.s_redeem_wait');
+        if (k === 'redeemed') detail = at ? T('ag.s_redeemed', { name: e.name, ip: e.vpnIp || '' }) : T('ag.s_redeem_wait');
         if (k === 'vpn') detail = at ? (e.vpnIp || '') : T('ag.s_vpn_wait');
         if (k === 'registered') detail = at ? (sharePending(e) ? T('ag.s_share_wait') : T(adopt ? 'ag.s_merged' : 'ag.s_registered', { user: S.own ? 'gcwartung' : S.user })) : (e.state === 'conflict' ? T('ag.s_conflict') : T(adopt ? 'ag.s_merge_wait' : 'ag.s_register_wait'));
         var mark = state === 'done' ? P.icon('ok', 14, 2.6) : (state === 'run' ? el('span', { class: 'rm-spin' }) : el('b', { text: state === 'ask' ? '!' : String(i + 1) }));

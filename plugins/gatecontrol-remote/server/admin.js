@@ -5,6 +5,7 @@
 // gets here (server/index.js).
 
 const config = require('./config');
+const store = require('./store');
 const devices = require('./devices');
 const rights = require('./rights');
 const history = require('./history');
@@ -19,6 +20,7 @@ const way = require('./way');
 const keys = require('./keys');
 const enroll = require('./enroll');
 const gateways2 = require('./gateways');
+const files = require('./files');
 const { fail, fromHost, posInt, clip } = require('./util');
 
 const v3 = (gc) => !!(gc.remote && gc.remote.version >= 3);
@@ -189,7 +191,8 @@ function agentSshView(d) {
     offered: d.host.sshOffered, user: d.host.sshUser, appVersion: d.host.appVersion || null };
 }
 
-async function deviceList(gc, user) {
+async function deviceList(gc, user, cfg = null) {
+  if (!cfg) cfg = await config.load(gc);
   const [list, lists, vault, active] = [await devices.all(gc, { gateways: true }), await devices.accessLists(gc), await devices.vaultInfo(gc), await history.activeCounts(gc)];
   const core = await coreInfo(gc);
   const now = Date.now();
@@ -203,6 +206,7 @@ async function deviceList(gc, user) {
     if (v.key && v.key.installedBy) v.key.installedByName = names.get(v.key.installedBy) || null;
     v.core = coreStateOf(d, core, now);
     v.agentSsh = agentSshView(d);
+    v.files = !!(cfg && cfg.files === true) && files.v15(gc) && files.fits(gc, d);
     return v;
   });
 }
@@ -335,6 +339,8 @@ async function route(req, gc, seg, cfg) {
       }
       if (seg[3] === 'allow-open') { await hosts.setAllowOpen(gc, id, b.allowOpen); return { device: await one(gc, id) }; }
       if (seg[3] === 'wake') return { wake: await connect.wake(gc, user, id, { admin: true }) };
+      // 1.14: the files of an SSH device (server/files.js)
+      if (seg[3] === 'files') return { session: await connect.openFiles(gc, user, id, cfg, { admin: true, confirm: b.confirm === true }) };
       if (seg[3] === 'connect') {
         const d = await devices.need(gc, id);
         // a PC: the administrator, too, needs the code — or the owner's "ohne Code"
@@ -352,7 +358,9 @@ async function route(req, gc, seg, cfg) {
         // 1.8: the comment of the key is gatecontrol:dev-<id> (GateControl with version 9 finds its own line by it)
         const comment = keys.v9(gc) ? { comment: 'gatecontrol:dev-' + d.id } : {};
         try { k = await gc.remote.vault.generate({ kind: 'ed25519', label: d.name.slice(0, 60), ...comment, ...(username ? { username } : {}), ...(d.credential ? { handle: d.credential } : {}) }); } catch (e) { throw fromHost(e); }
-        if (d.credential !== k.handle) { d.credential = k.handle; d.credentialUnreadable = false; await devices.write(gc, d); }
+        d.credential = k.handle;
+        d.credentialUnreadable = false;
+        await devices.write(gc, d, Date.now(), { login: true });
         return { publicKey: k.publicKey, line: await keys.lineFor(gc, d, k.publicKey), device: await one(gc, id, user) };
       }
       if (seg[3] === 'rotated') { await devices.rotated(gc, id); return { device: await one(gc, id) }; }
@@ -374,7 +382,7 @@ async function route(req, gc, seg, cfg) {
     if (seg.length === 4 && seg[3] === 'agent-ssh' && m === 'PUT') { await hosts.setAgentSsh(gc, user, id, b); return { device: await one(gc, id, user) }; }
     if (seg.length === 4 && seg[3] === 'access' && m === 'PUT') {
       await devices.need(gc, id);
-      await devices.setAccess(gc, id, { users: Array.isArray(b.users) ? b.users : [], groups: Array.isArray(b.groups) ? b.groups : [], ...(Array.isArray(b.tokens) ? { tokens: b.tokens } : {}) });
+      await store.tx(gc, async () => devices.setAccess(gc, id, { users: Array.isArray(b.users) ? b.users : [], groups: Array.isArray(b.groups) ? b.groups : [], ...(Array.isArray(b.tokens) ? { tokens: b.tokens } : {}) }));
       return { device: await one(gc, id, user) };
     }
   }
@@ -384,7 +392,7 @@ async function route(req, gc, seg, cfg) {
   if (what === 'rights') {
     if (m === 'GET' && seg.length === 2) {
       const [mx, list, lists] = [await rights.matrix(gc), await devices.all(gc), await devices.accessLists(gc)];
-      return { ...mx, devices: list.map((d) => ({ id: d.id, name: d.name, protocol: d.protocol, enabled: d.enabled, access: lists.get(d.id) || devices.emptyAccess() })) };
+      return { ...mx, files: { available: files.v15(gc), on: cfg.files === true }, devices: list.map((d) => ({ id: d.id, name: d.name, protocol: d.protocol, enabled: d.enabled, access: lists.get(d.id) || devices.emptyAccess() })) };
     }
     if (m === 'PUT' && seg.length === 4 && (seg[2] === 'user' || seg[2] === 'group')) return { rights: await rights.set(gc, seg[2], seg[3], b) };
     // the effective view of one person (what this person may do and reach)
@@ -424,7 +432,12 @@ async function route(req, gc, seg, cfg) {
     if (m === 'GET' && seg.length === 2) {
       return { settings: cfg, ranges: config.RANGES, license: await licence(gc), import: await legacy.lastImport(gc), remote: gc.remote ? gc.remote.version : null, recordings: await recordingStatus(gc) };
     }
-    if (m === 'PUT' && seg.length === 2) return { settings: await config.save(gc, b) };
+    if (m === 'PUT' && seg.length === 2) {
+      const next = await config.save(gc, b);
+      // 1.14: the main switch went off — every file area at once, whatever recheck.js knows of
+      if (b.files !== undefined && next.files !== true && files.v15(gc)) { try { await gc.remote.end({ files: true, reason: 'access_revoked' }); } catch (e) { gc.log.warn('files not ended', (e && e.code) || 'error'); } }
+      return { settings: next };
+    }
   }
   throw fail('not_found');
 }

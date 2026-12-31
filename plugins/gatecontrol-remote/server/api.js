@@ -30,6 +30,11 @@
 //   1.5: a PC with "Bildschirm teilen": screen: { view: true, control }, rdp: bool (Remote Desktop offered); protocol 'screen' when
 //        it only shares its screen (Windows Home). code/redeem and devices/<id>/connect take kind: 'screen' | 'rdp'.
 //
+// Since 1.14 (gc.remote version 15) — the files of an SSH device (server/files.js), in the browser only:
+//   GET  devices                        a device whose files this person may open: files: { mode: 'view' | 'control', sudo }
+//   POST devices/<id>/files             { confirm? } → { session: { ref, expiresAt, engine: 'files', files } }
+//   A terminal opened in the browser (devices/<id>/connect) has them beside it.
+//
 // Since 1.6 (stage 4) — Linux devices of the agent gatecontrol-agent (platform linux):
 //   host/register { platform: 'linux', ssh, desktop, … }   → host.ssh: { publicKey, from } (server/hosts.js)
 //   GET  devices                        a Linux device: platform 'linux', ssh: { offered, tmux }, desktop: { protocol, kind, ready } | null
@@ -57,6 +62,7 @@ const support = require('./support');
 const log = require('./log');
 const recordings = require('./recordings');
 const gateways = require('./gateways');
+const files = require('./files');
 const { fail, iso, posInt } = require('./util');
 
 function personOf(req) {
@@ -82,6 +88,7 @@ function deviceView(d, names, x = {}) {
   // 1.10: „Vor jeder Sitzung bestätigen“ — the page asks once more and sends confirm: true
   if (d.kind === 'target' && d.config.confirm_session) v.confirmSession = true;
   if (x.recording) v.recording = x.recording;
+  if (x.files) v.files = x.files;
   if (d.kind === 'host') {
     v.platform = d.host.platform;
     if (devices.screenOffered(d)) v.screen = { view: true, control: devices.screenCanControl(x.gc, d) };
@@ -133,7 +140,7 @@ async function overview(gc, user, o = {}) {
   const shown = list.filter((d) => d.kind !== 'host' || d.host.registered);
   const v3 = !!(gc.remote && gc.remote.version >= 3);
   const views = [];
-  for (const d of shown) views.push(deviceView(d, names, { gc, recording: v3 ? await rights.policyFor(gc, user, d, { rights: r }) : null }));
+  for (const d of shown) views.push(deviceView(d, names, { gc, recording: v3 ? await rights.policyFor(gc, user, d, { rights: r }) : null, files: o.app ? null : await files.forDevice(gc, o.cfg, user, d, r) }));
   return {
     rights: { rdp: r.rdp, ssh: r.ssh, support: r.support, share: r.share },
     devices: views,
@@ -145,13 +152,15 @@ async function overview(gc, user, o = {}) {
 }
 
 /** The profile section: what the person may do, how many devices that reaches, the own PCs and their protocol. */
-async function profile(gc, user) {
+async function profile(gc, user, cfg) {
   const { rights: r, list } = await mine(gc, user);
   const own = (await devices.all(gc)).filter((d) => d.kind === 'host' && d.host.owner === user.id);
   return {
     rights: { rdp: r.rdp, ssh: r.ssh, support: r.support, share: r.share }, source: r.source, admin: user.role === 'admin',
     // 1.2: "immer aufzeichnen" is visible to the person (their own setting or a group's) and on their own PCs
     recording: r.recording || null,
+    // 1.14: while the main switch is on
+    ...(files.v15(gc) && cfg && cfg.files === true ? { files: files.allowed(gc, cfg, r) || { mode: 'off', sudo: false } } : {}),
     devices: { total: list.length, rdp: list.filter((d) => rights.rightFor(d.protocol) === 'rdp').length, ssh: list.filter((d) => rights.rightFor(d.protocol) === 'ssh').length },
     hosts: own.map((d) => ({ id: d.id, name: d.name, platform: d.host.platform, registered: d.host.registered, online: d.host.online, shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, recording: d.config.recording || 'off' })),
     history: own.length ? await log.list(gc, { ownerUserId: user.id, limit: 30 }) : [],
@@ -230,10 +239,10 @@ async function route(req, gc, seg, cfg) {
   const m = String(req.method || 'GET').toUpperCase();
   const user = personOf(req);
   const app = !!(req.user && req.user.app === true);
-  if (seg[0] === 'overview' && m === 'GET' && seg.length === 1) return overview(gc, user, { app });
-  if (seg[0] === 'profile' && m === 'GET' && seg.length === 1) return profile(gc, user);
+  if (seg[0] === 'overview' && m === 'GET' && seg.length === 1) return overview(gc, user, { app, cfg });
+  if (seg[0] === 'profile' && m === 'GET' && seg.length === 1) return profile(gc, user, cfg);
   if (seg[0] === 'devices' && seg.length === 1 && m === 'GET') {
-    const o = await overview(gc, user, { app });
+    const o = await overview(gc, user, { app, cfg });
     return { devices: o.devices, rights: o.rights, codeEntry: o.codeEntry };
   }
   if (seg[0] === 'devices' && seg.length === 3 && seg[2] === 'tmux' && m === 'GET') {
@@ -252,9 +261,14 @@ async function route(req, gc, seg, cfg) {
       const b = req.body && typeof req.body === 'object' ? req.body : {};
       // 1.10: a gateway → the core's ticket (its page asks for the confirmation); never in an app
       if (d.kind === 'gateway') return { session: await gateways.open(gc, user, d.id, { via: app ? 'app' : 'browser', record: b.record }) };
-      const via = b.via === 'app' && req.user && req.user.app === true ? 'app' : 'browser';
-      if (b.via === 'app' && via !== 'app') throw fail('invalid', { field: 'via' });
+      // an app is one, whether it says so or not
+      const via = app ? 'app' : 'browser';
+      if (b.via === 'app' && !app) throw fail('invalid', { field: 'via' });
       return { session: await connect.open(gc, user, seg[1], cfg, { admin: false, via, tmux: b.tmux, record: b.record, confirm: b.confirm === true }) };
+    }
+    if (seg[2] === 'files') {
+      if (app) throw fail('invalid', { field: 'via' });
+      return { session: await connect.openFiles(gc, user, seg[1], cfg, { confirm: !!req.body && req.body.confirm === true }) };
     }
     if (seg[2] === 'wake') return { wake: await connect.wake(gc, user, seg[1], { admin: false }) };
   }

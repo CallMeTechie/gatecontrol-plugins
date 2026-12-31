@@ -13,6 +13,7 @@
     var badges = el('div', { class: 'rm-badges' }, [P.protoBadge(s.protocol), el('span', { class: 'rm-badge', text: T('ses.via.' + s.via) }),
       s.status === 'active' ? el('span', { class: 'rm-badge', 'data-tone': 'good', text: T('ses.active') }) : null,
       s.mode === 'view' ? el('span', { class: 'rm-badge', text: T('ses.view') }) : null,
+      s.engine === 'files' ? el('span', { class: 'rm-badge', text: T('files.button') }) : null,
       s.engine === 'term' ? el('span', { class: 'rm-badge', text: T('dev.engine_term') }) : null,
       s.recordingId ? el('span', { class: 'rm-badge', 'data-tone': 'warn', text: T('ses.recorded') }) : null]);
     var acts = el('div', { class: 'rm-actions' });

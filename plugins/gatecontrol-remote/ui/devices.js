@@ -1099,6 +1099,9 @@
     if (d.core && (d.core.state === 'old' || d.core.state === 'offline') && d.kind === 'target') A.coreretry = { icon: 'renew', text: T('ed.core_retry'), label: T('ed.core_retry') + ' – ' + d.name, run: function (b) { return coreRetry(d, b); } };
     if (d.auth === 'gc_key' && d.kind === 'target' && (S.features.coreKey || {}).allowed) A.adopt = { icon: 'key', text: T('ed.adopt'), label: T('ed.adopt') + ' – ' + d.name, run: function (b) { return adoptCore(d, b); } };
     if (connectable(d)) A.connect = { icon: 'connect', text: T('dev.connect'), label: T('act.connect', n), run: function (b) { return connectFlow(d, b); } };
+    // 1.14: the files of an SSH device (the main switch of „Berechtigungen“ is on)
+    if (d.files && (d.kind === 'target' ? d.enabled && d.config.browser_enabled : connectable(d))) A.files = { icon: 'folder', text: T('files.button'), label: T('files.open_n', n),
+      run: function (b) { return P.openFiles('admin/devices/' + d.id, d.name, d.kind === 'target' && !!d.config.confirm_session, b || null, b && b.parentNode ? b.parentNode : null); } };
     if (d.kind === 'target' && d.protocol === 'ssh' && S.features.keySetup) A.key = { icon: 'key', text: d.auth === 'gc_key' || d.auth === 'core_key' ? T('ed.k_again') : T('act.key_setup'), label: T('act.key_setup_n', n), tone: 'key', run: function () { keySetup(d); } };
     if (!h) A.check = { icon: 'check', text: T('dev.check'), label: T('act.check', n), tip: T('act.check_tip'), run: function (b) { return busy(b, P.api('POST', 'admin/devices/' + d.id + '/check').then(load)); } };
     else A.open = { icon: h.allowOpen ? 'unlock' : 'lock', text: h.allowOpen ? T('dev.lock_open') : T('dev.allow_open'), label: (h.allowOpen ? T('dev.lock_open') : T('dev.allow_open')) + ' – ' + d.name, tone: h.allowOpen ? '' : 'ok',
@@ -1129,6 +1132,7 @@
   /** The menu ⋮: what is rare (and the key when it is not an icon of its own). */
   function menuItems(d, A) {
     var it = [];
+    if (A.files) it.push(A.files);
     if (A.key && !keyInline(d)) it.push(A.key);
     if (A.tmux) it.push(A.tmux);
     if (A.agent) it.push(A.agent);
@@ -1301,6 +1305,7 @@
     var A = actionsOf(d);
     var foot = el('div', { class: 'rm-dfoot' });
     foot.appendChild(connectBtn(d, A));
+    if (A.files) foot.appendChild(ib(A.files));
     foot.appendChild(el('span', { class: 'rmx-sp' }));
     [keyInline(d) ? A.key : null, A.check || A.open, A.wake && !d.host ? A.wake : null, A.edit, A.power, A.del].forEach(function (a) { if (a) foot.appendChild(ib(a)); });
     foot.appendChild(moreBtn(d, A));
@@ -1366,7 +1371,7 @@
     m.addEventListener('click', function () {
       var items = [];
       if (A.connect) items.push({ icon: 'connect', label: A.connect.text, primary: true, run: function () { A.connect.run(); } });
-      ['code', 'corefix', 'coreretry', 'adopt', 'key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
+      ['files', 'code', 'corefix', 'coreretry', 'adopt', 'key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
       if (A.del) items.push({ icon: 'trash', label: A.del.text, danger: true, run: function () { A.del.run(); } });
       P.sheet(d.name, address(d) + ' · ' + wayOf(d).text, items);
     });

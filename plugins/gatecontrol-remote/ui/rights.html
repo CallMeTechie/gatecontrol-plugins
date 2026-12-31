@@ -7,6 +7,15 @@
     <p class="rm-hint">{{t:rights.later}}</p>
     <p class="rm-hint">{{t:rights.rec_legend}}</p>
   </section>
+  <section class="rm-card" id="rm-files-card" aria-labelledby="rm-f-h" hidden>
+    <div class="rm-card-head"><div><h2 class="rm-card-title" id="rm-f-h">{{t:files.switch}}</h2><p class="rm-hint">{{t:files.switch_hint}}</p></div>
+      <label class="check rm-files-sw"><input type="checkbox" id="rm-files-on" role="switch" aria-labelledby="rm-f-h"><span id="rm-files-state"></span></label></div>
+    <div id="rm-files-body" hidden>
+      <div class="rm-table-wrap"><table class="rm-table rm-matrix" id="rm-files"></table></div>
+      <p class="rm-hint">{{t:files.legend}}</p>
+      <p class="rm-hint">{{t:files.sudo_legend}}</p>
+    </div>
+  </section>
   <section class="rm-card" aria-labelledby="rm-a-h">
     <div class="rm-card-head"><h2 class="rm-card-title" id="rm-a-h">{{t:access.title}}</h2></div>
     <p class="rm-hint">{{t:access.intro}}</p>

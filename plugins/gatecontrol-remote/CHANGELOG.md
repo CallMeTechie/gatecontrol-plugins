@@ -1,11 +1,28 @@
 # Changelog
 
-## 1.14.0
+## 1.15.0
 
-Mindestversion unverändert **GateControl 1.372.1**. Der Weg erscheint erst mit einem GateControl, das die Seite „Rechner verbinden“ hat.
+Mindestversion jetzt **GateControl 1.375.0** (Seite „Rechner verbinden“).
 
 - **„Zeigt dir der Rechner einen Code?“** in „Linux-Gerät mit Agent“ öffnet die Seite „Rechner verbinden“ von GateControl. Der Code wird nur dort
   eingegeben, das Plugin sieht ihn nicht.
+- **Der Name, wie du ihn vergeben hast:** Beim Verbinden steht „Ölkeller“ statt `Oelkeller`. Weicht der Name im VPN ab, steht er am Ende dabei.
+
+## 1.14.0
+
+Mindestversion jetzt **GateControl 1.373.0** (`gc.remote` Version 15).
+
+- **Dateien auf SSH-Geräten:** Knopf „Dateien“ in der Geräteliste, im Portal und im Terminal von GateControl.
+- **Aus nach dem Update, auch für Administratoren.** Hauptschalter „Dateien im Fernzugriff erlauben“ unter Berechtigungen. Darunter je Person und
+  Gruppe „Dateien“ (Aus, Nur lesen, Lesen und ändern) und „Darf sudo in Dateien“, zusätzlich zu „SSH nutzen“ und dem Zugriff auf das Gerät.
+- **Entzug wirkt sofort:** Schalter aus, Recht weg, „Lesen und ändern“ → „Nur lesen“ oder sudo weg beendet Dateibereiche und Übertragungen. Ein
+  Terminal daneben läuft weiter. Auch eine neue Adresse, neue Zugangsdaten, Guacamole statt Terminal oder „Im Browser verbinden“ aus beenden die
+  Dateien des Geräts, Letzteres auch Terminals im Browser.
+- **Gleichzeitiges Speichern:** Zwei Änderungen zur selben Zeit an Rechten, Einstellungen oder einem Gerät heben sich nicht mehr gegenseitig auf.
+- **Berechtigungen am Handy:** je Person untereinander statt als Tabelle, die Auswahl ist ganz zu lesen.
+- Apps bekommen am Terminal nie Dateien, auch wenn sie sich nicht als App melden.
+- **Gateways:** Dateien neben dem Terminal, wenn auch GateControl „Dateien auf Gateways erlauben“ eingeschaltet hat. Es gelten dieselben Rechte.
+- Nicht für Guacamole, Sitzungen mit Code und die Apps. Dateibereiche zählen nicht zu den Grenzen für Sitzungen.
 
 ## 1.13.1
 
