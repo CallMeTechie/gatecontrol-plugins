@@ -73,7 +73,7 @@ describe('pages and texts', () => {
       const want = new RegExp('(?:^|;)' + prop + ':max\\(300px,calc\\(var\\(--gc-viewport-height,100vh\\) - ' + off + 'px\\)\\)');
       assert.ok(rules.some((r) => want.test(r)), sel);
     }
-    assert.equal(require('../plugin.json').gatecontrol, '>=1.372.1');
+    assert.equal(require('../plugin.json').gatecontrol, '>=1.373.0');
   });
 
   it('1.7.1: the Linux set-up names the fixed download links of the agent, no placeholders', () => {

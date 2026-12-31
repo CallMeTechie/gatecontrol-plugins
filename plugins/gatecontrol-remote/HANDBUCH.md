@@ -30,7 +30,7 @@ Passwörter und SSH-Schlüssel speichert nicht das Plugin, sondern der verschlü
 
 ## Voraussetzungen {#voraussetzungen}
 
-- GateControl **1.372.1** oder neuer. Damit enden offene Sitzungen, sobald der Zugang entzogen wird. Seit 1.300.1 dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
+- GateControl **1.373.0** oder neuer. Damit gibt es Dateien auf SSH-Geräten, und offene Sitzungen enden, sobald der Zugang entzogen wird. Seit 1.300.1 dunkelt GateControl auch die Kopfzeile ab, wenn ein langer Dialog die Seite verschiebt, und meldet dem Plugin den freien Platz richtig – die Dialoge passen damit genau ins Fenster.
 - Für die Tastaturbelegung je Gerät und Browser-Sitzungen zu einem Windows-PC ohne hinterlegte Zugangsdaten: GateControl mit der Fernzugriff-Schnittstelle **Version 10** (gatecontrol#580). Mit einem älteren GateControl wählt die Sitzung immer die US-Belegung, und ohne Zugangsdaten kann die Anmeldung im Browser scheitern (siehe [Fehlersuche](#fehlersuche)).
 - Für den GateControl-Schlüssel, die Gateways mit Fernwartung und die Wartung über den Linux-Agent: GateControl mit der Fernzugriff-Schnittstelle **Version 11** (GateControl **1.355.0** oder neuer) und in Einstellungen › Fernwartung „Fernwartung der Gateways erlauben“ und „Auch im Fernzugriff verwenden“. Für die Wartung über den Agent zusätzlich ein Linux-Agent mit Root-Helfer. Mit einem älteren GateControl fehlen diese Teile, alles andere bleibt wie bisher.
 - Für „Schlüssel automatisch einrichten“, das Beenden von tmux-Sitzungen und Codes für den Linux-Agent auf der Admin-Seite: GateControl mit der Fernzugriff-Schnittstelle **Version 9** (GateControl **1.297.0** oder neuer). Mit einem älteren GateControl fehlen diese Knöpfe; „SSH-Schlüssel erzeugen“ bleibt, und den Code für den Agent erzeugst du wie bisher unter Benutzer › Gerät hinzufügen.
@@ -401,7 +401,7 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 
 - **Dateien auf SSH-Geräten:** ansehen, hoch- und herunterladen, umbenennen, löschen im Browser, neben dem Terminal oder allein. Nach dem Update ist
   das für alle aus. Du schaltest es unter **Berechtigungen** ein und legst dort fest, wer nur lesen, wer ändern und wer sudo benutzen darf (siehe
-  [Dateien](#dateien)). Es braucht ein aktuelles GateControl (Fernzugriff-Schnittstelle Version 15).
+  [Dateien](#dateien)). Braucht GateControl **1.373.0** oder neuer.
 
 ## Neu in 1.13.1 {#neu-1-13-1}
 

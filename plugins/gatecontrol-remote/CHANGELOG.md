@@ -2,7 +2,7 @@
 
 ## 1.14.0
 
-Mindestversion unverändert. Dateien brauchen `gc.remote` **Version 15**. Mit einem älteren GateControl erscheint davon nichts.
+Mindestversion jetzt **GateControl 1.373.0** (`gc.remote` Version 15).
 
 - **Dateien auf SSH-Geräten:** Knopf „Dateien“ in der Geräteliste, im Portal und im Terminal von GateControl.
 - **Aus nach dem Update, auch für Administratoren.** Hauptschalter „Dateien im Fernzugriff erlauben“ unter Berechtigungen. Darunter je Person und

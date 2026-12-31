@@ -30,7 +30,7 @@ Passwords and SSH keys are not stored by the plugin but in GateControl's encrypt
 
 ## Requirements {#voraussetzungen}
 
-- GateControl **1.372.1** or newer: open sessions end as soon as the access is withdrawn. Since 1.300.1 GateControl also dims the header when a long dialog moves the page, and tells the plugin the free room correctly – the dialogs then fit the window exactly.
+- GateControl **1.373.0** or newer: files on SSH devices, and open sessions end as soon as the access is withdrawn. Since 1.300.1 GateControl also dims the header when a long dialog moves the page, and tells the plugin the free room correctly – the dialogs then fit the window exactly.
 - For the keyboard layout per device and browser sessions to a Windows PC without stored credentials: GateControl with remote access interface **version 10** (gatecontrol#580). With an older GateControl the session always uses the US layout, and without credentials the sign-in in the browser can fail (see [Troubleshooting](#fehlersuche)).
 - For the GateControl key, the gateways with remote maintenance and maintenance through the Linux agent: GateControl with remote access interface **version 11** (GateControl **1.355.0** or newer) and, in Settings › Remote maintenance, “Allow remote maintenance of the gateways” and “Use in remote access too”. For maintenance through the agent also a Linux agent with the root helper. With an older GateControl these parts are missing, everything else stays as it was.
 - For “Set up the key automatically”, ending tmux sessions and codes for the Linux agent on the admin page: GateControl with remote access interface **version 9** (GateControl **1.297.0** or newer). With an older GateControl these buttons are missing; “Generate SSH key” stays, and you make the code for the agent as before under Users › Add device.
@@ -401,7 +401,7 @@ The right is checked again on every connect.
 
 - **Files on SSH devices:** view, upload, download, rename and delete in the browser, beside the terminal or alone. After the update it is off for
   everybody. You switch it on under **Permissions** and decide there who may only read, who may change and who may use sudo (see
-  [Files](#dateien)). It needs a current GateControl (remote access interface version 15).
+  [Files](#dateien)). Needs GateControl **1.373.0** or newer.
 
 ## New in 1.13.1 {#neu-1-13-1}
 
