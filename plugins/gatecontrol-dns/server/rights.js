@@ -5,6 +5,10 @@
 // administrator; "bis ich wieder einschalte" for users only when the administrator offers it; a longest duration;
 // with "je Profil" the profile of the device decides for its owner).
 //
+// Children of the family (role child, under 18) may not suspend for themselves since 1.3.0, unless the administrator allows it
+// (pause.children, with who 'all'): it would switch off the whole protection and their times. Who is 18 or older says the
+// Familie plugin (service family_roles); without an answer a child stays a child.
+//
 // GateControl itself only keeps two rules (for all devices: an administrator; for an administrator's devices: an
 // administrator or that person) — everything else is decided here, before gc.vpnDns.pause / resume is called.
 //
@@ -16,8 +20,21 @@ const ADMIN_MAX_MINUTES = 7 * 24 * 60; // GateControl's own limit
 
 const cache = { at: 0, fam: null };
 const CACHE_MS = 30000;
+const grown = { at: 0, ids: [] };
+const GROWN_MS = 10 * 60000;
 
-/** The families: [{ id, name, parents: [userId], members: [userId] }] — read from GateControl's groups, cached 30 s. */
+/** The children of the family who are 18 or older — asked from Familie at most every ten minutes. */
+async function adults(gc, now) {
+  if (now - grown.at < GROWN_MS) return grown.ids;
+  grown.at = now;
+  try {
+    const r = gc.services ? await gc.services.call({ plugin: 'gatecontrol-familie', service: 'family_roles', payload: {} }) : null;
+    grown.ids = r && r.ok && Array.isArray(r.adults) ? r.adults.filter(Number.isSafeInteger) : [];
+  } catch { grown.ids = []; }
+  return grown.ids;
+}
+
+/** The families: [{ id, name, parents: [userId], children: [userId] (under 18), members: [userId] }] — read from GateControl's groups, cached 30 s. */
 async function families(gc, now = Date.now()) {
   if (cache.fam && now - cache.at < CACHE_MS) return cache.fam;
   const out = [];
@@ -26,7 +43,11 @@ async function families(gc, now = Date.now()) {
       for (const g of (await gc.groups.list({ kind: 'family' })) || []) {
         if (g.archived) continue;
         const members = ((await gc.groups.members(g.id)) || []).filter((m) => m.enabled !== false);
-        out.push({ id: g.id, name: g.name, parents: members.filter((m) => m.role === 'parent').map((m) => m.userId), members: members.map((m) => m.userId) });
+        const old = members.some((m) => m.role === 'child') ? await adults(gc, now) : [];
+        out.push({
+          id: g.id, name: g.name, parents: members.filter((m) => m.role === 'parent').map((m) => m.userId), members: members.map((m) => m.userId),
+          children: members.filter((m) => m.role === 'child' && !old.includes(m.userId)).map((m) => m.userId),
+        });
       }
     }
   } catch (e) { gc.log.debug('family groups not read', (e && e.code) || 'error'); }
@@ -35,7 +56,13 @@ async function families(gc, now = Date.now()) {
   return out;
 }
 
-function reset() { cache.fam = null; cache.at = 0; }
+function reset() { cache.fam = null; cache.at = 0; grown.at = 0; }
+
+/** A child under 18 in any family. */
+const isMinor = (fam, userId) => fam.some((f) => f.children.includes(userId));
+/** Is `actorId` a parent of the child `userId`? Not of another parent. */
+const parentOfChild = (fam, actorId, userId) => actorId !== userId && fam.some((f) => f.parents.includes(actorId) && f.children.includes(userId));
+const parentsOf = (fam, userId) => [...new Set(fam.filter((f) => f.children.includes(userId)).flatMap((f) => f.parents))].filter((id) => id !== userId);
 
 /** Is `actorId` a parent in a family `userId` belongs to? (never oneself) */
 const parentOf = (fam, actorId, userId) => actorId !== userId && fam.some((f) => f.parents.includes(actorId) && f.members.includes(userId));
@@ -56,7 +83,7 @@ function limits(actor, cfg) {
 /**
  * May `actor` ({ id, role }) suspend (or switch back on) for the target?
  *   target { scope: 'all' } | { scope: 'peer' | 'user', owner: { id, role } | null, profileIds: [the profiles of the devices it is about] }
- * → { ok: true, limits } | { ok: false, reason: 'admins_only' | 'profile' | 'admin_target' | 'not_yours' }
+ * → { ok: true, limits } | { ok: false, reason: 'admins_only' | 'profile' | 'children' | 'admin_target' | 'not_yours' }
  */
 function may(actor, target, cfg, fam) {
   if (actor.role === 'admin') return { ok: true, limits: limits(actor, cfg) };
@@ -66,6 +93,7 @@ function may(actor, target, cfg, fam) {
   if (cfg.pause.who === 'admins') return { ok: false, reason: 'admins_only' };
   if (owner.id === actor.id) {
     if (cfg.pause.who === 'profile' && (target.profileIds || []).some((id) => cfg.pause.profiles[id] === false)) return { ok: false, reason: 'profile' };
+    if (cfg.pause.who === 'all' && !cfg.pause.children && isMinor(fam, actor.id)) return { ok: false, reason: 'children' };
     return { ok: true, limits: limits(actor, cfg) };
   }
   if (owner.role === 'admin') return { ok: false, reason: 'admin_target' };   // never for an administrator
@@ -99,4 +127,4 @@ function endOf(body, lim, running, fail, now = Date.now()) {
   return { minutes };
 }
 
-module.exports = { families, reset, parentOf, familyOf, isParent, limits, may, endOf, DURATIONS, ADMIN_MAX_MINUTES };
+module.exports = { families, reset, isMinor, parentOfChild, parentsOf, parentOf, familyOf, isParent, limits, may, endOf, DURATIONS, ADMIN_MAX_MINUTES };

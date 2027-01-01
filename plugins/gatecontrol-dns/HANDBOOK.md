@@ -1,4 +1,4 @@
-<!-- version: 1.2.0 -->
+<!-- version: 1.3.0 -->
 # DNS Protection
 
 ## What the plugin does
@@ -6,6 +6,7 @@
 - **Blocks ads, trackers and malicious sites** – for every device that reaches the internet through GateControl’s VPN. The server filters itself; no second device and no Pi-hole are needed.
 - **Lists from GateControl’s catalogue**: ads & trackers, malware & fraud, adult content, gambling. Plus own entries **“Always allowed”** and **“Always blocked”**.
 - **Profiles** for groups, people and single devices – with their own lists, safe search and times (e.g. no social networks in the evening).
+- **Allow a single page for a short time** without switching the protection off. Children ask their parents.
 - **Suspending**: switch the protection off for a few minutes when a page does not work – in the Android app, the Windows app and the portal. It switches itself back on.
 - **“Check a domain”** shows whether and why an address is blocked for a device.
 - **Query log** (can be switched off, off after the installation) and counters: queries, blocked, top blocked domains.
@@ -121,6 +122,32 @@ The card shows the state: “active for N devices”, “idle” or an error. Wi
 
 > **Note:** A device with a fixed “Private DNS” resolves no names any more. Set it to “Automatic” or exclude the device.
 
+### Allowing a single page {#pages}
+
+If a page does not work, you open only that one for a short time. The rest of the protection stays on.
+
+1. Open the tab **“DNS Protection”** in the portal. Under **“A page does not work?”** you see what was blocked on your device in the last 10 minutes. Often it is another address behind the page, for example for payment or pictures.
+2. Tap **“Allow”** and pick 15 minutes, 1 hour or until 7 a.m. tomorrow. If the address is not listed, enter it and tap “Check”.
+3. Reload the page. If it does not work at once, wait a minute.
+
+It holds for this address with everything below it, only for this device, and ends by itself. Under **“Allowed for a while”** you see the time left and can end it.
+
+**What does not work or is stronger:**
+
+- Times of the profile and “internet paused” always go on.
+- Pages on the list “Malware & fraud” can only be allowed by an administrator, only for a device of their own and for 15 minutes, after a warning. Below an allowed page they stay blocked.
+- What is under “Always blocked” only an administrator can allow.
+- Whole endings such as .com or co.uk cannot be allowed. At most ten pages per device at a time.
+- After the end a page that is already open may go on for a moment.
+
+**Children ask their parents.** Children of the family see “Ask” instead of “Allow”. The parents get a notification with that one address and answer “Allow for 1 h” or “Refuse”, or pick another duration in the portal. Whoever answers first decides. After two hours without an answer the question ends. After a no the child cannot ask for that page again on the same day, and at most ten times a day in all. Anybody who is 18 or older according to Familie counts as an adult.
+
+**Who sees what?** What was last blocked only the person sees, neither parents nor administrators. It is kept in memory only and gone after 10 minutes. Parents see the address asked for and what is allowed for their children. Administrators see in the settings for whom how many pages are allowed, but not which. With the query log on, every query is listed there as before.
+
+**TVs and other devices without a person** can only be opened by an administrator, by entering the address.
+
+The administrator switches this on or off under **Settings › “Allow single pages”** and decides who may do it, for how long at most and whether what was last blocked is shown.
+
 ### In the apps and the portal
 
 - **Android and Windows app:** state, counters and suspending for the own device.
@@ -136,7 +163,7 @@ While a person’s internet is paused (Family), the portal shows “Internet pau
 
 **Who may suspend?**
 
-- **Everybody** for their own devices.
+- **Adults** for their own devices. Children of the family only if the administrator allows it under “Suspending” (off by default); otherwise they ask for single pages.
 - **Administrators** for everybody – on the settings page for all VPN devices at once.
 - **Parents** also for the members of their family (plugin Familie), but never for administrators.
 
@@ -156,7 +183,7 @@ Everybody may switch the protection back on for their own devices. A suspension 
 Look at the tab “Devices”. “Own DNS”: the device has a DNS server of its own – remove it under Peers › the device. “Excluded”: take it back in with “Change profile”. “Private DNS” in Android or a browser with its own DNS bypass the filter as well – [“Block foreign DNS and DoT”](#umgehung) helps against that, but not against DNS over HTTPS.
 
 **A page stopped working.**
-“Check a domain” names the list or the entry. “Allow for everybody” makes an exception. For the moment “Suspend” helps.
+“Check a domain” names the list or the entry. “Allow for everybody” makes an exception. For the moment it helps to [allow only this page](#pages).
 
 **The overview says “Fallback”.**
 The filter service does not answer; the devices are unfiltered. The server tries again every 2 seconds. “Restart the filter service” helps when it hangs.
@@ -178,6 +205,12 @@ The device has a fixed provider as “Private DNS”. Set “Private DNS” to �
 
 **“The home network already has a profile with this name”.**
 Link to the existing home profile instead of creating it – or give the profile another name first.
+
+## New in 1.3.0
+
+- **Allow one page for a short time:** only that one, only for one device, the rest of the protection stays on.
+- **Children ask their parents** for a page; the parents answer in the notification or in the portal.
+- **Changed: children can no longer suspend the protection themselves.** Until now they could switch off the whole protection and their times that way. To change it back: Overview › “Allow it again” or Settings › “Suspending”. “Administrators only” and “Per profile” stay as they are. What is suspended right now goes on.
 
 ## New in 1.2.0
 

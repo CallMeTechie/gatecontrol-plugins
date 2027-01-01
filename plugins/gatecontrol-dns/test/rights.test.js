@@ -11,7 +11,7 @@ const config = require('../server/config');
 const { fail } = require('../server/util');
 const { setup, P, ADMIN, MARC, SABINE, LEA, TIM, GAST, BOSS } = require('./helpers');
 
-const FAM = [{ id: 1, name: 'Familie', parents: [2, 3], members: [2, 3, 4, 5] }];
+const FAM = [{ id: 1, name: 'Familie', parents: [2, 3], children: [4, 5], members: [2, 3, 4, 5] }];
 const cfg = (pause) => config.normalise({ pause });
 const A = (u) => ({ id: u.id, role: u.role });
 const peer = (owner, profileId = 'default') => ({ scope: 'peer', owner: owner ? A(owner) : null, profileIds: [profileId] });
@@ -19,11 +19,14 @@ const peer = (owner, profileId = 'default') => ({ scope: 'peer', owner: owner ? 
 describe('rights.may — the matrix', () => {
   const rows = [
     // who, target, settings, → ok | reason
-    ['a user, the own device', LEA, peer(LEA), {}, true],
+    ['a user, the own device', GAST, peer(GAST), {}, true],
+    ['a child, the own device', LEA, peer(LEA), {}, 'children'],
+    ['a child, the own device, taken back', LEA, peer(LEA), { children: true }, true],
+    ['a child, "Je Profil" allowed: as before', LEA, peer(LEA), { who: 'profile' }, true],
     ['a user, the own device, "Nur Admins"', LEA, peer(LEA), { who: 'admins' }, 'admins_only'],
     ['a user, the own device, "Je Profil" allowed', LEA, peer(LEA, 'pa'), { who: 'profile', profiles: { pb: false } }, true],
     ['a user, the own device, "Je Profil" locked', LEA, peer(LEA, 'pb'), { who: 'profile', profiles: { pb: false } }, 'profile'],
-    ['a locked profile only counts with "Je Profil"', LEA, peer(LEA, 'pb'), { who: 'all', profiles: { pb: false } }, true],
+    ['a locked profile only counts with "Je Profil"', GAST, peer(GAST, 'pb'), { who: 'all', profiles: { pb: false } }, true],
     ['a user, somebody else', GAST, peer(LEA), {}, 'not_yours'],
     ['a child, the parent', LEA, peer(MARC), {}, 'not_yours'],
     ['a child, the sibling', LEA, peer(TIM), {}, 'not_yours'],
@@ -50,7 +53,7 @@ describe('rights.may — the matrix', () => {
   }
 
   it('an administrator who is also a parent is asked as an administrator; a parent administrator in the family is never a target of parents', () => {
-    const fam = [{ id: 1, name: 'F', parents: [1, 2], members: [1, 2, 4] }];
+    const fam = [{ id: 1, name: 'F', parents: [1, 2], children: [4], members: [1, 2, 4] }];
     assert.equal(rights.may(A(MARC), peer(ADMIN), cfg({}), fam).reason, 'admin_target');
     assert.equal(rights.may(A(ADMIN), peer(MARC), cfg({ who: 'admins' }), fam).ok, true);
   });

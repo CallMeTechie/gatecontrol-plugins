@@ -1,5 +1,9 @@
-<!-- version: 1.33.4 -->
+<!-- version: 1.34.0 -->
 # Familie
+
+## Neu in 1.34.0
+
+- **DNS-Schutz:** Kinder, die laut Familie 18 oder älter sind, gelten dort als erwachsen. Du musst nichts einstellen.
 
 ## Neu in 1.33.4
 

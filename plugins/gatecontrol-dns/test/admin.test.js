@@ -33,18 +33,18 @@ describe('admin/all, lists and own entries', () => {
   it('everything the page shows', async () => {
     s = await setup();
     const r = await s.admin('GET', 'all');
-    assert.deepEqual(Object.keys(r).sort(), ['catalog', 'config', 'devices', 'durations', 'groups', 'homes', 'http', 'lists', 'maxMinutes', 'ok', 'pauses', 'peerGroups', 'settings', 'stats', 'status', 'users'].sort());
+    assert.deepEqual(Object.keys(r).sort(), ['catalog', 'childrenNotice', 'config', 'devices', 'durations', 'groups', 'homes', 'http', 'lists', 'maxMinutes', 'ok', 'pages', 'pauses', 'peerGroups', 'settings', 'stats', 'status', 'users'].sort());
     assert.deepEqual([r.status.state, r.status.peers.filtered, r.status.peers.ownDns, r.status.peers.gateways], ['filtering', 8, 1, 1]);
     assert.deepEqual(r.settings.profiles.map((p) => p.name), ['Standard', 'Kinder', 'Büro']);
     assert.deepEqual(r.groups.map((g) => [g.name, g.kind]), [['Büro', 'team'], ['Familie', 'family']]);
     assert.deepEqual(r.peerGroups, [{ id: 3, name: 'Büro-Geräte' }]);
     assert.ok(r.users.some((u) => u.name === 'Lea' && u.role === 'user') && r.users.some((u) => u.name === 'Anna' && u.role === 'admin'));
-    assert.deepEqual(r.config.pause, { who: 'all', maxMinutes: 60, forever: false, profiles: {} });
+    assert.deepEqual(r.config.pause, { who: 'all', maxMinutes: 60, forever: false, profiles: {}, children: true });
     assert.deepEqual([r.config.logView, r.config.notify, r.config.setupDone], ['admins', { outage: true, outageUsers: false, weekly: false }, false]);
     assert.deepEqual(r.devices.find((d) => d.peerId === P.leaPhone).profile, { id: 'pkinder01', name: 'Kinder' });
     assert.equal(r.stats.today.top[0].domain, 'doubleclick.net');
     const live = await s.admin('GET', 'live');
-    assert.deepEqual(Object.keys(live).sort(), ['devices', 'http', 'ok', 'pauses', 'status', 'today']);
+    assert.deepEqual(Object.keys(live).sort(), ['devices', 'http', 'ok', 'pages', 'pauses', 'status', 'today']);
   });
 
   it('settings: only the keys of gc.vpnDns.set; a bad value names the field; GateControl sees the administrator as the actor', async () => {
@@ -210,8 +210,10 @@ describe('query log and the plugin\'s own settings', () => {
   it('config: only known keys and values', async () => {
     s = await setup();
     let r = await s.config({ pause: { who: 'profile', maxMinutes: 240, forever: true, profiles: { pkinder01: false, pbuero001: true } }, logView: 'own', notify: { outage: false, weekly: true } });
-    assert.deepEqual(r.config, { setupDone: false, pause: { who: 'profile', maxMinutes: 240, forever: true, profiles: { pkinder01: false } }, logView: 'own', notify: { outage: false, outageUsers: false, weekly: true } });
-    for (const bad of [{ pause: { who: 'everybody' } }, { pause: { maxMinutes: 45 } }, { pause: { forever: 'yes' } }, { pause: { profiles: { 'Bad Id': false } } }, { logView: 'all' }, { notify: { sms: true } }, { other: 1 }, []]) {
+    assert.deepEqual(r.config, { setupDone: false, pause: { who: 'profile', maxMinutes: 240, forever: true, children: true, profiles: { pkinder01: false } }, pages: { who: 'adults', longest: 'morning', ask: true, profiles: {} }, logView: 'own', notify: { outage: false, outageUsers: false, weekly: true } });
+    r = await s.config({ pages: { who: 'profile', longest: 15, ask: false, profiles: { pkinder01: false } } });
+    assert.deepEqual(r.config.pages, { who: 'profile', longest: 15, ask: false, profiles: { pkinder01: false } });
+    for (const bad of [{ pages: { who: 'all' } }, { pages: { longest: 90 } }, { pages: { ask: 1 } }, { pages: { profiles: { pkinder01: 'x' } } }, { pages: { x: true } }, { pages: [] }, { pause: { children: 'no' } }, { pause: { who: 'everybody' } }, { pause: { maxMinutes: 45 } }, { pause: { forever: 'yes' } }, { pause: { profiles: { 'Bad Id': false } } }, { logView: 'all' }, { notify: { sms: true } }, { other: 1 }, []]) {
       r = await s.config(bad);
       assert.deepEqual([r.http, r.code], [400, 'invalid'], JSON.stringify(bad));
     }

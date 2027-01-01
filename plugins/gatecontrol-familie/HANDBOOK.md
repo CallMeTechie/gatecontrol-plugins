@@ -1,5 +1,9 @@
-<!-- version: 1.33.4 -->
+<!-- version: 1.34.0 -->
 # Family
+
+## New in 1.34.0
+
+- **DNS Protection:** children who are 18 or older according to Familie count as adults there. Nothing to set up.
 
 ## New in 1.33.4
 

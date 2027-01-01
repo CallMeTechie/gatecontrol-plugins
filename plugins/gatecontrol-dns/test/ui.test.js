@@ -95,7 +95,7 @@ describe('render', () => {
   });
 
   it('the page scripts never build HTML from data', () => {
-    for (const f of ['admin.js', 'portal.js', 'common.js']) {
+    for (const f of ['admin.js', 'portal.js', 'portal-pages.js', 'common.js']) {
       const s = fs.readFileSync(path.join(UI, f), 'utf8');
       const inner = [...s.matchAll(/\.innerHTML\s*=/g)].length;
       assert.ok(inner <= (f === 'admin.js' ? 1 : 0), `${f}: innerHTML only for the fixed donut SVG`);
@@ -112,7 +112,7 @@ describe('render', () => {
     assert.equal(manifest.ui.settingsPage, 'protection');
     assert.ok(manifest.ui.pages.findIndex((p) => p.id === 'protection') >= 1);
     assert.equal(manifest.ui.nav, undefined, 'administration lives on the settings page, not in the sidebar');
-    assert.deepEqual(Object.keys(manifest.permissions).sort(), ['app', 'background', 'groups', 'notify', 'portal', 'users', 'vpnDns']);
+    assert.deepEqual(Object.keys(manifest.permissions).sort(), ['app', 'background', 'groups', 'notify', 'portal', 'services', 'users', 'vpnDns', 'vpnDnsPages']);
     assert.equal(manifest.permissions.groups, 'read');
     assert.equal(manifest.gatecontrol, '>=1.268.0');
     assert.deepEqual(manifest.license, { required: true });

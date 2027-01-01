@@ -30,6 +30,7 @@
     if (r.lists && r.lists.lists) S.lists = r.lists;
     if (r.status && r.status.peers) S.status = r.status;
     if (r.today && S.stats) S.stats.today = r.today;
+    if (Array.isArray(r.pages)) S.pages = r.pages;
   }
   function refresh() { return D.api('GET', 'admin/live').then(function (r) { merge(r); if (tab === 'overview' || tab === 'devices') render(); }); }
   function reload() { return D.api('GET', 'admin/all').then(function (r) { S = r; render(); }); }
@@ -69,6 +70,11 @@
       p.appendChild(D.banner('crit', 'warn', T('ov.fallback_title'), T('ov.fallback_text', { time: D.clock(st.since) }), [
         btn(T('ov.restart'), 'btn-sm', function (ev) { busy(ev.currentTarget, D.api('POST', 'admin/restart').then(function () { D.toast(T('ov.restarted')); return refresh(); })); }),
       ], 'alert'));
+    }
+    // once after the update to 1.3.0: what changed for children, with the way back
+    if (S.childrenNotice) {
+      var seen = function (allow) { return function (ev) { busy(ev.currentTarget, D.api('POST', 'admin/children-notice', { allow: allow }).then(function (r) { S.childrenNotice = false; S.config = r.config; ui.form = null; render(); })); }; };
+      p.appendChild(D.banner('info', 'users', T('ov.children_title'), T('ov.children_text'), [btn(T('ov.children_back'), 'btn-sm', seen(true)), btn(T('ov.children_ok'), 'btn-primary btn-sm', seen(false))]));
     }
     var fd = st.foreignDns;
     if (fd && fd.enabled && fd.error && state === 'filtering') p.appendChild(D.banner('warn', 'lock', T('se.fd_error_title'), T('se.fd_error_text', { error: fd.error }), [btn(T('tab.settings'), 'btn-sm', function () { show('settings'); })]));
@@ -345,6 +351,7 @@
     if (!src) return;
     var f = JSON.parse(JSON.stringify(src));
     var isDefault = id === 'default';
+    var pagesAllowed = isNew ? true : S.config.pages.profiles[id] !== false;
     var pauseAllowed = isNew ? true : S.config.pause.profiles[id] !== false;
     // shared with a home network: `pick` = '' | 'g:<gateway>:<home profile>' (take that profile over) | 'c:<gateway>' (the
     // home gets this profile); `unlink` ends a link that exists
@@ -464,6 +471,7 @@
         own ? D.row(T('pf.safe'), T('pf.safe_hint') + (shares() ? ' ' + T('pf.home_field') : ''), D.sw(f.safeSearch, function (on) { f.safeSearch = on; }, T('pf.safe')), 'flat') : null,
         own ? times : null, own ? entryBox('allow') : null, own ? entryBox('deny') : null,
         isDefault ? null : members,
+        S.settings.pages && S.config.pages.who === 'profile' ? D.row(T('pf.pages_switch'), T('pf.pages_switch_hint'), D.sw(pagesAllowed, function (on) { pagesAllowed = on; }, T('pf.pages_switch')), 'flat') : null,
         S.config.pause.who === 'profile' ? D.row(T('pf.pause_switch'), T('pf.pause_switch_hint'), D.sw(pauseAllowed, function (on) { pauseAllowed = on; }, T('pf.pause_switch')), 'flat') : null,
       ];
       D.clear(m.body);
@@ -479,6 +487,7 @@
       if (!prof.name) { D.toast(T('pf.name_needed'), 'error'); name.focus(); return; }
       var body2 = { profile: prof };
       if (S.config.pause.who === 'profile') body2.pauseAllowed = pauseAllowed;
+      if (S.config.pages.who === 'profile') body2.pagesAllowed = pagesAllowed;
       busy(save, D.api(isNew ? 'POST' : 'PUT', 'admin/profiles' + (isNew ? '' : '/' + encodeURIComponent(id)), body2).then(function () { m.close(); D.toast(T('common.saved')); return reload(); }));
     });
     var del = isNew || isDefault ? null : btn(T('pf.delete'), 'btn-danger', function () {
@@ -670,10 +679,37 @@
 
   // ─── Einstellungen ───
 
+  /** Who may open single pages, for how long — and who has some open right now: how many, never which. */
+  function pagesCard(f) {
+    var per = S.settings.profiles.map(function (x) { return x.name + ': ' + T(S.config.pages.profiles[x.id] !== false ? 'se.allowed' : 'se.locked'); }).join(' · ');
+    var who = function (id, sub) {
+      return el('label', { class: 'radio' }, [el('input', { type: 'radio', name: 'dn-pages-who', value: id, checked: f.who === id, on: { change: function () { f.who = id; } } }), el('span', { class: 't' }, [el('b', { text: T('se.pages_' + id) }), el('small', { text: sub })])]);
+    };
+    var longest = el('select', { class: 'inp pg-sel', 'aria-label': T('se.pages_longest'), on: { change: function () { f.longest = longest.value === 'morning' ? 'morning' : Number(longest.value); } } },
+      ['morning', 60, 15].map(function (x) { return el('option', { value: String(x), text: T('pg.for_' + x), selected: f.longest === x }); }));
+    var now = S.pages || [];
+    return card('s12', T('se.pages'), 'check', null, [
+      D.row(T('se.pages_on'), T('se.pages_on_hint'), D.sw(f.allow, function (v) { f.allow = v; }, T('se.pages_on')), 'flat'),
+      el('div', { class: 'fg' }, [el('span', { class: 'lbl', text: T('se.pages_who') }), el('div', { class: 'radios' }, [who('admins', T('se.pages_admins_hint')), who('adults', T('se.pages_adults_hint')), who('profile', per)])]),
+      el('div', { class: 'rows' }, [
+        D.row(T('se.pages_longest'), T('se.pages_longest_hint'), longest),
+        D.row(T('se.pages_ask'), T('se.pages_ask_hint'), D.sw(f.ask, function (v) { f.ask = v; }, T('se.pages_ask'))),
+        D.row(T('se.pages_recent'), T('se.pages_recent_hint'), D.sw(f.recent, function (v) { f.recent = v; }, T('se.pages_recent'))),
+      ]),
+      hint(T('se.pages_rules')),
+      el('div', { class: 's-sub', text: T('se.pages_now') }),
+      now.length ? el('div', { class: 'rows' }, now.map(function (x) {
+        return D.row((x.person ? x.person + ' · ' : '') + x.device, [x.count === 1 ? T('se.pages_count_one') : T('se.pages_count', { n: x.count }), x.by ? T('pg.by', { name: x.by }) : null, T('po.until', { time: D.clock(x.until) })].filter(Boolean).join(' · '),
+          btn(T('pg.end'), 'btn-sm', function (ev) { busy(ev.currentTarget, D.api('POST', 'admin/pages/end', { peerId: x.peerId }).then(function (r) { S.pages = r.pages; render(); })); }));
+      })) : hint(T('se.pages_none')),
+      hint(T('se.pages_private')),
+    ]);
+  }
+
   function renderSettings() {
     var p = D.clear(panel('settings'));
     var s = S.settings;
-    var f = ui.form || (ui.form = { provider: s.upstream.provider, url: s.upstream.url || '', fallbackRouter: s.upstream.fallbackRouter, who: S.config.pause.who, maxMinutes: S.config.pause.maxMinutes, forever: S.config.pause.forever, outage: S.config.notify.outage, weekly: S.config.notify.weekly, outageUsers: S.config.notify.outageUsers, blockForeignDns: s.blockForeignDns === true, homeInternet: s.homeInternet !== false });
+    var f = ui.form || (ui.form = { provider: s.upstream.provider, url: s.upstream.url || '', fallbackRouter: s.upstream.fallbackRouter, who: S.config.pause.who, maxMinutes: S.config.pause.maxMinutes, forever: S.config.pause.forever, outage: S.config.notify.outage, weekly: S.config.notify.weekly, outageUsers: S.config.notify.outageUsers, blockForeignDns: s.blockForeignDns === true, homeInternet: s.homeInternet !== false, children: S.config.pause.children, pages: { allow: !s.pages || s.pages.allow, recent: !s.pages || s.pages.recent, who: S.config.pages.who, longest: S.config.pages.longest, ask: S.config.pages.ask } });
     var on = s.enabled;
     p.appendChild(el('div', { class: 'card' }, [D.row(T(on ? 'se.on_title' : 'se.off_title'), T(on ? 'se.on_hint' : 'se.off_hint'), on
       ? btn(T('se.switch_off'), 'btn-danger btn-sm', function (ev) {
@@ -701,8 +737,11 @@
       el('div', { class: 'fg' }, [el('span', { class: 'lbl', text: T('se.who') }), el('div', { class: 'radios' }, [who('admins', T('se.who_admins'), T('se.who_admins_hint')), who('all', T('se.who_all'), T('se.who_all_hint')), who('profile', T('se.who_profile'), perProfile)])]),
       grid([el('div', { class: 'fg s4' }, [el('label', { for: 'dn-se-max', text: T('se.max') }), max]),
         el('div', { class: 'fg s8' }, [el('span', { class: 'lbl', text: T('se.forever') }), D.row(T('se.forever_switch'), T('se.forever_hint'), D.sw(f.forever, function (v) { f.forever = v; }, T('se.forever_switch')), 'flat')])]),
+      D.row(T('se.children'), T('se.children_hint'), D.sw(f.children, function (v) { f.children = v; }, T('se.children')), 'flat'),
       hint(T('se.pause_hint')),
     ]);
+    // "Einzelne Seiten erlauben" (GateControl with settings.pages)
+    var c7 = s.pages ? pagesCard(f.pages) : null;
     // "Umgehung erschweren": foreign DNS servers and DNS over TLS — the state comes from GateControl's firewall rules
     var fd = S.status.foreignDns || { enabled: false, active: false, devices: 0, error: null };
     var fdTag = null;
@@ -724,13 +763,13 @@
         : T('se.home_not_shared'))),
       (S.homes || []).length ? el('div', {}, [btn(T('se.home_open'), 'btn-sm', function () { show('profiles'); }, 'home')]) : null,
     ]);
-    p.appendChild(grid([c1, c4, c5, c6, c3]));
+    p.appendChild(grid([c1, c4, c5, c6, c7, c3].filter(Boolean)));
     var save = btn(T('common.save'), 'btn-primary', function () {
       var up = { provider: f.provider, fallbackRouter: f.fallbackRouter };
       if (f.provider === 'custom') up.url = f.url.trim();
-      busy(save, D.api('PUT', 'admin/settings', { upstream: up, blockForeignDns: f.blockForeignDns, homeInternet: f.homeInternet }).then(function (r) {
+      busy(save, D.api('PUT', 'admin/settings', { upstream: up, blockForeignDns: f.blockForeignDns, homeInternet: f.homeInternet, ...(s.pages ? { pages: { allow: f.pages.allow, recent: f.pages.recent } } : {}) }).then(function (r) {
         merge(r);
-        return D.api('PUT', 'admin/config', { pause: { who: f.who, maxMinutes: f.maxMinutes, forever: f.forever }, notify: { outage: f.outage, outageUsers: f.outageUsers, weekly: f.weekly } });
+        return D.api('PUT', 'admin/config', { pause: { who: f.who, maxMinutes: f.maxMinutes, forever: f.forever, ...(f.children !== S.config.pause.children ? { children: f.children } : {}) }, pages: { who: f.pages.who, longest: f.pages.longest, ask: f.pages.ask }, notify: { outage: f.outage, outageUsers: f.outageUsers, weekly: f.weekly } });
       }).then(function (r) { merge(r); ui.form = null; D.toast(T('common.saved')); render(); return refresh(); }));
     });
     p.appendChild(el('div', { class: 'dn-savebar' }, [btn(T('common.discard'), 'btn-ghost', function () { ui.form = null; renderSettings(); }), save]));

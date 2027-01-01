@@ -95,6 +95,39 @@ keinen Peer (und im Portal), für **alle VPN-Geräte der Person**.
 * `today`: die Zeiten des Profils, die heute gelten („Zeiten heute“); `categories`: `social`, `games`, `video`.
 * `manage`: Administrator oder Elternteil – `GET people` liefert etwas.
 
+### Einzelne Seiten (`status.pages`, `pages/…`, seit 1.3.0)
+
+`status.pages` ist `null`, wenn es das hier nicht gibt (älteres GateControl, ausgeschaltet, Filter läuft nicht); fehlt das Feld, ist das
+Plugin älter. Dann nichts anzeigen. Sonst:
+
+```json
+{
+  "mode": "allow", "reason": null, "recent": true, "danger": false,
+  "choices": [{ "for": 15, "minutes": 15 }, { "for": 60, "minutes": 60 }, { "for": "morning", "until": "2026-11-04T06:00:00.000Z" }],
+  "running": [{ "id": 7, "domain": "bezahlen.shop.example", "peerId": 14, "device": "Marcs Handy", "since": "…", "until": "…", "remainingSeconds": 3480, "danger": false, "by": { "userId": 2, "name": "Marc" }, "byMe": true }],
+  "asks": [], "inbox": [], "children": [{ "userId": 4, "name": "Lea", "devices": [{ "peerId": 21, "name": "Leas Handy" }], "running": [] }]
+}
+```
+
+* `mode`: `"allow"` (selbst erlauben) | `"ask"` (Kind: fragen) | `null` mit `reason` `admins_only` | `profile` | `children` | `not_filtered` |
+  `no_device`. `danger: true`: Admin, darf für das eigene Gerät auch eine als gefährlich gemeldete Seite öffnen (nach Warnung).
+* `asks`: eigene Fragen von heute, `inbox`: offene Fragen der Kinder (nur Eltern). Eine Frage: `{ id, domain, list, state: "open" | "allowed" |
+  "denied" | "expired", at, expiresAt, device: { peerId, name } | null, userId, name, by: { userId, name } | null, until }`.
+
+| Aufruf | Antwort |
+|---|---|
+| `GET pages/recent?peerId` | `{ device, entries: [{ domain, agoSeconds, list, danger, can, asked }] }` – nur das eigene Gerät. `can`: `allow` \| `ask` \| `danger` (Admin, mit Warnung) \| `no` \| `wait` (Liste lädt noch). `asked`: Zustand der eigenen Frage \| `null`. Nicht speichern |
+| `POST pages/check { domain, peerId? }` | `{ page: { domain, blocked, reason, list, danger, alwaysBlocked, can, device } }` – `domain` darf eine ganze Adresse sein |
+| `POST pages/allow { domain, peerId?, for, danger? }` | `{ grant, status }` – `for`: `15` \| `60` \| `"morning"`. `danger: true`: 15 Minuten, `for` entfällt. `grant.stronger` ≠ `null`: erlaubt, aber Zeit oder Pause sperrt noch |
+| `POST pages/end { id }` | `{ ended, status }` |
+| `POST pages/ask { domain, peerId? }` | `{ ask, status }` |
+| `POST pages/answer { id, allow, for? }` | `{ ask, stronger, status }` – ohne `for` 1 Stunde |
+
+`peerId` fehlt: das fragende Gerät; ohne Gerät nur, wenn die Person genau eines hat (sonst 400 `invalid`, `detail: "peerId"`). Fremdes
+antwortet wie Unbekanntes: 404. Weitere Fehler: 409 `pages_off`, `page_limit`, `no_parents`, `ask_denied_today`, `ask_answered`,
+`ask_expired`; 429 `ask_limit`; 403 `page_dangerous`, `page_always_blocked`, `page_not_allowed` (mit `reason`), `page_too_long`; 400
+`page_suffix`. Mitteilung an die Eltern: Thema `page_ask`, Knöpfe `callback` `page_allow` / `page_deny` und „Ansehen“.
+
 ### `POST pause`
 
 Body: genau eines von `{ "minutes": 30 }`, `{ "forever": true }`, `{ "extend": 30 }` (ab dem Ende der laufenden

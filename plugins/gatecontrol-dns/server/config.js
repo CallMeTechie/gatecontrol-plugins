@@ -10,6 +10,7 @@ const { fail } = require('./util');
 const KEY = 'dns.config';
 const STATE_KEY = 'dns.state';
 const MAX_MINUTES = [5, 30, 60, 240];
+const PAGE_LONGEST = [15, 60, 'morning'];
 const DEFAULTS = Object.freeze({
   setupDone: false,          // the set-up dialog was finished or put off ("Später")
   pause: Object.freeze({
@@ -17,7 +18,11 @@ const DEFAULTS = Object.freeze({
     maxMinutes: 60,          // the longest duration for users (5 | 30 | 60 | 240)
     forever: false,          // "Bis ich wieder einschalte" also for users
     profiles: Object.freeze({}), // profile id → false: members of this profile may not suspend (only with who 'profile')
+    children: false,         // 1.3.0: with who 'all', may children of the family suspend for themselves? (until then they could)
   }),
+  // 1.3.0: a single page for a while. who: 'adults' (children ask) | 'admins' | 'profile'; longest: 15 | 60 | 'morning';
+  // ask: children may ask their parents. On/off and "zuletzt gesperrt" are GateControl's own settings (pages.allow / recent)
+  pages: Object.freeze({ who: 'adults', longest: 'morning', ask: true, profiles: Object.freeze({}) }),
   logView: 'admins',         // who sees the query log: 'admins' | 'own' (users see their own devices in the portal)
   // outage: administrators; outageUsers: also the people whose VPN devices are filtered ("Filter ausgefallen")
   notify: Object.freeze({ outage: true, outageUsers: false, weekly: false }),
@@ -28,15 +33,26 @@ function normalise(v) {
   const r = v && typeof v === 'object' ? v : {};
   const p = r.pause && typeof r.pause === 'object' ? r.pause : {};
   const n = r.notify && typeof r.notify === 'object' ? r.notify : {};
-  const profiles = {};
-  if (p.profiles && typeof p.profiles === 'object') for (const [id, on] of Object.entries(p.profiles)) if (ID_RE.test(id) && on === false) profiles[id] = false;
+  const g = r.pages && typeof r.pages === 'object' ? r.pages : {};
+  const locked = (v2) => {
+    const out = {};
+    if (v2 && typeof v2 === 'object') for (const [id, on] of Object.entries(v2)) if (ID_RE.test(id) && on === false) out[id] = false;
+    return out;
+  };
   return {
     setupDone: r.setupDone === true,
     pause: {
       who: ['admins', 'all', 'profile'].includes(p.who) ? p.who : DEFAULTS.pause.who,
       maxMinutes: MAX_MINUTES.includes(p.maxMinutes) ? p.maxMinutes : DEFAULTS.pause.maxMinutes,
       forever: p.forever === true,
-      profiles,
+      profiles: locked(p.profiles),
+      children: p.children === true,
+    },
+    pages: {
+      who: ['adults', 'admins', 'profile'].includes(g.who) ? g.who : DEFAULTS.pages.who,
+      longest: PAGE_LONGEST.includes(g.longest) ? g.longest : DEFAULTS.pages.longest,
+      ask: g.ask !== false,
+      profiles: locked(g.profiles),
     },
     logView: r.logView === 'own' ? 'own' : 'admins',
     notify: { outage: n.outage !== false, outageUsers: n.outageUsers === true, weekly: n.weekly === true },
@@ -52,6 +68,15 @@ async function read(gc, key) {
 
 const load = async (gc) => normalise(await read(gc, KEY));
 
+/** { <profile id>: true | false } from the settings page: only what is locked is kept. */
+function setProfiles(target, x, detail) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) throw fail('invalid', { detail });
+  for (const [id, on] of Object.entries(x)) {
+    if (!ID_RE.test(id) || typeof on !== 'boolean') throw fail('invalid', { detail });
+    if (on) delete target[id]; else target[id] = false;
+  }
+}
+
 /** A change from the settings page: only known keys, each checked. */
 async function save(gc, patch) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw fail('invalid');
@@ -66,13 +91,16 @@ async function save(gc, patch) {
         if (f === 'who') { if (!['admins', 'all', 'profile'].includes(x)) throw fail('invalid', { detail: 'pause.who' }); next.pause.who = x; } else if (f === 'maxMinutes') {
           if (!MAX_MINUTES.includes(x)) throw fail('invalid', { detail: 'pause.maxMinutes' });
           next.pause.maxMinutes = x;
-        } else if (f === 'forever') { if (typeof x !== 'boolean') throw fail('invalid', { detail: 'pause.forever' }); next.pause.forever = x; } else if (f === 'profiles') {
-          if (!x || typeof x !== 'object' || Array.isArray(x)) throw fail('invalid', { detail: 'pause.profiles' });
-          for (const [id, on] of Object.entries(x)) {
-            if (!ID_RE.test(id) || typeof on !== 'boolean') throw fail('invalid', { detail: 'pause.profiles' });
-            if (on) delete next.pause.profiles[id]; else next.pause.profiles[id] = false;
-          }
+        } else if (f === 'forever' || f === 'children') { if (typeof x !== 'boolean') throw fail('invalid', { detail: 'pause.' + f }); next.pause[f] = x; } else if (f === 'profiles') {
+          setProfiles(next.pause.profiles, x, 'pause.profiles');
         } else throw fail('invalid', { detail: 'pause.' + f });
+      }
+    } else if (k === 'pages') {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) throw fail('invalid', { detail: k });
+      for (const [f, x] of Object.entries(v)) {
+        if (f === 'profiles') { setProfiles(next.pages.profiles, x, 'pages.profiles'); continue; }
+        if (!(f === 'who' ? ['adults', 'admins', 'profile'].includes(x) : (f === 'longest' ? PAGE_LONGEST.includes(x) : f === 'ask' && typeof x === 'boolean'))) throw fail('invalid', { detail: 'pages.' + f });
+        next.pages[f] = x;
       }
     } else if (k === 'notify') {
       if (!v || typeof v !== 'object' || Array.isArray(v)) throw fail('invalid', { detail: k });
@@ -89,9 +117,9 @@ async function save(gc, patch) {
 /** Forget the switches of profiles that are gone. */
 async function prune(gc, profileIds) {
   const cur = await load(gc);
-  const gone = Object.keys(cur.pause.profiles).filter((id) => !profileIds.includes(id));
-  if (!gone.length) return cur;
-  for (const id of gone) delete cur.pause.profiles[id];
+  let gone = 0;
+  for (const m of [cur.pause.profiles, cur.pages.profiles]) for (const id of Object.keys(m)) if (!profileIds.includes(id)) { delete m[id]; gone++; }
+  if (!gone) return cur;
   await gc.settings.set(KEY, cur);
   return cur;
 }
@@ -102,4 +130,10 @@ async function loadState(gc) {
 }
 const saveState = (gc, s) => gc.settings.set(STATE_KEY, s);
 
-module.exports = { load, save, prune, normalise, loadState, saveState, DEFAULTS, KEY, STATE_KEY, MAX_MINUTES };
+/** Was it ever decided whether children may suspend (stored by 1.3.0 or newer)? */
+async function childrenDecided(gc) {
+  const r = await read(gc, KEY);
+  return !!(r && r.pause && typeof r.pause.children === 'boolean');
+}
+
+module.exports = { load, save, childrenDecided, PAGE_LONGEST, prune, normalise, loadState, saveState, DEFAULTS, KEY, STATE_KEY, MAX_MINUTES };

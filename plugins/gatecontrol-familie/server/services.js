@@ -43,7 +43,8 @@
 //                   presence/watch. No place, no coordinate — only the numbers: Android allows an app 100
 //                   watched places, and „Notizen & Aufgaben“ hands its phone only what is left.
 //                   Codes: invalid, not_member, forbidden.
-//   family_roles    {} → { ok: true, parents: [userId], children: [userId] }   (1.9.0) who the parents and
+//   family_roles    {} → { ok: true, parents: [userId], children: [userId], adults: [userId] }   (1.9.0; 1.34.0: adults =
+//                   the children who are 18 or older, also for gatecontrol-dns) who the parents and
 //                   the children of the family are (never a wall tablet) — the Messenger's door requests
 //                   („Eltern fragen“); 1.13.2: also for GateDrop (callers gatecontrol-messenger, gatecontrol-gatedrop).
 //                   Transitional since 1.15.0: on GateControl ≥ 1.200.0 the family is also the GateControl group
@@ -328,7 +329,7 @@ async function geofences(gc, cfg, payload, user) {
 
 async function familyRoles(gc, cfg) {
   const fam = await family(gc, cfg);
-  return { ok: true, parents: members.parents(fam).map((m) => m.userId), children: members.children(fam).map((m) => m.userId) };
+  return { ok: true, parents: members.parents(fam).map((m) => m.userId), children: members.children(fam).map((m) => m.userId), adults: members.children(fam).filter((m) => m.adult).map((m) => m.userId) };
 }
 
 // ─── rule_event (1.12.0) ────────────────────────
@@ -408,7 +409,7 @@ const HANDLERS = {
  * Drive (1.15.3) and Mail (1.15.4); calendar_range only Mail (1.16.0).
  */
 const CALLERS = {
-  rule_event: [school.SCHULE], school_day_end: [school.SCHULE], family_roles: [CALLER, 'gatecontrol-gatedrop'], wall_wifi: [wifi.VAULT],
+  rule_event: [school.SCHULE], school_day_end: [school.SCHULE], family_roles: [CALLER, 'gatecontrol-gatedrop', 'gatecontrol-dns'], wall_wifi: [wifi.VAULT],
   // 1.15.3: Drive's deadlines, 1.15.4: Mail's dates and deadlines (both for the person of the call only)
   calendar_add: [CALLER, DRIVE, MAIL],
   // 1.16.0: the family calendar in Mail's calendar (read only, the person of the call)

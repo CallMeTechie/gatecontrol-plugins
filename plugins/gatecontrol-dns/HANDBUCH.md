@@ -1,4 +1,4 @@
-<!-- version: 1.2.0 -->
+<!-- version: 1.3.0 -->
 # DNS-Schutz
 
 ## Was das Plugin kann
@@ -6,6 +6,7 @@
 - **Werbung, Tracker und Schadseiten sperren** – für alle Geräte, die über das VPN von GateControl ins Internet gehen. Der Server filtert selbst; es braucht kein zweites Gerät und kein Pi-hole.
 - **Listen aus dem Katalog** von GateControl: Werbung & Tracker, Schadsoftware & Betrug, Inhalte für Erwachsene, Glücksspiel. Dazu eigene Einträge **„Immer erlaubt“** und **„Immer gesperrt“**.
 - **Profile** für Gruppen, Personen und einzelne Geräte – mit eigenen Listen, Sicherer Suche und Zeiten (z. B. abends keine sozialen Netzwerke).
+- **Eine einzelne Seite für kurze Zeit erlauben**, ohne den Schutz auszuschalten. Kinder fragen ihre Eltern.
 - **Unterbrechen**: den Schutz für ein paar Minuten ausschalten, wenn eine Seite nicht geht – in der Android-App, der Windows-App und im Portal. Er schaltet sich von selbst wieder ein.
 - **„Domain prüfen“** zeigt, ob und warum eine Adresse für ein Gerät gesperrt ist.
 - **Abfrageprotokoll** (abschaltbar, nach der Installation aus) und Zähler: Anfragen, gesperrt, Top gesperrte Domains.
@@ -121,6 +122,32 @@ Die Karte zeigt den Zustand: „aktiv für N Geräte“, „ruht“ oder einen F
 
 > **Hinweis:** Ein Gerät mit fest eingetragenem „Privatem DNS“ löst keine Namen mehr auf. Stelle es auf „Automatisch“ oder nimm das Gerät aus.
 
+### Eine einzelne Seite erlauben {#seiten}
+
+Geht eine Seite nicht, gibst du nur sie für kurze Zeit frei. Der übrige Schutz bleibt an.
+
+1. Öffne im Portal den Tab **„DNS-Schutz“**. Unter **„Eine Seite geht nicht?“** steht, was auf deinem Gerät in den letzten 10 Minuten gesperrt wurde. Oft ist es eine Nebenadresse, zum Beispiel für die Bezahlung oder für Bilder.
+2. Tippe auf **„Erlauben“** und wähle 15 Minuten, 1 Stunde oder bis morgen 7 Uhr. Steht die Adresse nicht dabei, gib sie ein und tippe auf „Prüfen“.
+3. Lade die Seite neu. Geht sie nicht gleich, warte eine Minute.
+
+Die Freigabe gilt für diese Adresse mit allem darunter, nur für dieses Gerät, und endet von selbst. Unter **„Vorübergehend erlaubt“** siehst du die Restzeit und kannst sie beenden.
+
+**Was nicht geht oder stärker ist:**
+
+- Zeiten des Profils und „Internet pausiert“ gelten immer weiter.
+- Seiten der Liste „Schadsoftware & Betrug“ kann nur ein Admin erlauben, nur für ein eigenes Gerät und 15 Minuten lang, nach einer Warnung. Unter einer erlaubten Seite bleiben sie gesperrt.
+- Was unter „Immer gesperrt“ steht, kann nur ein Admin erlauben.
+- Ganze Endungen wie .com oder co.uk lassen sich nicht erlauben. Höchstens zehn Seiten je Gerät zugleich.
+- Nach dem Ende kann eine schon offene Seite noch kurz weiterlaufen.
+
+**Kinder fragen ihre Eltern.** Kinder der Familie sehen „Fragen“ statt „Erlauben“. Die Eltern bekommen eine Mitteilung mit der einen Adresse und antworten mit „1 Std. erlauben“ oder „Ablehnen“, oder im Portal mit anderer Dauer. Wer zuerst antwortet, entscheidet. Nach zwei Stunden ohne Antwort endet die Frage. Nach einem Nein kann das Kind am selben Tag nicht noch einmal nach dieser Seite fragen, insgesamt höchstens zehnmal am Tag. Wer laut Familie 18 oder älter ist, gilt als erwachsen.
+
+**Wer sieht was?** Zuletzt Gesperrtes sieht nur die Person selbst, weder Eltern noch Admins. Es steht nur im Arbeitsspeicher und verschwindet nach 10 Minuten. Eltern sehen die gefragte Adresse und was für ihre Kinder erlaubt ist. Admins sehen in den Einstellungen, für wen wie viele Seiten erlaubt sind, aber nicht welche. Ist das Abfrageprotokoll an, steht dort wie bisher jede Abfrage.
+
+**Fernseher und andere Geräte ohne Person** kann nur ein Admin freigeben, über die Adresse.
+
+Der Admin schaltet das unter **Einstellungen › „Einzelne Seiten erlauben“** ein oder aus und legt fest, wer es darf, wie lange höchstens und ob zuletzt Gesperrtes gezeigt wird.
+
 ### In den Apps und im Portal
 
 - **Android- und Windows-App:** Zustand, Zähler und Unterbrechen für das eigene Gerät.
@@ -136,7 +163,7 @@ Ist das Internet einer Person pausiert (Familie), zeigt das Portal „Internet p
 
 **Wer darf unterbrechen?**
 
-- **Jeder** für die eigenen Geräte.
+- **Erwachsene** für die eigenen Geräte. Kinder der Familie nur, wenn der Admin es unter „Unterbrechen“ erlaubt (ab Werk aus); sonst fragen sie nach einzelnen Seiten.
 - **Admins** für alle – auf der Einstellungsseite für alle VPN-Geräte auf einmal.
 - **Eltern** auch für die Mitglieder ihrer Familie (Plugin Familie), aber nie für Admins.
 
@@ -156,7 +183,7 @@ Wieder einschalten darf jeder für die eigenen Geräte. Eine Unterbrechung für 
 Sieh im Reiter „Geräte“ nach. „Eigener DNS“: Das Gerät hat einen eigenen DNS-Server eingetragen – entferne ihn unter Peers › Gerät. „Ausgenommen“: über „Profil ändern“ wieder aufnehmen. Auch „Privates DNS“ in Android oder ein Browser mit eigenem DNS umgeht den Filter – dagegen hilft [„Fremden DNS und DoT sperren“](#umgehung), nicht aber gegen DNS über HTTPS.
 
 **Eine Seite geht nicht mehr.**
-„Domain prüfen“ nennt die Liste oder den Eintrag. Mit „Für alle erlauben“ legst du eine Ausnahme an. Für den Moment hilft „Unterbrechen“.
+„Domain prüfen“ nennt die Liste oder den Eintrag. Mit „Für alle erlauben“ legst du eine Ausnahme an. Für den Moment hilft es, [nur diese Seite zu erlauben](#seiten).
 
 **In der Übersicht steht „Rückfall“.**
 Der Filter-Dienst antwortet nicht; die Geräte laufen ungefiltert. Der Server versucht es alle 2 Sekunden erneut. „Filter-Dienst neu starten“ hilft, wenn er hängt.
@@ -178,6 +205,12 @@ Auf dem Gerät ist ein fester Anbieter als „Privates DNS“ eingetragen. Stell
 
 **„Im Heimnetz gibt es schon ein Profil mit diesem Namen“.**
 Verbinde mit dem vorhandenen Heimnetz-Profil, statt es neu anzulegen – oder gib dem Profil erst einen anderen Namen.
+
+## Neu in 1.3.0
+
+- **Eine Seite für kurze Zeit erlauben:** nur diese, nur für ein Gerät, der übrige Schutz bleibt an.
+- **Kinder fragen ihre Eltern** nach einer Seite; die Eltern antworten in der Mitteilung oder im Portal.
+- **Geändert: Kinder können den Schutz nicht mehr selbst unterbrechen.** Bisher konnten sie damit den ganzen Schutz und ihre Zeiten abschalten. Zurückstellen: Übersicht › „Wieder erlauben“ oder Einstellungen › „Unterbrechen“. „Nur Admins“ und „Je Profil“ bleiben, wie sie sind. Was gerade unterbrochen ist, läuft weiter.
 
 ## Neu in 1.2.0
 
