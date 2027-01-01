@@ -171,7 +171,7 @@ async function until(what, fn, ms = 30000) {
 function frame(host, user, lang = 'de') {
   const calls = [];
   const saved = [];
-  const ctl = { holdSync: false, held: [] }; // holdSync: GET sync answers wait until released (ctl.held)
+  const ctl = { holdSync: false, held: [], answer: null }; // answer(method, path, data, body): changes an answer on its way; holdSync: GET sync answers wait until released (ctl.held)
   const gc = {
     call(method, p, body) {
       calls.push({ method, path: p, body });
@@ -180,6 +180,7 @@ function frame(host, user, lang = 'de') {
       const wire = body === undefined || body === null ? null : JSON.parse(JSON.stringify(body));
       const go = () => host.request({ method, path: pathPart, query, body: wire, user: { ...user, portal: true, loggedIn: true }, lang }).then((r) => {
         const data = JSON.parse(JSON.stringify(r.json));
+        if (ctl.answer) ctl.answer(method, pathPart, data, body);
         if (r.status >= 200 && r.status < 300) return data;
         throw Object.assign(new Error(data.error || 'HTTP ' + r.status), { status: r.status, data });
       });
@@ -355,9 +356,10 @@ function fastKdf(kdf) {
 }
 
 /** The portal tab of `user`, set up through the page and open → { w, doc, f, PW, kdf } */
-async function openPortal(host, user) {
+async function openPortal(host, user, answer = null) {
   const html = (await host.render({ view: 'portal', lang: 'de', user: { ...user, portal: true, loggedIn: true } })).html;
   const f = frame(host, user);
+  f.ctl.answer = answer;
   const w = createWindow(html, f.gc);
   const doc = w.document;
   const kdf = { started: 0, finished: 0 };
@@ -1711,5 +1713,45 @@ test('smoke (1.8.1): a key of a vault this tab cannot place — readable, nothin
     assert.equal((await sync()).vaults.find((v) => v.id === own.id).keyRev, 2);
     navTo(doc, 'Persönlich');
     await refused('Neu 2', 'den diese Seite nicht zuordnen kann');
+  });
+});
+
+test('smoke (1.8.1): a vault made in this tab, and one listed again, keep the key this tab knows', async () => {
+  await withHost({}, async (host) => {
+    const { VC } = loadUi();
+    const other = VC.newVaultKey();
+    let key = null;
+    const change = (v) => Object.assign(v, { sealedKey: VC.sealKey(other, key), nameEnc: VC.encryptName(other, v.id, 'Persönlich'), keyRev: 2, pending: null });
+    // from the first list on, after the account was made: another key for the personal vault
+    let on = (v) => { if (v.kind === 'personal') change(v); };
+    const { doc, f } = await openPortal(host, ANNA, (method, p, data) => {
+      if (data.account && data.account.publicKey) key = data.account.publicKey;
+      if (p === 'sync') for (const v of data.vaults || []) on(v);
+    });
+    const detail = doc.getElementById('vp-detail');
+    const sentWithOther = () => f.calls.filter((c) => c.method === 'POST' && c.path === 'items').flatMap((c) => c.body.items)
+      .filter((i) => { try { VC.decryptItem(other, { ...i, rev: i.baseRev + 1 }); return true; } catch { return false; } }).length;
+    const tryNote = async (titel) => {
+      doc.getElementById('vp-new').click();
+      doc.querySelectorAll('.vp-type').find((b) => b.lastChild.textContent === 'Notiz').click();
+      type(detail.querySelectorAll('.vp-field').find((x) => x.firstChild && x.firstChild.textContent === 'Titel').querySelectorAll('input')[0], titel);
+      byText(doc, 'button', 'Speichern').click();
+      await until('answer ' + titel, () => (text(doc.getElementById('vp-toast')) + text(detail)).includes('den diese Seite nicht zuordnen kann'));
+      byText(doc, 'button', 'Abbrechen').click();
+      doc.getElementById('vp-toast').textContent = '';
+      assert.equal(sentWithOther(), 0, titel);
+    };
+    await tryNote('Eins');
+    // another personal vault instead of it
+    const real = f.calls.find((c) => c.method === 'POST' && c.path === 'account').body.personal.id;
+    on = (v) => { if (v.id === real) { v.id = VC.newId(); change(v); } };
+    navTo(doc, 'Persönlich');
+    doc.getElementById('vp-new').click();
+    doc.querySelectorAll('.vp-type').find((b) => b.lastChild.textContent === 'Notiz').click();
+    type(detail.querySelectorAll('.vp-field').find((x) => x.firstChild && x.firstChild.textContent === 'Titel').querySelectorAll('input')[0], 'Zwei');
+    byText(doc, 'button', 'Speichern').click();
+    await until('synced', () => f.calls.at(-1).path.startsWith('sync'));
+    for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 15));
+    assert.equal(sentWithOther(), 0);
   });
 });
