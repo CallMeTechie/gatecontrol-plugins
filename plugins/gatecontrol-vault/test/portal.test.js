@@ -119,8 +119,8 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
   assert.ok(texts.de['p.session_note'].includes('5 Minuten'));
 });
 
-test('plugin.json 1.8.1: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
-  assert.equal(manifest.version, '1.8.1');
+test('plugin.json 1.8.2: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
+  assert.equal(manifest.version, '1.8.2');
   assert.match(manifest.description.de, /API-Keys/);
   assert.match(manifest.description.en, /API keys/);
   assert.equal(manifest.gatecontrol, '>=1.197.0', 'the Wi-Fi share on the portal start page needs tiles with qr / secret / until (1.197.0); GC.scanQr (1.196.0) is feature-detected');

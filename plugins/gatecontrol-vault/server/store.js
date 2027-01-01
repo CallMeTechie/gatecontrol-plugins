@@ -70,9 +70,18 @@ function noteStart(gc) {
 
 const epochOf = async (gc) => ((await one(gc, 'SELECT epoch FROM starts ORDER BY id DESC LIMIT 1')) || {}).epoch || null;
 
+/**
+ * The vault ends for `userId`, or for every member (null): noted for their apps (migrations/004_endings.sql). Before the
+ * members go, in the same transaction.
+ */
+async function endFor(gc, now, vaultId, userId = null) {
+  await run(gc, `INSERT INTO endings (user_id, vault_id, created, at) SELECT m.user_id, m.vault_id, v.created_at, ? FROM members m JOIN vaults v ON v.id = m.vault_id
+    WHERE m.vault_id = ?${userId === null ? '' : ' AND m.user_id = ?'} ON CONFLICT (user_id, vault_id, created) DO UPDATE SET at = excluded.at`, userId === null ? [now, vaultId] : [now, vaultId, userId]);
+}
+
 /** A line in the event log — what happened, never content (detail: e.g. where and how long a Wi-Fi share runs). */
 function event(gc, at, userId, action, vaultId, itemId, detail) {
   return run(gc, 'INSERT INTO events (at, user_id, action, vault_id, item_id, detail) VALUES (?, ?, ?, ?, ?, ?)', [at, userId, action, vaultId || null, itemId || null, detail || null]);
 }
 
-module.exports = { tx, all, one, run, marks, nextSeq, currentSeq, noteStart, epochOf, event };
+module.exports = { tx, all, one, run, marks, nextSeq, currentSeq, noteStart, epochOf, endFor, event };
