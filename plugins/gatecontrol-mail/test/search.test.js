@@ -18,6 +18,7 @@ const path = require('node:path');
 const { withMail, ANNA, MARC } = require('./helpers');
 const cost = require('../../../tools/testing/sql-cost');
 const search = require('../server/search');
+const rowOf = (gc, id) => gc.db.get('SELECT * FROM messages WHERE id = ?', [id]).then((r) => r.row);
 
 /** The administrator switches the full-text search on (Einstellungen › „Volltextsuche“; it is off unless chosen). */
 async function switchOn(c) {
@@ -129,7 +130,7 @@ test('der Index folgt den Mails: Text kommt später, Anriss ändert sich, Text w
   assert.deepEqual((await find(c, 'Zebrafink1')).items.map((m) => m.subject), ['Rundbrief 1']);
   assert.equal(await ftsCount(c, 'Zebrafink'), 3);
   // a new text for a mail (loaded again)
-  await mailstore.setBody(host.gc, rows[1].id, { html: null, text: 'Jetzt steht hier Paradiesvogel', images: [], trackers: 0 }, Date.now());
+  await mailstore.setBody(host.gc, await rowOf(host.gc, rows[1].id), { html: null, text: 'Jetzt steht hier Paradiesvogel', images: [], trackers: 0 }, Date.now());
   assert.deepEqual(ids(await find(c, 'Zebrafink1')), []);
   assert.deepEqual(ids(await find(c, 'paradiesvogel')), [rows[1].id]);
   // the quota takes the text away (mailstore.evict deletes the row of bodies): found by the subject, no longer by the text — as with LIKE
@@ -257,7 +258,7 @@ test('sehr langer Text: bis 100 000 Zeichen im Index, der Rest wie bisher — ge
   assert.equal(await search.pending(host.gc), 0);
   assert.equal((await find(c, 'Protokoll')).index.state, 'ready');
   // a shorter text for it: all of it in the index
-  await require('../server/mailstore').setBody(host.gc, long, { html: null, text: 'nur noch kurz mit Schlusswort-Omega', images: [], trackers: 0 }, Date.now());
+  await require('../server/mailstore').setBody(host.gc, await rowOf(host.gc, long), { html: null, text: 'nur noch kurz mit Schlusswort-Omega', images: [], trackers: 0 }, Date.now());
   assert.equal((await c.db('SELECT fts FROM messages WHERE id = ?', [long]))[0].fts, 1);
   assert.deepEqual(ids(await find(c, 'Anfangswort-Alpha')), [short]);
 }));

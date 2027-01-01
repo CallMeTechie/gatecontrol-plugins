@@ -408,6 +408,9 @@ function schedule(gc, id, at) {
   timers.set(id, tm);
 }
 
+/** The account of mail row `m`, one of the person of draft `d`. */
+const accountFor = (gc, d, m) => store.one(gc, 'SELECT * FROM accounts WHERE id = ? AND user_id = ?', [m.account_id, d.user_id]);
+
 /**
  * The draft's message for gc.mail.smtp.send / graph.send (attachments as media of the plugin; links into the text).
  * skip(x): attachments that do not go as files (the ones Graph's own forward carries itself).
@@ -418,14 +421,14 @@ async function messageOf(gc, d, a, skip = () => false) {
   for (const x of atts.filter((y) => !y.as_link && !skip(y))) {
     let mediaId = x.media_id;
     if (x.kind === 'message') {
-      const accountFor = (m) => store.one(gc, 'SELECT * FROM accounts WHERE id = ? AND user_id = ?', [m.account_id, d.user_id]);
-      const src = await originals.source(gc, d, x, async (m) => { await engine.loadBody(gc, await accountFor(m), m); });
-      const acc = src ? await accountFor(src.m) : null;
+      const src = await originals.source(gc, d, x, async (m) => { await engine.loadBody(gc, await accountFor(gc, d, m), m); });
+      const acc = src ? await accountFor(gc, d, src.m) : null;
       if (!acc) throw fail('attachment_gone', { attachmentId: x.id, name: x.name });
       const { m, att } = src;
       let got;
       try { got = await engine.attachment(gc, acc, m, att); } catch (e) {
         if (e && e.code === 'attachment_removed') throw fail('attachment_blocked', { attachmentId: x.id, name: x.name });
+        if (e && e.code === 'not_found') throw fail('attachment_gone', { attachmentId: x.id, name: x.name });
         throw e;
       }
       sendable(got.scan, x);
@@ -463,6 +466,13 @@ async function filesReadable(gc, files) {
   if (!(await storage.readable(gc, files.map((f) => f.mediaId)))) throw fail('storage_unavailable');
 }
 
+/** A folder its server numbered anew (imap.js openSame): read it again, the next try finds the mail there. */
+async function readAgain(gc, folderId) {
+  const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
+  const a = f ? await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [f.account_id]) : null;
+  if (a) engine.syncOne(gc, a, f).catch(() => {});
+}
+
 /** Send outbox entry `id` now. */
 async function sendOne(gc, id) {
   const o = await store.one(gc, "SELECT * FROM outbox WHERE id = ? AND state = 'waiting'", [id]);
@@ -480,7 +490,7 @@ async function sendOne(gc, id) {
       const rows = own ? await store.all(gc, "SELECT * FROM draft_atts WHERE draft_id = ? AND kind = 'message' ORDER BY id", [d.id]) : [];
       const carried = new Set();
       for (const x of rows) {
-        const src = await originals.source(gc, d, x, async (m) => { await engine.loadBody(gc, a, m); });
+        const src = await originals.source(gc, d, x, async (m) => { await engine.loadBody(gc, await accountFor(gc, d, m), m); });
         if (src && src.m.id === original.id) carried.add(x.id);
       }
       const fromOriginal = (x) => carried.has(x.id);
@@ -530,6 +540,7 @@ async function sendOne(gc, id) {
     // 1.8.0: an attachment still being checked by the virus scan waits like a storage target that fails
     const later = code === 'storage_unavailable' || code === 'server_full' || code === 'scan_pending';
     const retry = (code === 'unreachable' || code === 'busy' || later) && o.attempts + 1 < RETRIES;
+    if (e && e.extra && e.extra.reason === 'renumbered') await readAgain(gc, e.extra.folderId);
     if (retry) {
       const at = Date.now() + (later ? STORAGE_WAIT_MS : 60000);
       await store.run(gc, "UPDATE outbox SET state = 'waiting', send_at = ?, error = ? WHERE id = ?", [at, code, id]);

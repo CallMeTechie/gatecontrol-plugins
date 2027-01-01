@@ -85,8 +85,8 @@ const DATA_OPS = new Set(['message', 'download', 'append']);
 const TIMED_OPS = ['list', 'status', 'open', 'search', 'fetch', 'flags', 'move', 'copy', 'expunge', 'idle', 'noop', 'message', 'download', 'append'];
 
 const st = new Map();
-const bodies = new Map();   // message id → the load of its body that runs
-const files = new Map();    // attachment id → its download that runs
+const bodies = new Map();   // mail (mailstore.keyFor) → the load of its body that runs
+const files = new Map();    // attachment (keyFor) → its download that runs
 const waited = new Set();   // since 1.5.0: message ids whose prefetch waited for room at GateControl (storage.js)
 const WAITED_MAX = 1000;
 const WAITED_PER_RUN = 5;
@@ -365,7 +365,7 @@ async function backToIdle(gc, a, x) {
   const inbox = await store.one(gc, "SELECT path FROM folders WHERE account_id = ? AND role = 'inbox'", [a.id]);
   if (!inbox) return;
   try {
-    if (x.openPath !== inbox.path) { await x.s.open(inbox.path, { readOnly: false }); x.openPath = inbox.path; }
+    if (x.openPath !== inbox.path) { x.openSt = await x.s.open(inbox.path, { readOnly: false }); x.openPath = inbox.path; }
     await x.s.idle();
   } catch { x.s = null; x.openPath = null; }
 }
@@ -461,8 +461,9 @@ function backoff(x) {
 
 /** Open folder `f` for work (IMAP) — remembers which one is open. */
 async function openFolder(s, x, f, readOnly = false) {
-  if (x.openPath === f.path && !readOnly) return;
-  await s.open(f.path, { readOnly });
+  if (x.openPath === f.path && !readOnly && imap.sameNumbers(f, x.openSt)) return;
+  x.openPath = null;
+  x.openSt = await imap.openSame(s, f, readOnly);
   x.openPath = readOnly ? null : f.path;
 }
 
@@ -501,7 +502,8 @@ async function folderStep(gc, a, s, x, f, o) {
   const budget = o.budget || (o.newest && f.uid_next == null ? FIRST_STEP : undefined);
   const r = await imap.syncFolder(gc, a, s, f, { since: o.since, arrival: o.arrival, reconcile: o.reconcile, budget });
   x.openPath = f.path;
-  return { ...r, more: false };
+  x.openSt = r.st;
+  return { created: r.created, changed: r.changed, more: false };
 }
 
 // the sign-in or the network failed, or the server asks for a pause (Graph 429 / 503): the next folder would fail the
@@ -704,8 +706,10 @@ async function storeParsed(gc, a, m, p, s, x, person) {
     const san = await gc.mail.sanitize(p.html, { images: 'placeholder' });
     html = san.html; images = san.images || []; trackers = san.trackers || 0;
   }
-  await mailstore.setBody(gc, m.id, { html, text: p.text, images, trackers }, now);
-  await mailstore.setAttachments(gc, m.id, p.attachments || [], now);
+  const kept = await mailstore.setBody(gc, m, { html, text: p.text, images, trackers }, now);
+  await mailstore.setAttachments(gc, m, p.attachments || [], now);
+  // gone while it was fetched: nothing of it stays
+  if (kept == null) return;
   // invitations (1.2.0): the calendar parts of gc.mail ≥ 1.219.0, Microsoft's event messages — never fail the mail
   try {
     const invites = require('./invites');
@@ -720,7 +724,7 @@ async function storeParsed(gc, a, m, p, s, x, person) {
     const h = p.headers;
     const pick = (k) => (h[k] == null ? null : String(Array.isArray(h[k]) ? h[k][0] : h[k]));
     if (pick('list-id') || /^(bulk|list|junk)$/i.test(pick('precedence') || '') || (pick('auto-submitted') && !/^no$/i.test(pick('auto-submitted')))) {
-      await store.run(gc, "UPDATE messages SET tab = 'other', tab_by = 'rule', ai_pending = 0, list_id = COALESCE(list_id, ?) WHERE id = ?", [pick('list-id'), m.id]);
+      await store.run(gc, "UPDATE messages SET tab = 'other', tab_by = 'rule', ai_pending = 0, list_id = COALESCE(list_id, ?) WHERE id = ? AND created_at = ?", [pick('list-id'), m.id, m.created_at]);
     }
   }
   const cfg = await config.get(gc);
@@ -738,8 +742,9 @@ async function alwaysFiles(gc, a, m, s, x) {
   if (storage.paused()) { wait(); return; }
   const atts = await store.all(gc, 'SELECT * FROM attachments WHERE message_id = ? AND media_id IS NULL AND inline = 0 AND size <= ?', [m.id, ATT_ALWAYS_MAX]);
   for (const t of atts) {
-    if (files.has(t.id)) continue;
-    try { await once(files, t.id, () => downloadNow(gc, a, m, t, s, x)); } catch (e) {
+    const key = mailstore.keyFor(m, t);
+    if (files.has(key)) continue;
+    try { await once(files, key, () => downloadNow(gc, a, m, t, s, x)); } catch (e) {
       // on demand later; no room for files: not the next one either — the mail waits for filesLater
       if (e && (e.code === 'storage_unavailable' || e.code === 'server_full')) { wait(); break; }
     }
@@ -795,8 +800,9 @@ async function bodyNow(gc, a, s, x, m, person = false) {
 
 /** In the line (arrivals, the background): the body of row `m` — unless a person's load of it runs already. */
 async function bodyInLine(gc, a, s, x, m) {
-  if (bodies.has(m.id)) return;
-  await once(bodies, m.id, () => bodyNow(gc, a, s, x, m));
+  const key = mailstore.keyFor(m);
+  if (bodies.has(key)) return;
+  await once(bodies, key, () => bodyNow(gc, a, s, x, m));
 }
 
 /**
@@ -804,11 +810,9 @@ async function bodyInLine(gc, a, s, x, m) {
  * it that runs already is joined.
  */
 function loadBody(gc, a, m) {
-  return bodies.get(m.id) || once(bodies, m.id, () => forPerson(gc, a, (s, x) => bodyNow(gc, a, s, x, m, true)));
+  const key = mailstore.keyFor(m);
+  return bodies.get(key) || once(bodies, key, () => forPerson(gc, a, (s, x) => bodyNow(gc, a, s, x, m, true)));
 }
-
-/** Is the body of message `id` being loaded? */
-const loading = (id) => bodies.has(id);
 
 /**
  * An attachment into the plugin's media (claimed — since 1.5.0 into the area `attachments`, storage.js) with session `s`
@@ -831,7 +835,11 @@ async function downloadNow(gc, a, m, t, s, x) {
   }
   await storage.claim(gc, got.mediaId, t);
   const bytes = Number(got.bytes) || Number(t.size) || 0;
-  await store.run(gc, 'UPDATE attachments SET media_id = ?, media_bytes = ?, used_at = ? WHERE id = ?', [got.mediaId, bytes, Date.now(), t.id]);
+  if (!(await mailstore.setAttachment(gc, m, t, 'media_id = ?, media_bytes = ?, used_at = ?', [got.mediaId, bytes, Date.now()]))) {
+    // the mail went while its file was fetched
+    try { await gc.media.delete(got.mediaId); } catch { /* gone */ }
+    throw fail('not_found');
+  }
   // 1.8.0: the virus scan's result of the new copy (scan.js)
   const info = await gc.media.info(got.mediaId).catch(() => null);
   const sc = info ? await scan.keepAttachment(gc, t.id, info.scan) : null;
@@ -851,7 +859,8 @@ async function attachment(gc, a, m, t) {
       return { mediaId: t.media_id, bytes: info.bytes, mime: info.mime || t.mime, scan: sc };
     }
   }
-  return files.get(t.id) || once(files, t.id, () => forPerson(gc, a, (s, x) => downloadNow(gc, a, m, t, s, x)));
+  const key = mailstore.keyFor(m, t);
+  return files.get(key) || once(files, key, () => forPerson(gc, a, (s, x) => downloadNow(gc, a, m, t, s, x)));
 }
 
 // ─── changes the person makes ───────────────────
@@ -1314,7 +1323,7 @@ function adopt(gc, a, s0) {
 }
 
 module.exports = {
-  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, loadBody, loading, attachment, filesLater, setFlags, move, destroy, appendSent, remoteSearch,
+  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, loadBody, attachment, filesLater, setFlags, move, destroy, appendSent, remoteSearch,
   retention, tick, start, stop, forget, probe, adopt, setState, isGraph, mailError, smtpError, stateOf, backfill, MONTH, copy, moveBack, dropCopies,
   limits, deadline, folderSynced, responseCodeOf, AUTH_CONFIRM_MS, AUTH_RECHECK_MS, AUTH_RETRY_MS,
 };

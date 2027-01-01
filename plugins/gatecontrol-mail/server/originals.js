@@ -8,39 +8,39 @@
 const store = require('./store');
 const { parse } = require('./util');
 
-const mailOf = (m) => ({ mid: m.message_id || null, date: m.date, from: m.from_email, subject: m.subject });
+const mailOf = (m) => ({ mid: m.message_id || null, date: m.date, from: m.from_email, subject: m.subject, size: Number(m.size) || 0 });
 const fileOf = (x) => ({ name: x.name, mime: x.mime, size: Number(x.size) || 0, part: x.part_id || null, remote: x.remote_id || null, sum: x.checksum || null });
 
 /** What a draft notes: of the mail (drafts.reply_ref), of the mail and its attachment (draft_atts.src_ref). */
 const noteOf = (m, att) => JSON.stringify(att ? { ...mailOf(m), file: fileOf(att) } : mailOf(m));
 
 function sameMail(ref, m) {
-  if (ref.mid || m.message_id) return ref.mid === m.message_id;
-  return ref.date === m.date && ref.from === m.from_email && ref.subject === m.subject;
+  if (ref.mid !== (m.message_id || null) || ref.from !== m.from_email || ref.subject !== m.subject || ref.date !== m.date) return false;
+  return ref.size === (Number(m.size) || 0);
 }
-/** The same attachment of a mail that is the same. Its size may have become exact since (the mail was loaded). */
+/** The same attachment of a mail that is the same. */
 function sameFile(ref, x) {
-  if (ref.sum && x.checksum) return ref.sum === x.checksum;
-  if (ref.name !== x.name || ref.mime !== x.mime) return false;
-  return ref.size === (Number(x.size) || 0) || (!!ref.part && ref.part === x.part_id) || (!!ref.remote && ref.remote === x.remote_id);
+  if (ref.sum && x.checksum && ref.sum !== x.checksum) return false;
+  return ref.name === x.name && ref.mime === x.mime && ref.size === (Number(x.size) || 0);
 }
 
 /**
- * Mail `id` of draft `d` as the person has it now → the row, or null. `note`: reply_ref / src_ref; `at`: when it was noted at the latest,
- * for a draft from before: a mail that came later cannot be it.
+ * Mail `id` of draft `d` as the person has it now → the row, or null. `note`: reply_ref / src_ref. A draft from before
+ * has none: a mail that came later than the draft is never taken.
  */
-async function mail(gc, d, id, note, at) {
+async function mail(gc, d, id, note) {
   const m = id ? await store.one(gc, 'SELECT * FROM messages WHERE id = ? AND user_id = ?', [id, d.user_id]) : null;
   const ref = parse(note, null);
-  if (!ref) return m && m.created_at <= at ? m : null;
+  if (!ref) return m && m.created_at <= d.created_at ? m : null;
   if (m && sameMail(ref, m)) return m;
   if (!ref.mid) return null;
-  return store.one(gc, 'SELECT * FROM messages WHERE user_id = ? AND message_id = ? ORDER BY (account_id = ?) DESC, id DESC LIMIT 1', [d.user_id, ref.mid, d.account_id]);
+  const others = await store.all(gc, 'SELECT * FROM messages WHERE user_id = ? AND message_id = ? ORDER BY (account_id = ?) DESC, id DESC LIMIT 50', [d.user_id, ref.mid, d.account_id]);
+  return others.find((x) => sameMail(ref, x)) || null;
 }
 
 /** The mail draft `d` answers or forwards, or null. */
 async function original(gc, d) {
-  const m = await mail(gc, d, d.reply_msg, d.reply_ref, d.created_at);
+  const m = await mail(gc, d, d.reply_msg, d.reply_ref);
   if (m && !d.reply_ref && d.in_reply_to && d.in_reply_to !== m.message_id) return null;
   return m;
 }
@@ -50,7 +50,7 @@ async function original(gc, d) {
  * mail whose own are not known yet.
  */
 async function source(gc, d, x, load = null) {
-  const m = await mail(gc, d, x.src_message, x.src_ref, d.updated_at);
+  const m = await mail(gc, d, x.src_message, x.src_ref);
   if (!m) return null;
   const all = () => store.all(gc, 'SELECT * FROM attachments WHERE message_id = ? ORDER BY id', [m.id]);
   let rows = await all();

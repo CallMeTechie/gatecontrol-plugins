@@ -9,7 +9,7 @@
 
 const store = require('./store');
 const mailstore = require('./mailstore');
-const { line } = require('./util');
+const { line, fail } = require('./util');
 
 const HEAD_FIELDS = ['list-id', 'list-unsubscribe', 'precedence', 'auto-submitted', 'references'];
 const FETCH_MAX = 500;
@@ -188,7 +188,7 @@ const sinceArg = (ms) => new Date(ms).toISOString();
 async function syncFolder(gc, a, s, f, o) {
   const now = Date.now();
   const st = await s.open(f.path, { readOnly: false });
-  const out = { created: [], changed: false };
+  const out = { created: [], changed: false, st };
   if (f.uid_validity != null && st.uidValidity != null && Number(st.uidValidity) !== Number(f.uid_validity)) {
     const ids = (await store.all(gc, 'SELECT id FROM messages WHERE folder_id = ?', [f.id])).map((r) => r.id);
     await mailstore.remove(gc, ids);
@@ -345,13 +345,23 @@ async function older(gc, a, s, f, before, count) {
 }
 
 /** The full message (body and the list of attachments) of row `m` in folder `f`. → the parsed mail */
+/** Has folder row `f` the numbers of the folder as it was opened (`st`)? A server may number a folder anew: then the sync reads it again. */
+const sameNumbers = (f, st) => f.uid_validity == null || !st || st.uidValidity == null || Number(st.uidValidity) === Number(f.uid_validity);
+
+/** Open folder `f` for work with the numbers (uid) of our rows; numbered anew and not read again yet: 409 busy { reason: 'renumbered' } */
+async function openSame(s, f, readOnly) {
+  const st = await s.open(f.path, { readOnly });
+  if (!sameNumbers(f, st)) throw fail('busy', { reason: 'renumbered', folderId: f.id, retryAfter: 60 });
+  return st;
+}
+
 async function message(s, f, m, maxBytes) {
-  await s.open(f.path, { readOnly: true });
+  await openSame(s, f, true);
   return s.message(m.uid, { attachments: 'meta', ...(maxBytes ? { maxBytes } : {}) });
 }
 
 async function download(s, f, m, att, maxBytes) {
-  await s.open(f.path, { readOnly: true });
+  await openSame(s, f, true);
   return s.download(m.uid, att.part_id, { name: att.name, maxBytes });
 }
 
@@ -364,4 +374,4 @@ async function search(s, f, q) {
 /** 1.13.1: the last sync of folder `id` this process did not write (0: none). */
 const syncedAt = (id) => synced.get(id) || 0;
 
-module.exports = { syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS };
+module.exports = { openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS };

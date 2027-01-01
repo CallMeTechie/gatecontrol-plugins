@@ -15,6 +15,7 @@ const engine = require('./engine');
 const classify = require('./classify');
 const push = require('./push');
 const { t } = require('./text');
+const mailstore = require('./mailstore');
 const { fail, parse, clip, posInt } = require('./util');
 
 const TEXT_MAX = 12000;
@@ -128,14 +129,15 @@ async function run(gc, userId, messageId, b) {
     const have = await store.one(gc, 'SELECT * FROM ai_results WHERE message_id = ?', [m.id]);
     if (have) return withDone(gc, m.id, view(have));
   }
-  if (running.has(m.id)) return running.get(m.id);
+  const key = mailstore.keyFor(m);
+  if (running.has(key)) return running.get(key);
   const now = Date.now();
   const list = (recent.get(userId) || []).filter((x) => now - x < 3600000);
   if (list.length >= PER_HOUR) throw fail('rate_limited');
   list.push(now);
   recent.set(userId, list);
-  const p = runNow(gc, userId, m.id).finally(() => running.delete(m.id));
-  running.set(m.id, p);
+  const p = runNow(gc, userId, m.id).finally(() => running.delete(key));
+  running.set(key, p);
   return p;
 }
 
@@ -190,9 +192,12 @@ async function runNow(gc, userId, messageId) {
   const replies = (Array.isArray(d.replies) ? d.replies : []).filter((x) => x && typeof x.label === 'string' && typeof x.text === 'string' && x.text.trim()).slice(0, 3)
     .map((x) => ({ label: clip(x.label.trim(), 40), text: clip(x.text.trim(), 1500) }));
   const summary = text.length >= SHORT && typeof d.summary === 'string' && d.summary.trim() ? clip(d.summary.trim(), 400) : null;
-  await store.run(gc, `INSERT INTO ai_results (message_id, summary, todos_json, replies_json, at) VALUES (?, ?, ?, ?, ?)
+  // the AI took a while: only for a mail that is still here
+  const same = mailstore.here(m);
+  const kept = await store.run(gc, `INSERT INTO ai_results (message_id, summary, todos_json, replies_json, at) SELECT ?, ?, ?, ?, ? WHERE ${same.sql}
     ON CONFLICT(message_id) DO UPDATE SET summary = excluded.summary, todos_json = excluded.todos_json, replies_json = excluded.replies_json, at = excluded.at`,
-  [m.id, summary, JSON.stringify(todos), JSON.stringify(replies), now]);
+  [m.id, summary, JSON.stringify(todos), JSON.stringify(replies), now, ...same.params]);
+  if (!kept.changes) throw fail('not_found');
   return withDone(gc, m.id, view(await store.one(gc, 'SELECT * FROM ai_results WHERE message_id = ?', [m.id])));
 }
 

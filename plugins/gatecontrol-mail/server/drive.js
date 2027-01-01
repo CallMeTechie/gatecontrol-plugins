@@ -15,6 +15,7 @@ const config = require('./config');
 const storage = require('./storage');
 const scan = require('./scan');
 const { t } = require('./text');
+const mailstore = require('./mailstore');
 const { fail, parse } = require('./util');
 
 const DRIVE = 'gatecontrol-drive';
@@ -89,7 +90,7 @@ async function handed(gc, userId, m, tt) {
     if (e && e.code === 'ERR_RATE_LIMIT') throw fail('rate_limited');
     throw fail('drive_unavailable', { reason: (e && e.code) || 'handover' });
   }
-  await store.run(gc, 'UPDATE attachments SET drive_media = ?, drive_media_at = ? WHERE id = ?', [got.mediaId, Date.now(), tt.id]);
+  await mailstore.setAttachment(gc, m, tt, 'drive_media = ?, drive_media_at = ?', [got.mediaId, Date.now()]);
   return got.mediaId;
 }
 
@@ -105,7 +106,7 @@ async function suggestFor(gc, userId, m, tt) {
   });
   const suggestion = suggestionOf(r.suggestion);
   const duplicate = r.sha256Exists === true;
-  await store.run(gc, 'UPDATE attachments SET suggestion_json = ?, duplicate = ? WHERE id = ?', [suggestion ? JSON.stringify(suggestion) : null, duplicate ? 1 : 0, tt.id]);
+  await mailstore.setAttachment(gc, m, tt, 'suggestion_json = ?, duplicate = ?', [suggestion ? JSON.stringify(suggestion) : null, duplicate ? 1 : 0]);
   return { suggestion, duplicate };
 }
 
@@ -136,7 +137,9 @@ async function saveFor(gc, userId, lang, m, tt, o = {}) {
     folderId = s.folderId;
     if (o.name == null && s.name) o = { ...o, name: s.name };
   }
-  const fresh = await store.one(gc, 'SELECT * FROM attachments WHERE id = ?', [tt.id]);
+  const same = mailstore.here(m);
+  const fresh = await store.one(gc, `SELECT * FROM attachments WHERE id = ? AND message_id = ? AND ${same.sql}`, [tt.id, m.id, ...same.params]);
+  if (!fresh) throw fail('not_found');
   const mediaId = await handed(gc, userId, m, fresh);
   const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 255) : tt.name;
   const r = await call(gc, userId, 'save_file', {
@@ -145,7 +148,7 @@ async function saveFor(gc, userId, lang, m, tt, o = {}) {
     ...(m.from_email ? { learn: { from: m.from_email, ...(o.remember === true ? { always: true } : {}) } } : {}),
   });
   const savedTo = { nodeId: r.nodeId, where: r.where || '' };
-  await store.run(gc, 'UPDATE attachments SET saved_node = ?, saved_where = ?, drive_media = NULL, drive_media_at = NULL WHERE id = ?', [savedTo.nodeId, savedTo.where, tt.id]);
+  await mailstore.setAttachment(gc, m, tt, 'saved_node = ?, saved_where = ?, drive_media = NULL, drive_media_at = NULL', [savedTo.nodeId, savedTo.where]);
   await store.run(gc, 'DELETE FROM filing WHERE attachment_id = ?', [tt.id]);
   return savedTo;
 }

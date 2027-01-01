@@ -184,6 +184,22 @@ test('Microsoft on 1.217.0: Graph\'s own forward keeps the original\'s files the
   });
 });
 
+test('Microsoft on 1.217.0: a forward whose mail is gone stops, nothing goes to Graph', () => {
+  const w = graphWorld();
+  return withMail({ gatecontrol: '1.217.0', fetch: w.fetch }, async (host, c) => {
+    await microsoftAccount(c);
+    const [m] = (await c.list(ANNA, {})).items;
+    const d = (await c.as(ANNA)('POST', 'drafts', { mode: 'forward', replyTo: m.id, to: ['bo@web.de'] })).json.draft;
+    await c.as(ANNA)('POST', `drafts/${d.id}/send`, {});
+    await require('../server/mailstore').remove(host.gc, [m.id]);
+    await c.db('UPDATE outbox SET send_at = 1');
+    await require('../server/compose').due(host.gc, Date.now());
+    await settle();
+    assert.deepEqual(await c.db('SELECT state, error FROM outbox'), [{ state: 'failed', error: 'attachment_gone' }]);
+    assert.equal(calls(w, 'POST', /createForward|sendMail|\/messages$|\/send$/).length, 0);
+  });
+});
+
 test('Microsoft on 1.217.0: a failed upload removes the Graph draft again; the entry waits for the next try', () => {
   const w = graphWorld({ failPut: true });
   return withMail({ gatecontrol: '1.217.0', fetch: w.fetch }, async (host, c) => {

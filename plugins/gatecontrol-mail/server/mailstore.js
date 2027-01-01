@@ -92,6 +92,19 @@ async function upsert(gc, a, f, h, { arrival = false, now = Date.now() } = {}) {
   return { id, created: true };
 }
 
+/**
+ * Is mail row `m` still here, and still the same one? For the WHERE of a statement that writes what took a while to fetch: the mail may
+ * have gone meanwhile (another device, the sync). → { sql, params }
+ */
+const here = (m) => ({ sql: 'EXISTS (SELECT 1 FROM messages h WHERE h.id = ? AND h.account_id = ? AND h.created_at = ?)', params: [m.id, m.account_id, m.created_at] });
+/** UPDATE attachments SET `set` of attachment row `t` of mail row `m`, while both are here → changed? */
+async function setAttachment(gc, m, t, set, params) {
+  const h = here(m);
+  return (await store.run(gc, `UPDATE attachments SET ${set} WHERE id = ? AND message_id = ? AND ${h.sql}`, [...params, t.id, m.id, ...h.params])).changes > 0;
+}
+/** One key per mail (and attachment of it) for what runs in memory. */
+const keyFor = (m, t) => `${m.account_id}/${m.id}/${m.created_at}${t ? `/${t.id}` : ''}`;
+
 /** A contact of the person: 'sent' (the person wrote to them) or 'received'. */
 async function contact(gc, userId, p, kind, at) {
   if (!p || !p.email) return;
@@ -102,27 +115,32 @@ async function contact(gc, userId, p, kind, at) {
 }
 
 /**
- * The body of message `id`: { html (sanitized, external pictures gc-img:<n>), text, images: [url], trackers } → bytes.
+ * The body of mail row `m`: { html (sanitized, external pictures gc-img:<n>), text, images: [url], trackers } → bytes, or null: the
+ * mail is gone.
  * The snippet follows when it was empty.
  */
-async function setBody(gc, id, b, now) {
+async function setBody(gc, m, b, now) {
+  const h = here(m);
   const html = b.html == null ? null : String(b.html);
   const text = b.text != null && String(b.text).trim() ? String(b.text) : (html ? htmlText(html) : '');
   const bytes = bytesOf(html) + bytesOf(text) + 256;
-  await store.run(gc, `INSERT INTO bodies (message_id, html, text, images_json, trackers, bytes, at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  const r = await store.run(gc, `INSERT INTO bodies (message_id, html, text, images_json, trackers, bytes, at, used_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${h.sql}
     ON CONFLICT(message_id) DO UPDATE SET html = excluded.html, text = excluded.text, images_json = excluded.images_json, trackers = excluded.trackers,
     bytes = excluded.bytes, at = excluded.at, used_at = excluded.used_at`,
-  [id, html, text, JSON.stringify(Array.isArray(b.images) ? b.images.slice(0, 500) : []), Number(b.trackers) || 0, bytes, now, now]);
-  await store.run(gc, "UPDATE messages SET body_state = 'stored', snippet = CASE WHEN snippet = '' THEN ? ELSE snippet END WHERE id = ?", [snippet(text), id]);
+  [m.id, html, text, JSON.stringify(Array.isArray(b.images) ? b.images.slice(0, 500) : []), Number(b.trackers) || 0, bytes, now, now, ...h.params]);
+  if (!r.changes) return null;
+  await store.run(gc, "UPDATE messages SET body_state = 'stored', snippet = CASE WHEN snippet = '' THEN ? ELSE snippet END WHERE id = ? AND created_at = ?", [snippet(text), m.id, m.created_at]);
   return bytes;
 }
 
 /**
- * The attachments of message `id` (from the parsed mail) — rows kept by part (their cached copy and where they went in
+ * The attachments of mail row `m` (from the parsed mail) — rows kept by part (their cached copy and where they went in
  * Drive stay). list: [{ partId?, remoteId?, filename, contentType, size, contentId, inline, checksum, mediaId? }]
  */
-async function setAttachments(gc, id, list, now) {
-  const have = await store.all(gc, 'SELECT * FROM attachments WHERE message_id = ?', [id]);
+async function setAttachments(gc, m, list, now) {
+  const id = m.id;
+  const h = here(m);
+  const have = await store.all(gc, `SELECT * FROM attachments WHERE message_id = ? AND ${h.sql}`, [id, ...h.params]);
   const keyOf = (x) => String(x.partId != null ? x.partId : x.remoteId != null ? x.remoteId : x.part_id != null ? x.part_id : x.remote_id);
   const seen = new Set();
   for (const x of (Array.isArray(list) ? list : []).slice(0, 100)) {
@@ -135,14 +153,19 @@ async function setAttachments(gc, id, list, now) {
     // 1.8.0: GateControl's virus scan deleted the attachment at once (`mediaError` ERR_MEDIA_INFECTED): "Anhang entfernt"
     const gone = x.mediaError === 'ERR_MEDIA_INFECTED';
     if (old) {
-      await store.run(gc, 'UPDATE attachments SET name = ?, mime = ?, size = ?, inline = ?, cid = ?, checksum = COALESCE(?, checksum) WHERE id = ?',
-        [name, mime, Number(x.size) || old.size || 0, x.inline ? 1 : 0, cid, x.checksum || null, old.id]);
+      await setAttachment(gc, m, old, 'name = ?, mime = ?, size = ?, inline = ?, cid = ?, checksum = COALESCE(?, checksum)',
+        [name, mime, Number(x.size) || old.size || 0, x.inline ? 1 : 0, cid, x.checksum || null]);
       if (gone && !old.media_id) await scan.removed(gc, old.id);
       continue;
     }
     const ins = await store.run(gc, `INSERT INTO attachments (message_id, part_id, remote_id, name, mime, size, inline, cid, checksum, media_id, media_bytes, used_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, x.partId != null ? String(x.partId) : null, x.remoteId != null ? String(x.remoteId) : null, name, mime,
-      Number(x.size) || 0, x.inline ? 1 : 0, cid, x.checksum || null, x.mediaId || null, x.mediaId ? Number(x.size) || 0 : null, x.mediaId ? now : null]);
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${h.sql}`, [id, x.partId != null ? String(x.partId) : null, x.remoteId != null ? String(x.remoteId) : null, name, mime,
+      Number(x.size) || 0, x.inline ? 1 : 0, cid, x.checksum || null, x.mediaId || null, x.mediaId ? Number(x.size) || 0 : null, x.mediaId ? now : null, ...h.params]);
+    if (!ins.changes) {
+      // the mail is gone: its files too
+      if (x.mediaId) { try { await gc.media.delete(x.mediaId); } catch { /* gone */ } }
+      continue;
+    }
     if (gone) await scan.removed(gc, Number(ins.lastInsertRowid));
     else if (x.mediaId) {
       // the copy GateControl made while parsing: its virus scan's result
@@ -152,7 +175,7 @@ async function setAttachments(gc, id, list, now) {
   }
   for (const r of have) if (!seen.has(keyOf(r)) && !r.saved_node) await dropAttachment(gc, r);
   const real = (Array.isArray(list) ? list : []).some((x) => !x.inline);
-  await store.run(gc, 'UPDATE messages SET has_att = ? WHERE id = ?', [real ? 1 : 0, id]);
+  await store.run(gc, 'UPDATE messages SET has_att = ? WHERE id = ? AND created_at = ?', [real ? 1 : 0, id, m.created_at]);
 }
 
 async function dropAttachment(gc, r) {
@@ -251,4 +274,4 @@ function folderHint(gc, accountId, kept, over, deep) {
   if (note) { last.set(accountId, note); gc.log.info('folders left out', accountId, note); } else last.delete(accountId);
 }
 
-module.exports = { FOLDERS_MAX, folderHint, upsert, contact, setBody, setAttachments, dropAttachment, remove, usage, evict, summary, normId, addrList, threadOf };
+module.exports = { here, setAttachment, keyFor, FOLDERS_MAX, folderHint, upsert, contact, setBody, setAttachments, dropAttachment, remove, usage, evict, summary, normId, addrList, threadOf };

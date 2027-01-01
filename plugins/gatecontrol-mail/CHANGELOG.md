@@ -8,6 +8,8 @@ Weiterleiten sendet die Anhänge der eigenen Nachricht und sagt, wenn einer fehl
 
 - Ein Entwurf merkt sich die Merkmale der Mail, auf die er sich bezieht, und der Anhänge daraus (`drafts.reply_ref`,
   `draft_atts.src_ref`). Beim Senden müssen sie gleich sein. Eine verschobene Mail wird über ihre Message-ID wiedergefunden.
+- Was zu einer Mail geladen wird (Text, Anhänge, Einladung, KI-Ergebnis), wird nur gespeichert, wenn die Mail noch da ist.
+- Hat ein Mailserver einen Ordner neu nummeriert, arbeitet Mail erst nach dem Abgleich wieder darin (`409 busy`, `renumbered`).
 - Ist ein Anhang nicht mehr da, geht die Mail nicht hinaus: `409 attachment_gone { attachmentId, name }` beim Senden, bei einer
   geplanten Mail der Zustand `failed` mit der Mitteilung `mail_failed`, die den Anhang nennt. Der Entwurf bleibt und zeigt die
   Warnung `attachment_gone`.

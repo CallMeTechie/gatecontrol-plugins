@@ -55,7 +55,7 @@ async function fromParts(gc, a, m, parts) {
   for (const part of parts.slice(0, 3)) {
     if (!part || typeof part.text !== 'string' || part.text.length > ICS_MAX) continue;
     try {
-      const r = await receive(gc, m.user_id, { kind: 'mail', text: part.text, method: part.method, accountId: a.id, messageId: m.id });
+      const r = await receive(gc, m.user_id, { kind: 'mail', text: part.text, method: part.method, accountId: a.id, message: m });
       if (r) n++;
     } catch (e) {
       gc.log.warn('invitation skipped', (e && (e.code || e.message)) || 'error');
@@ -75,7 +75,7 @@ async function fromGraph(gc, a, m) {
     { soft403: true, headers: { prefer: 'outlook.timezone="UTC"' } });
   if (r.status === 403) {
     // without Calendars.ReadWrite: a card that asks for it (no event)
-    await store.run(gc, "UPDATE messages SET invite = 'request' WHERE id = ?", [m.id]);
+    await store.run(gc, "UPDATE messages SET invite = 'request' WHERE id = ? AND created_at = ?", [m.id, m.created_at]);
     return null;
   }
   if (r.status >= 300 || !r.json) return null;
@@ -92,13 +92,13 @@ async function fromGraph(gc, a, m) {
     description: f.description, organizer: f.organizer, attendees: f.attendees, rrule: pimgraph.recurrenceRule(x.event.recurrence),
   });
   return receive(gc, m.user_id, { kind: 'mail', text: method === 'request' ? withMethod(text, 'REQUEST') : withMethod(text, method.toUpperCase()), method: method.toUpperCase(),
-    accountId: a.id, messageId: m.id, graphEventId: x.event.id });
+    accountId: a.id, message: m, graphEventId: x.event.id });
 }
 
 const withMethod = (text, method) => text.replace(/^(BEGIN:VCALENDAR\r?\n)/, `$1METHOD:${method}\r\n`);
 
 /**
- * An invitation for person `userId` (o: { kind 'mail'|'internal', text, method?, accountId, messageId, fromUser,
+ * An invitation for person `userId` (o: { kind 'mail'|'internal', text, method?, accountId, message (its row), fromUser,
  * graphEventId }) → the row, or null when it is not for the person.
  */
 async function receive(gc, userId, o) {
@@ -121,8 +121,9 @@ async function receive(gc, userId, o) {
   const now = Date.now();
   return store.tx(gc, async () => {
     const same = await store.all(gc, "SELECT * FROM invitations WHERE user_id = ? AND uid = ? AND occ = ? AND method IN ('request', 'cancel') ORDER BY sequence DESC, dtstamp DESC", [userId, obj.uid, occ]);
-    if (o.messageId) {
-      const dup = await store.one(gc, 'SELECT * FROM invitations WHERE user_id = ? AND message_id = ? AND uid = ?', [userId, o.messageId, obj.uid]);
+    const m = o.message || null;
+    if (m) {
+      const dup = await store.one(gc, 'SELECT * FROM invitations WHERE user_id = ? AND message_id = ? AND uid = ?', [userId, m.id, obj.uid]);
       if (dup) return dup;
     }
     let state = 'open';
@@ -132,11 +133,11 @@ async function receive(gc, userId, o) {
       else for (const x of same) if (x.state !== 'outdated') await store.run(gc, "UPDATE invitations SET state = 'outdated' WHERE id = ?", [x.id]);
     }
     const r = await store.run(gc, `INSERT INTO invitations (user_id, kind, message_id, account_id, from_user, method, uid, occ, sequence, dtstamp, ics, state, comment, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [userId, o.kind, o.messageId || null, o.accountId || null, o.fromUser || null, method, obj.uid, occ, seq, stamp, o.text, state,
+      VALUES (?, ?, (SELECT id FROM messages WHERE id = ? AND created_at = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [userId, o.kind, m ? m.id : null, m ? m.created_at : null, o.accountId || null, o.fromUser || null, method, obj.uid, occ, seq, stamp, o.text, state,
       (v.getFirstPropertyValue('comment') ? clip(String(v.getFirstPropertyValue('comment')), 2000) : null), now]);
     const id = Number(r.lastInsertRowid);
-    if (o.messageId) await store.run(gc, 'UPDATE messages SET invite = ? WHERE id = ?', [method, o.messageId]);
+    if (m) await store.run(gc, 'UPDATE messages SET invite = ? WHERE id = ? AND created_at = ?', [method, m.id, m.created_at]);
     return store.one(gc, 'SELECT * FROM invitations WHERE id = ?', [id]);
   }).then(async (inv) => {
     if (!inv || inv.state === 'outdated') return inv;
