@@ -736,37 +736,44 @@
     if (has('threadScope') && S.view === 'box' && S.settings.threads !== false) body.threads = true;
     return body;
   }
-  /** One bulk call (ids in parts of 500) → { count, undo: [tokens], purged }. */
+  /** A job's answer until it has ended (1.21.0): the state every second, with „120 von 600“ meanwhile. */
+  function followJob(r) {
+    if (!r.job || r.job.state !== 'running') return Promise.resolve(r);
+    if (r.job.total > 1) snack(T('p.b.progress', { done: r.job.done, total: r.job.total }), null, null, 60000);
+    return new Promise(function (res) { setTimeout(res, 1000); })
+      .then(function () { return api('GET', 'messages/jobs/' + r.job.id); })
+      .then(followJob);
+  }
+  /** One bulk call as a job (≤ 2000 ids) → { count, undo: [tokens], purged, failed: [ids] }. */
   function runBulk(path, base, extra) {
-    var bodies = [];
-    var mk = function (b) { var o = {}; Object.keys(b).forEach(function (k) { o[k] = b[k]; }); Object.keys(extra || {}).forEach(function (k) { o[k] = extra[k]; }); return o; };
-    if (base.ids && base.ids.length > 500) { for (var i = 0; i < base.ids.length; i += 500) { var part = mk(base); part.ids = base.ids.slice(i, i + 500); bodies.push(part); } } else bodies.push(mk(base));
-    var out = { count: 0, undo: [], purged: 0 };
-    return bodies.reduce(function (p, body) {
-      return p.then(function () {
-        return api('POST', path, body).then(function (r) {
-          out.count += r.count != null ? r.count : (r.items || []).length;
-          if (r.undo && r.undo.token) out.undo.push(r.undo.token);
-          out.purged += (r.purged || []).length;
-        });
-      });
-    }, Promise.resolve()).then(function () { return out; });
+    var body = { job: true };
+    Object.keys(base).forEach(function (k) { body[k] = base[k]; });
+    Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
+    return api('POST', path, body).then(followJob).then(function (r) {
+      return { count: r.count != null ? r.count : (r.items || []).length, undo: r.undo && r.undo.token ? [r.undo.token] : [], purged: (r.purged || []).length, failed: (r.partial && r.partial.ids) || [] };
+    });
   }
   function nText(key, n, p) { var x = p || {}; x.n = n; return T(n === 1 ? key + '_1' : key, x); }
   /** After a change: the menu's numbers, the list, the open mail; the snackbar with „Rückgängig“ when there is an undo. */
   function afterBulk(key, out, o) {
     var x = o || {};
-    if (x.fromSelection) S.sel = freshSel();
+    if (x.fromSelection) {
+      S.sel = freshSel();
+      // what did not work stays ticked
+      out.failed.forEach(function (id) { S.sel.ids[id] = true; });
+    }
     if (x.closeOpen && S.openId && (x.ids ? x.ids.indexOf(S.openId) >= 0 : true)) closeRead();
     loadMe().then(renderNav, function () {});
     loadList(true);
     var text = out.purged && !out.undo.length ? nText('p.b.purged', out.purged) : nText(key, out.count, { where: x.where || '' });
+    if (out.failed.length) { toast(nText('p.b.partial', out.failed.length), 'error'); if (!out.count) { $('mp-snack').hidden = true; return; } }
     if (out.undo.length && has('undo')) snack(text, T('p.b.undo'), function () { undoAll(out.undo); }, 8000);
-    else toast(text);
+    else { $('mp-snack').hidden = true; if (!out.failed.length) toast(text); }
   }
   function undoAll(tokens) {
-    tokens.reduce(function (p, t) { return p.then(function () { return api('POST', 'messages/undo', { token: t }); }); }, Promise.resolve())
-      .then(function () { toast(T('p.b.undone')); loadMe().then(renderNav, function () {}); loadList(true); }, fail);
+    var lost = 0;
+    tokens.reduce(function (p, t) { return p.then(function () { return api('POST', 'messages/undo', { token: t, job: true }).then(followJob).then(function (r) { lost += r.failed || 0; }); }); }, Promise.resolve())
+      .then(function () { $('mp-snack').hidden = true; if (lost) toast(nText('p.b.undo_partial', lost), 'error'); else toast(T('p.b.undone')); loadMe().then(renderNav, function () {}); loadList(true); }, fail);
   }
   function inTrashView() { var f = S.folderId ? folderOf(S.folderId) : null; return !!(f && f.role === 'trash'); }
   /** Delete: the trash asks always (for good), else when the person wants to be asked. */
@@ -800,10 +807,14 @@
   }
   function bulkDo(kind) {
     var n = selCount();
-    if (!n) return;
+    // one change of the selection at a time: its buttons wait meanwhile
+    if (!n || S.bulkBusy) return;
     var base = selBody();
     var go = function (path, extra, key, where) {
-      runBulk(path, base, extra).then(function (out) { afterBulk(key, out, { fromSelection: true, closeOpen: kind !== 'read' && kind !== 'flag', ids: base.ids, where: where }); }, fail);
+      S.bulkBusy = true;
+      renderList();
+      runBulk(path, base, extra).then(function (out) { S.bulkBusy = false; afterBulk(key, out, { fromSelection: true, closeOpen: kind !== 'read' && kind !== 'flag', ids: base.ids, where: where }); },
+        function (e) { S.bulkBusy = false; $('mp-snack').hidden = true; renderList(); loadList(true); fail(e); });
     };
     var items = selItems();
     if (kind === 'archive') go('messages/archive', null, 'p.b.archived');

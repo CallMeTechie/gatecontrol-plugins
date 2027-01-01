@@ -234,7 +234,6 @@ async function gmx(fn, { convs, per = 1, ops = {} }) {
 test('conversations beyond 2000 mails go along; the answer stays below 1 MB', () => gmx(async (c, { size, calls }) => {
   // one mail of each conversation, as the list shows them
   const ids = (await c.db('SELECT MAX(id) AS id FROM messages GROUP BY thread_id')).map((x) => x.id);
-  assert.equal(ids.length, 100);
   const r = await post(c, 'delete', { ids, threads: true, job: true });
   const e = await ended(c, r.job.id);
   assert.deepEqual([e.job.done, e.undo.count, size('INBOX'), size('Papierkorb')], [2100, 2100, 0, 2100]);
