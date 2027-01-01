@@ -81,7 +81,7 @@ function may(actor, d, cfg, fam) {
 /** What somebody typed or pasted: 'https://www.shop.example/x?y' → 'www.shop.example' (GateControl checks the name). */
 function nameOf(v) {
   const s = typeof v === 'string' ? v.trim().slice(0, 2000) : '';
-  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/@\s]*@)?([^/:?#\s]+)/i.exec(s);
+  const m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/\\?#\s]*@)?([^/\\:?#@\s]+)/i.exec(s);
   if (!m) throw fail('invalid_domain');
   return m[1];
 }

@@ -24,6 +24,13 @@ const press = (userId, n, action) => s.host.notifyAction({ userId, action, data:
 const ask = (domain = PAGE, user = LEA, peer = P.leaPhone) => s.app(user, peer, 'POST', 'pages/ask', { domain });
 
 describe('adults', () => {
+  it('the page is the one a browser would open, however the address is written', async () => {
+    s = await start();
+    for (const domain of ['https://shop.example/x', 'shop.example\\geheim', 'https://shop.example\\@andere.example', 'https://shop.example?x=@andere.example', 'https://ich:geheim@shop.example:8443/x']) {
+      assert.equal((await s.app(MARC, P.marcPhone, 'POST', 'pages/check', { domain })).page.domain, 'shop.example', domain);
+    }
+  });
+
   it('open a page for the own device; it is listed with its end and can be ended', async () => {
     s = await start();
     const r = await s.app(MARC, P.marcPhone, 'POST', 'pages/allow', { domain: 'https://Shop.Example/kasse?x=1', for: 60 });

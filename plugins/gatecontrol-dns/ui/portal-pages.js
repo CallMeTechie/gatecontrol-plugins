@@ -85,7 +85,7 @@
   function open(domain, peerId, can, note) { if (can === 'danger' || can === 'no') dangerDialog(domain, peerId); else confirmDialog(domain, peerId, can, note); }
 
   /** Only the host of a pasted address is sent: the rest may carry a code or a password. */
-  function hostOf(v) { var m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#\s]*@)?([^/:?#@\s]+)/i.exec(v.trim()); return m ? m[1] : ''; }
+  function hostOf(v) { var m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/\\?#\s]*@)?([^/\\:?#@\s]+)/i.exec(v.trim()); return m ? m[1] : ''; }
 
   /** „Adresse eingeben“: the server says first what it is about. */
   function enter(peerId, label) {
