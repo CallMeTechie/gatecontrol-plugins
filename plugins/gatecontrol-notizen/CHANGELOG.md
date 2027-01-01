@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.1
+
+**Einkaufsliste:** Eine Änderung, die vor einem Abgleich begann und erst danach gespeichert war, fehlte auf den anderen
+Geräten.
+
+- `GET shopping?since=` schaut 10 Sekunden weiter zurück als gefragt. `serverTime` bleibt die echte Zeit. Ein Gerät kann
+  eine Zeile noch einmal bekommen und übernimmt sie nach ihrer `id`.
+- Test in `test/shopping.test.js`.
+
 ## 1.9.0
 
 „Termin“: Die Schnell-Eingabe kennt neben der Aufgabe den Termin. Er wird **nur** im Kalender des Plugins Mail

@@ -82,6 +82,37 @@ test('last write wins by arrival: a later op overwrites, an op on a deleted item
   assert.equal(late.json.applied, 1, 'deleting twice is fine');
 }));
 
+/** fn()'s writes wait until finish() — as on a slow disk, or behind another write */
+function held(store, fn) {
+  const real = store.tx;
+  let go;
+  let reached;
+  const gate = new Promise((r) => { go = r; });
+  const waiting = new Promise((r) => { reached = r; });
+  store.tx = async (gc, f) => { store.tx = real; reached(); await gate; return real(gc, f); };
+  const done = fn();
+  return { waiting, finish: () => { go(); return done; }, restore: () => { store.tx = real; } };
+}
+
+test('since: a change that began before the answer and was stored after it comes with the next look, later looks are quiet', () => withFamily({}, async (host, { as, clock }) => {
+  const look = async (q) => (await as(TIM)('GET', '/shopping', null, q)).json;
+  await as(ANNA)('POST', '/shopping/ops', { ops: [{ op: 'list_add', id: L1, name: 'REWE' }, { op: 'item_add', id: I(1), listId: L1, text: 'Milch' }] });
+  clock.add(MIN + 900);
+  const h = held(require('../server/store'), () => as(MARC)('POST', '/shopping/ops', { ops: [{ op: 'item_check', id: I(1), checked: true }] }));
+  try {
+    await h.waiting;
+    clock.add(3000);
+    const now = await look({});
+    assert.equal(now.items[0].checked, false);
+    assert.equal((await h.finish()).json.applied, 1);
+    clock.add(1000);
+    const next = await look({ since: now.serverTime });
+    assert.deepEqual(next.items.map((i) => [i.id, i.checked]), [[I(1), true]]);
+    clock.add(20000);
+    assert.deepEqual((await look({ since: (await look({})).serverTime })).items, []);
+  } finally { h.restore(); }
+}));
+
 test('since: changes including tombstones; deleted lists take their items; tombstones go after 30 days', () => withFamily({}, async (host, { as, clock }) => {
   await as(ANNA)('POST', '/shopping/ops', { ops: [
     { op: 'list_add', id: L1, name: 'REWE' }, { op: 'list_add', id: L2, name: 'Drogerie' },

@@ -35,6 +35,7 @@ const STATE_KEY = 'notizen_shopping';
 const PULL_EVERY_MS = 5 * 60000;
 const AVAILABLE_TTL_MS = 60000;
 const CALLS_MAX = 60;
+const OVERLAP_MS = 10000;
 const PAGES_MAX = 40;
 const PAYLOAD_MAX = 11000;
 const NAME_MAX = 40;
@@ -268,8 +269,8 @@ async function pull(gc, fam, now, budget, full) {
         n++;
       }
     });
-    // two seconds back: a row written in the hub while this pull ran is asked for again
-    if (hubNow != null) st.since = Math.max(0, hubNow - 2000);
+    // a little back: a row whose change began in the hub before this pull and was stored after it is asked for again
+    if (hubNow != null) st.since = Math.max(0, hubNow - OVERLAP_MS);
     st.pulledAt = now;
     st.pending = false;
     await save(gc);

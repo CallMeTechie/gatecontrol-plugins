@@ -138,6 +138,37 @@ test('two devices, any order, twice: what arrives last wins and nothing is there
   } finally { await done(h); }
 });
 
+/** fn()'s writes wait until finish() — as on a slow disk, or behind another write */
+function held(store, fn) {
+  const real = store.tx;
+  let go;
+  let reached;
+  const gate = new Promise((r) => { go = r; });
+  const waiting = new Promise((r) => { reached = r; });
+  store.tx = async (gc, f) => { store.tx = real; reached(); await gate; return real(gc, f); };
+  const done = fn();
+  return { waiting, finish: () => { go(); return done; }, restore: () => { store.tx = real; } };
+}
+
+test('since: a change that began before the answer and was stored after it comes with the next look, later looks are quiet', async () => {
+  const h = await host();
+  const w = { restore() {} };
+  try {
+    await ops(h, ANNA, add(L1, 'Einkauf'), item(1, L1, 'Milch'));
+    clock.set(T0 + MIN + 900);
+    Object.assign(w, held(require('../server/store'), () => ops(h, ANNA, check(1))));
+    await w.waiting;
+    clock.set(T0 + MIN + 3900);
+    const now = await shop(h, ANNA);
+    assert.equal(now.items[0].checked, false);
+    assert.equal((await w.finish()).applied, 1);
+    clock.set(T0 + MIN + 4900);
+    assert.deepEqual((await shop(h, ANNA, { since: now.serverTime })).items.map((i) => [i.id, i.checked]), [[I(1), true]]);
+    clock.set(T0 + MIN + 24900);
+    assert.deepEqual((await shop(h, ANNA, { since: (await shop(h, ANNA)).serverTime })).items, []);
+  } finally { w.restore(); await done(h); }
+});
+
 test('since: the items changed and tombstones; a deleted list is a tombstone for its members and comes back with „Rückgängig“', async () => {
   const h = await host();
   try {

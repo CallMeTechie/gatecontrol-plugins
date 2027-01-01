@@ -1,5 +1,9 @@
-<!-- version: 1.33.0 -->
+<!-- version: 1.33.1 -->
 # Family
+
+## New in 1.33.1
+
+- **Shopping list:** what somebody ticked or wrote down right while the devices synced could be missing on the other devices. Now it comes with the next sync. There is nothing to set.
 
 ## New in 1.33.0
 

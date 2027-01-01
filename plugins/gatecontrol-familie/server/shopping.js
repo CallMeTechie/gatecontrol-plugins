@@ -39,6 +39,7 @@ const { fail, line, iso, parseIso, posInt } = require('./util');
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 const MAX_OPS = 200;
+const OVERLAP_MS = 10000;
 const TEXT_MAX = 120;
 const QTY_MAX = 40;
 const NAME_MAX = 40;
@@ -68,8 +69,9 @@ async function get(gc, query, now) {
   if (query && query.since != null && query.since !== '') {
     const since = parseIso(String(query.since));
     if (since == null) throw fail('invalid');
-    // whole seconds: the serverTime handed out is floored, so >= never misses a change
-    const from = Math.floor(since / 1000) * 1000;
+    // whole seconds (the serverTime handed out is floored), and a little further back: a change carries the time its request
+    // began and is stored a little later. Devices take what they have already by its id
+    const from = Math.floor(since / 1000) * 1000 - OVERLAP_MS;
     const lists = await store.all(gc, 'SELECT * FROM shop_lists WHERE updated_at >= ? ORDER BY sort, created_at', [from]);
     const items = await store.all(gc, 'SELECT * FROM shop_items WHERE updated_at >= ? ORDER BY created_at', [from]);
     return { lists: lists.map(listView), items: items.map(itemView), serverTime: iso(now) };

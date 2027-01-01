@@ -152,6 +152,37 @@ test('the move: a preview, the button, everything there once — again, and noth
   assert.deepEqual(src.sections.flatMap((s) => s.items).filter((i) => i.kind === 'list'), []);
 }));
 
+/** fn()'s writes wait until finish() — as on a slow disk, or behind another write */
+function held(store, fn) {
+  const real = store.tx;
+  let go;
+  let reached;
+  const gate = new Promise((r) => { go = r; });
+  const waiting = new Promise((r) => { reached = r; });
+  store.tx = async (gc, f) => { store.tx = real; reached(); await gate; return real(gc, f); };
+  const done = fn();
+  return { waiting, finish: () => { go(); return done; }, restore: () => { store.tx = real; } };
+}
+
+test('after the move: a change in the hub that is stored while Familie fetches comes with the next fetch', () => linked({}, async (x) => {
+  await x.fam(ANNA)('POST', '/shopping/ops', { ops: SEED });
+  await x.fam(ANNA)('POST', '/shopping/move', {});
+  await x.both();
+  x.clock.add(5 * MIN);
+  const h = held(nz('store.js'), () => x.hub(MARC)('POST', 'shopping/ops', { ops: [{ op: 'item_check', id: I(2), checked: true }] }));
+  try {
+    await h.waiting;
+    x.clock.add(5000);
+    const calls = x.hubCalls().filter((c) => c.service === 'shopping_list').length;
+    await x.famHost.tick();
+    assert.ok(x.hubCalls().filter((c) => c.service === 'shopping_list').length > calls, 'fetched meanwhile');
+    await h.finish();
+    x.clock.add(5 * MIN);
+    await x.both();
+    assert.deepEqual((await famLists(x, TIM))[0][2][1], ['Brot', null, true]);
+  } finally { h.restore(); }
+}));
+
 test('after the move: a change in Familie is in the hub, a change in the hub is in Familie — the wall tablet and the cards show it', () => linked({ settings: { mod_wall: true } }, async (x) => {
   await x.admin('POST', 'members', { userId: KUECHE.id, role: 'wall' });
   await x.fam(ANNA)('POST', '/shopping/ops', { ops: SEED });
