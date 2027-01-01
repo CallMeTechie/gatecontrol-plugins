@@ -150,6 +150,7 @@ module.exports = {
     ai.reset();
     require('./live').reset();
     require('./aisearch').reset();
+    require('./aianswer').reset();
     pim.reset();
     cardmerge.reset();
     overlays.reset();
