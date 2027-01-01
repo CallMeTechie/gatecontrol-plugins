@@ -7,7 +7,7 @@
   var T = D.T, $ = D.$, el = D.el, icon = D.icon, btn = D.btn, tag = D.tag;
   var REFRESH_MS = 10000;
   var hooks = null;
-  var ui = { peerId: null, recent: null, loading: false, fresh: false, draft: '' };
+  var ui = { peerId: null, recent: null, loading: false, fresh: false, draft: '', longs: {}, kid: null };
 
   function head(ic, title, end) { return el('h2', { class: 'card-title' }, [el('span', { class: 'ic' }, [icon(ic, 's16')]), title, end || null]); }
   function hint(text) { return el('p', { class: 's-hint', text: text }); }
@@ -63,7 +63,7 @@
     });
   }
 
-  function confirmDialog(domain, peerId, can, note) {
+  function confirmDialog(domain, peerId, can, note, device) {
     var pages = hooks.status().pages;
     var f = defaultFor(pages);
     var ask = can === 'ask';
@@ -74,6 +74,7 @@
       title: T(ask ? 'pg.confirm_ask' : 'pg.confirm_title'), small: true,
       body: [
         el('div', { class: 'pg-box' }, [el('b', { class: 'mono pg-d', text: domain }), el('small', { text: T('pg.below') })]),
+        device ? el('p', { text: T('pg.device') + ': ' + device }) : null,
         note ? D.banner('info', 'info', note) : null,
         ask ? null : el('div', { class: 'fg' }, [el('span', { class: 'lbl', text: T('pg.how_long') }), select(longs(pages), f, T('pg.how_long'), function (v) { f = forValue(v); })]),
         el('p', { class: 's-hint', text: T(ask ? 'pg.hint_ask' : 'pg.only_device') }),
@@ -82,7 +83,7 @@
     });
   }
 
-  function open(domain, peerId, can, note) { if (can === 'danger' || can === 'no') dangerDialog(domain, peerId); else confirmDialog(domain, peerId, can, note); }
+  function open(domain, peerId, can, note, device) { if (can === 'danger' || can === 'no') dangerDialog(domain, peerId); else confirmDialog(domain, peerId, can, note, device); }
 
   /** Only the host of a pasted address is sent: the rest may carry a code or a password. */
   function hostOf(v) { var m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/\\?#\s]*@)?([^/\\:?#@\s]+)/i.exec(v.trim()); return m ? m[1] : ''; }
@@ -98,7 +99,7 @@
         var p = r.page;
         if (p.can === 'wait') D.toast(T('error.unavailable'), 'error');
         else if (p.can === 'no' && !p.danger) D.toast(T(p.alwaysBlocked ? 'error.page_always_blocked' : 'error.page_not_allowed'), 'error');
-        else open(p.domain, p.device.peerId, p.can, p.blocked || p.danger ? null : T('pg.not_blocked'));
+        else open(p.domain, p.device.peerId, p.can, p.blocked || p.danger ? null : T('pg.not_blocked'), p.device.name);
       }).catch(D.warn).then(function () { go.disabled = false; });
     }
     inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); check(); } });
@@ -173,13 +174,14 @@
     c.hidden = !pg || !pg.inbox.length;
     if (c.hidden) return;
     pg.inbox.forEach(function (a) {
-      var f = defaultFor(pg);
+      // what was picked stays while the list is drawn again
+      var f = pg.choices.some(function (x) { return x.for === ui.longs[a.id]; }) ? ui.longs[a.id] : defaultFor(pg);
       c.appendChild(el('section', { class: 'card' }, [
         head('bell', T('pg.inbox', { name: a.name }), tag(T('pg.open'), 'warn')),
         el('div', { class: 'rows' }, [row(a.domain, T('pg.inbox_row', { time: D.clock(a.at), device: a.device ? a.device.name : '–' }) + (a.list ? ' · ' + T('pg.blocked_by', { list: listName(a.list) }) : ''), a.danger ? [tag(T('pg.dangerous'), 'crit')] : null)]),
         a.danger ? D.banner('crit', 'warn', T('pg.danger_title'), T('pg.inbox_danger')) : (a.can === 'allow' ? null : hint(T(a.can === 'wait' ? 'pg.wait' : 'error.page_always_blocked'))),
         el('div', { class: 'btns' }, [
-          a.can !== 'allow' ? null : select(longs(pg), f, T('pg.how_long'), function (v) { f = forValue(v); }),
+          a.can !== 'allow' ? null : select(longs(pg), f, T('pg.how_long'), function (v) { f = ui.longs[a.id] = forValue(v); }),
           a.can !== 'allow' ? null : btn(T('pg.allow'), 'btn-primary', function (ev) { act(ev.currentTarget, 'pages/answer', { id: a.id, allow: true, for: f }); }, 'check'),
           btn(T('pg.deny'), '', function (ev) { act(ev.currentTarget, 'pages/answer', { id: a.id, allow: false }); }),
         ]),
@@ -196,13 +198,13 @@
     if (c.hidden) return;
     var devices = [];
     pg.children.forEach(function (k) { k.devices.forEach(function (d) { devices.push({ value: d.peerId, label: k.name + ' · ' + d.name }); }); });
-    var peer = devices[0].value;
-    c.appendChild(head('users', T('pg.children'), devices.length > 1 ? el('span', { class: 'sp pg-dev' }, [select(devices, peer, T('pg.device'), function (v) { peer = Number(v); })]) : el('span', { class: 's-hint sp', text: devices[0].label })));
+    if (!devices.some(function (d) { return d.value === ui.kid; })) ui.kid = devices[0].value;
+    c.appendChild(head('users', T('pg.children'), devices.length > 1 ? el('span', { class: 'sp pg-dev' }, [select(devices, ui.kid, T('pg.device'), function (v) { ui.kid = Number(v); })]) : el('span', { class: 's-hint sp', text: devices[0].label })));
     c.appendChild(hint(T('pg.children_hint')));
     var run = [];
     pg.children.forEach(function (k) { run = run.concat(k.running); });
     if (run.length) c.appendChild(el('div', { class: 'rows' }, run.map(function (g) { return runningRow(g, true); })));
-    c.appendChild(enter(function () { return peer; }, T('pg.enter_only')));
+    c.appendChild(enter(function () { return ui.kid; }, T('pg.enter_only')));
   }
 
   function render() {
