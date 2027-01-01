@@ -2,6 +2,11 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.5
+
+- **Apps erkennen eine eingespielte Sicherung:** `GET me` und `GET offline` nennen `restored`. Der Wert ändert sich mit jeder eingespielten
+  Sicherung und sonst nie, mehr sagt er nicht.
+
 ## 1.37.4
 
 - **Änderungsliste nach dem Einspielen einer Sicherung:** `GET changes` antwortet mit `reset: true`, wenn der Stand des Geräts neuer war als
