@@ -464,7 +464,7 @@
       dlg.foot.appendChild(el('span', { class: 'rmx-sp' }));
       if (!u.can) {
         box.appendChild(upVersions(u));
-        box.appendChild(el('p', { text: T(u.line ? 'up.old' : 'up.old_noline') }));
+        box.appendChild(el('p', { text: T(u.off ? 'up.off' : (u.line ? 'up.old' : 'up.old_noline')) }));
         if (u.line) { box.appendChild(window.RMA.cmdBox(u.line.wget)); box.appendChild(el('p', { class: 'rmx-small', text: T('up.old_more') })); }
         else box.appendChild(window.RMA.cmdBox('sudo gatecontrol-agent update'));
         dlg.foot.appendChild(button(T('common.close'), 'btn-primary', close));
@@ -536,7 +536,7 @@
       });
       box.appendChild(el('div', { class: 'acts' }, [b]));
       box.appendChild(upAuto(dev, u, 'rm-up-auto2'));
-      box.appendChild(el('p', { class: 'rmx-small', text: T(u.can ? 'up.how' : 'up.auto_old') }));
+      box.appendChild(el('p', { class: 'rmx-small', text: T(u.can ? 'up.how' : (u.off ? 'up.off_how' : 'up.auto_old')) }));
     }
     draw();
     return box;

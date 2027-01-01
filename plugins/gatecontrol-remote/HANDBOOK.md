@@ -278,7 +278,7 @@ It installs everything and shows a code and a QR code. An administrator confirms
 - **It did not work?** The window names the reason. When the new version does not start, the computer returns to the one before by itself. More is in `sudo journalctl -u gatecontrol-agent-update` there.
 - **Security:** GateControl only tells the computer to look. The computer downloads new versions from GitHub itself and installs only what carries the signature of the project.
 
-Only administrators can start it.
+Only administrators can start it. It can be switched off at the computer itself: `sudo gatecontrol-agent update --remote off`.
 
 ### Maintenance with the GateControl key {#agent-wartung}
 

@@ -277,7 +277,7 @@ Unter **Fernzugriff › Geräte** steht bei jedem Linux-Gerät die Version des A
 - **Es hat nicht geklappt?** Das Fenster nennt den Grund. Startet die neue Version nicht, kehrt der Rechner von selbst zur vorigen zurück. Mehr zeigt dort `sudo journalctl -u gatecontrol-agent-update`.
 - **Sicherheit:** GateControl sagt dem Rechner nur, dass er nachsehen soll. Der Rechner lädt neue Versionen selbst von GitHub und installiert nur, was die Signatur des Projekts trägt.
 
-Auslösen dürfen das nur Administratoren.
+Auslösen dürfen das nur Administratoren. Am Rechner selbst lässt es sich abschalten: `sudo gatecontrol-agent update --remote off`.
 
 ### Wartung mit GateControl-Schlüssel {#agent-wartung}
 

@@ -1428,7 +1428,11 @@
     "log.remote_agent_update_auto": "Automatische Updates des Agents umgeschaltet",
     "linux.one": "Füge diese Zeile am Rechner in ein Terminal ein. Er zeigt dann einen Code und einen QR-Code. Ein Administrator bestätigt ihn in GateControl.",
     "linux.one_more": "Dieselbe Zeile aktualisiert einen Rechner, der schon verbunden ist. Ab dann geht es auch mit: sudo gatecontrol-agent update",
-    "linux.by_hand": "Von Hand, in einzelnen Schritten"
+    "linux.by_hand": "Von Hand, in einzelnen Schritten",
+    "up.off": "Updates aus GateControl sind an diesem Rechner abgeschaltet. Gib dort diesen Befehl ein:",
+    "up.off_how": "Am Rechner abgeschaltet. Wieder einschalten, am Rechner: sudo gatecontrol-agent update --remote on",
+    "up.e.off": "Updates aus GateControl sind an diesem Rechner abgeschaltet",
+    "error.agent_update_off": "Updates aus GateControl sind an diesem Rechner abgeschaltet."
   },
   "en": {
     "access.all": "Everybody with the right",
@@ -2859,6 +2863,10 @@
     "log.remote_agent_update_auto": "Automatic updates of the agent switched",
     "linux.one": "Paste this line into a terminal on the computer. It shows a code and a QR code then. An administrator confirms it in GateControl.",
     "linux.one_more": "The same line updates a computer that is connected already. After that this works too: sudo gatecontrol-agent update",
-    "linux.by_hand": "By hand, step by step"
+    "linux.by_hand": "By hand, step by step",
+    "up.off": "Updates from GateControl are switched off at this computer. Enter this command there:",
+    "up.off_how": "Switched off at the computer. To switch it on again, at the computer: sudo gatecontrol-agent update --remote on",
+    "up.e.off": "Updates from GateControl are switched off at this computer",
+    "error.agent_update_off": "Updates from GateControl are switched off at this computer."
   }
 }

@@ -90,6 +90,7 @@ const STATUS = {
   share_off: 409,
   agent_update: 409,
   agent_offline: 409,
+  agent_update_off: 409,
   account_not_allowed: 409,
   confirm_required: 409,
   session_open: 409,

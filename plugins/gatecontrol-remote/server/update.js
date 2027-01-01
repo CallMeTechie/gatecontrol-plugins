@@ -5,7 +5,7 @@
 //
 // GateControl never says what to install: an order is a random id that means „look for an update now“ (host/state → update.ask). The
 // computer fetches the release of the project itself, checks its signature and decides. The agent reports in every heartbeat
-//   update: { can, latest, looked, ask, look, run: { run, at, state: run|done|none|fail, step: look|load|install|start|back, from, to, code, back, path, freeMb, needMb } }
+//   update: { can, off, latest, looked, ask, look, run: { run, at, state: run|done|none|fail, step: look|load|install|start|back, from, to, code, back, path, freeMb, needMb } }
 // kept as config.agent_update; what is wanted stands in config.agent_update_want { auto, ask: { id, at, by }, look: { id, at } }.
 //
 // The newest version is the higher one of what the computer saw and what GateControl's own /agent.sh installs (gc.remote version 17:
@@ -43,7 +43,7 @@ function reportOf(b) {
   if (!u) return null;
   const r = u.run && typeof u.run === 'object' ? u.run : null;
   return {
-    can: u.can === true, latest: ver(u.latest), looked: iso(u.looked), ask: ID_RE.test(u.ask || '') ? u.ask : null, look: ID_RE.test(u.look || '') ? u.look : null,
+    can: u.can === true, off: u.off === true, latest: ver(u.latest), looked: iso(u.looked), ask: ID_RE.test(u.ask || '') ? u.ask : null, look: ID_RE.test(u.look || '') ? u.look : null,
     run: r && STATES.includes(r.state) ? {
       run: clip(typeof r.run === 'string' ? r.run : '', 64) || null, at: iso(r.at), state: r.state, step: STEPS.includes(r.step) ? r.step : 'look', from: ver(r.from), to: ver(r.to),
       code: typeof r.code === 'string' && CODE_RE.test(r.code) ? r.code : (r.state === 'fail' ? 'internal' : null), back: r.back === true,
@@ -98,10 +98,10 @@ function view(d, line, now = Date.now()) {
   const run = rep && rep.run && rep.run.state !== 'none' ? rep.run : null;
   const after = !!(w.ask && rep && rep.ask === w.ask.id); // the last order arrived
   return {
-    version, latest, available: newer(latest, version), can, auto: w.auto === true, looked: rep ? rep.looked : null, looking: can && open(w.look, now) && rep.look !== w.look.id,
+    version, latest, available: newer(latest, version), can, off: !!(rep && rep.off), auto: w.auto === true, looked: rep ? rep.looked : null, looking: can && open(w.look, now) && rep.look !== w.look.id,
     // the order is on its way / the computer never fetched it
     state: waiting ? 'asked' : (run ? run.state : null), run: waiting ? null : run, missed: !!(w.ask && !after && !waiting && now - w.ask.at < 3600000),
-    line: !can && line ? { wget: line.wget, curl: line.curl } : null,
+    line: !can && !(rep && rep.off) && line ? { wget: line.wget, curl: line.curl } : null,
   };
 }
 
@@ -135,7 +135,7 @@ async function ask(gc, user, id, b, now = Date.now()) {
 async function need(gc, id) {
   const d = await devices.need(gc, id);
   if (!devices.isLinux(d)) throw fail('invalid', { field: 'kind' });
-  if (!d.host.registered || !d.config.agent_update || !d.config.agent_update.can) throw fail('agent_update');
+  if (!d.host.registered || !d.config.agent_update || !d.config.agent_update.can) throw fail(d.config.agent_update && d.config.agent_update.off ? 'agent_update_off' : 'agent_update');
   return d;
 }
 async function want(gc, d, x, now) {

@@ -85,7 +85,7 @@ test('a failure: the reason, where the computer stands, and the log', async () =
     v = await t.view(id);
     assert.deepEqual([v.can, v.run.code, v.run.path, v.run.from, v.run.step, v.run.freeMb], [false, 'internal', null, null, 'look', null]);
     // every reason has words
-    for (const c of ['offline', 'release', 'signature', 'no_way_back', 'space', 'read_only', 'not_packaged', 'not_release', 'busy', 'interrupted', 'install', 'start', 'link', 'back', 'too_often', 'stopped', 'internal']) assert.ok(texts.de['up.e.' + c] && texts.en['up.e.' + c], c);
+    for (const c of ['offline', 'release', 'signature', 'no_way_back', 'space', 'read_only', 'not_packaged', 'not_release', 'busy', 'interrupted', 'install', 'start', 'link', 'back', 'off', 'too_often', 'stopped', 'internal']) assert.ok(texts.de['up.e.' + c] && texts.en['up.e.' + c], c);
   } finally { await t.host.close(); }
 });
 
@@ -145,6 +145,16 @@ test('an agent that is too old: the one line of GateControl instead of the butto
     const v = await o.view((await o.reg('1.5.0')).host.deviceId);
     assert.deepEqual([v.latest, v.available, v.line], [null, false, null]);
   } finally { await o.host.close(); }
+});
+
+test('switched off at the computer: no order, and the command for there', async () => {
+  const t = await start();
+  try {
+    const id = (await t.reg('1.7.0', can({ can: false, off: true }))).host.deviceId;
+    const v = await t.view(id);
+    assert.deepEqual([v.can, v.off, v.available, v.line], [false, true, true, null]);
+    assert.equal((await t.post(id, 'install')).code, 'agent_update_off');
+  } finally { await t.host.close(); }
 });
 
 test('only administrators', async () => {
