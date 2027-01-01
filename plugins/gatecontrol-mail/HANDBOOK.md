@@ -121,6 +121,12 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 - **Limits:** ten questions per person and hour, and the monthly limit. Mails of accounts excluded from AI cannot be chosen.
 - **For administrators:** The switch “Answer from the results” of its own is under Settings › Plugins › Mail › “AI”. If the summaries or “AI in the search” were off before the update, it starts off.
 
+## New in 1.23.0
+
+- **Very many mails at once:** deleting, moving, archiving, spam, read and flag now also work with thousands of mails and with slow providers. In the browser you see how far it is (“120 of 600 mails done”).
+- **If something does not work,** those mails stay in the list and selected. “Undo” is for everything that was moved, also while the job still runs.
+- **Microsoft accounts** are much faster with this.
+
 ## New in 1.22.0
 
 - **Search “With AI”:** Describe in one sentence what you are looking for, for example “bill from the electricity company in summer with attachment”. The AI turns it into search filters you can change or remove. The apps show the button after their next update, the portal does not have it yet.

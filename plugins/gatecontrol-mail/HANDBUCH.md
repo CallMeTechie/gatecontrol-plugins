@@ -121,6 +121,12 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 - **Grenzen:** zehn Fragen je Person und Stunde, dazu das Monatslimit. Mails aus Konten, die von der KI ausgenommen sind, lassen sich nicht auswählen.
 - **Für Administratoren:** Der eigene Schalter „Antwort aus den Treffern“ steht unter Einstellungen › Plugins › Mail › „KI“. War „Kurz gesagt“ oder „KI bei der Suche“ vor dem Update aus, beginnt er auf „aus“.
 
+## Neu in 1.23.0
+
+- **Sehr viele Mails auf einmal:** Löschen, Verschieben, Archivieren, Spam, Gelesen und Markieren gehen jetzt auch mit Tausenden Mails und bei langsamen Anbietern. Im Browser siehst du, wie weit es ist („120 von 600 Mails erledigt“).
+- **Klappt etwas nicht,** bleiben diese Mails in der Liste und markiert. „Rückgängig“ gilt für alles, was verschoben wurde, auch solange der Auftrag noch läuft.
+- **Microsoft-Konten** sind dabei deutlich schneller.
+
 ## Neu in 1.22.0
 
 - **„Mit KI“ suchen:** Beschreibe in einem Satz, was du suchst, zum Beispiel „Rechnung vom Stromanbieter aus dem Sommer mit Anhang“. Die KI macht daraus Suchfilter, die du ändern oder entfernen kannst. Die Apps zeigen den Knopf nach ihrem nächsten Update, im Portal gibt es ihn noch nicht.

@@ -12,6 +12,28 @@ Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im P
 - Eigener Schalter `ai.answer` für den Administrator. Waren `ai.bar` oder `ai.search` vor dem Update aus, beginnt er auf „aus“, denn hier geht Mailtext hinaus. `me.aiSearch.answerMax` ist dann 0.
 - Höchstens zehn Fragen je Person und Stunde, eine zur Zeit, auch bei gleichzeitigen Anfragen. Frage und Antwort werden weder gespeichert noch protokolliert.
 
+## 1.23.0
+
+Änderungen an sehr vielen Mails laufen als Auftrag (`server/jobs.js`). Keine neue Berechtigung, keine Migration.
+
+- **Zeitgrenze:** GateControl beendet eine Anfrage nach 30 Sekunden. Die Antwort kommt jetzt nach spätestens 20 mit dem, was bis dahin
+  erledigt ist, der Auftrag läuft weiter. `count`, `ids` und `undo` nennen nur Erledigtes.
+- **Neu für Apps (Merkmal `jobs`):** `job: true` bei `messages/flags | move | copy | archive | delete | junk | undo` nimmt bis zu 2000
+  Ids und antwortet nach einer Sekunde mit `job { id, kind, state, total, done, failed, code }`. `GET messages/jobs/<id>` gibt dieselbe
+  Antwort auf neuem Stand, `GET messages/jobs` die laufenden, `POST messages/jobs/<id>/stop` hält an.
+- **Teilfehler:** `partial { code, ids }` nennt, was geblieben ist, wie es war. `skipped` nennt, was inzwischen woanders lag. Ein Fehler kommt nur noch, wenn gar nichts erledigt wurde.
+- **In Teilen:** 100 Mails je IMAP-Befehl, 20 je Bündel bei Microsoft (`$batch`, eins nach dem anderen). 429 und `Retry-After` gelten je
+  Mail. Ging eine Antwort verloren, sucht Mail die verschobene Mail im Ziel; eine Kopie wird nie wiederholt.
+- **Verbindungsabbruch (IMAP):** Vor dem zweiten Versuch sieht Mail im Ziel nach. Liegt eine Mail dort und noch im alten Ordner (Server
+  ohne `MOVE` kopieren erst), wird sie nicht noch einmal verschoben und steht in `partial`.
+- **Vorrang:** Solange ein Auftrag läuft, warten Abgleich und Hintergrundläufe des Kontos, höchstens alle 30 Sekunden geht einer dazwischen.
+- **„Rückgängig“** gilt für den ganzen Auftrag. Läuft er noch, endet er nach seinem Teil.
+- Eine Auswahl darf mit ihren Unterhaltungen 10 000 Mails haben (vorher 2000), darüber `413 too_many` mit `hint`. Antworten enthalten
+  höchstens 300 Zusammenfassungen (`items`).
+- „Rückgängig“ zählt nur, was wirklich zurück ist, nicht inzwischen endgültig Gelöschtes.
+- Höchstens zehn Aufträge je Person zugleich, sonst `429 too_many_jobs` mit `hint`.
+- Ein Neustart des Plugins beendet laufende Aufträge. Was nicht erledigt war, bleibt, wie es war.
+
 ## 1.22.0
 
 „Mit KI“ in der Suche: Aus einem Satz werden Suchfilter (`server/aisearch.js`, `server/aijobs.js`, `ui/findai.js`).

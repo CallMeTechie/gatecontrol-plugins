@@ -306,28 +306,114 @@ async function mediaFetch(gc, a, path, opts) {
   }
 }
 
-async function patch(gc, a, m, body) {
-  const r = await ms.graph(gc, a, 'PATCH', `/me/messages/${encodeURIComponent(m.remote_id)}`, body);
-  if (r.status >= 400 && r.status !== 404) throw fail('unreachable', { reason: ms.graphError(r) });
+// ─── many changes at once ($batch) ──────────────
+
+const BATCH = 20;                    // Graph: at most 20 requests in one batch; it hands Outlook four of them at a time (its limit per mailbox)
+const TRIES = 6;                     // throttled this often in a row without one going through: given up
+const WAIT_MAX_S = 300;
+const timing = { sleep: (ms2) => new Promise((r) => { const t = setTimeout(r, ms2); if (t.unref) t.unref(); }) };
+
+const retryAfterOf = (h) => { const k = Object.keys(h || {}).find((x) => x.toLowerCase() === 'retry-after'); return k ? Number(h[k]) || 0 : 0; };
+
+/**
+ * req(item) → { method, path, body? } for each of `items`, in batches, one after the other → { results, error }: per item { ok, json }
+ * or { ok: false, code, status, unsure }, null for those not asked because of `error` (the account or the connection). What Microsoft
+ * throttles (429) is asked again after Retry-After. Without an answer (the connection, 502 … 504) nobody knows whether it was done:
+ * asked again and marked `unsure` — with `once` (a copy: again would make two) it has failed.
+ */
+async function many(gc, a, items, req, { once = false, halt = () => false } = {}) {
+  const results = new Array(items.length).fill(null);
+  const unsure = new Set();
+  const lost = new Map();
+  let todo = items.map((_x, i) => i);
+  let size = BATCH;
+  let tries = 0;
+  const again = (i) => {
+    unsure.add(i);
+    lost.set(i, (lost.get(i) || 0) + 1);
+    if (once || lost.get(i) > 2) { results[i] = { ok: false, code: 'unreachable', unsure: true }; return false; }
+    return true;
+  };
+  while (todo.length) {
+    if (halt()) return { results, error: null };
+    const now = todo.slice(0, size);
+    const rest = todo.slice(size);
+    const next = [];
+    let wait = 0;
+    let through = 0;
+    let r = null;
+    try {
+      r = await ms.graph(gc, a, 'POST', '/$batch', { requests: now.map((i) => { const q = req(items[i]); return { id: String(i), method: q.method, url: q.path, ...(q.body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: q.body } : {}) }; }) });
+    } catch (e) {
+      if (e && e.code === 'busy') {
+        wait = (e.extra && e.extra.retryAfter) || 10;
+        for (const i of now) if (e.status === 429 || again(i)) next.push(i);
+      } else if (e && e.extra && e.extra.net) {
+        wait = 2;
+        for (const i of now) if (again(i)) next.push(i);
+      } else return { results, error: e };
+    }
+    if (r) {
+      if (r.status >= 400) return { results, error: fail('unreachable', { reason: ms.graphError(r) }) };
+      const got = new Map(((r.json && r.json.responses) || []).map((x) => [String(x.id), x]));
+      for (const i of now) {
+        const x = got.get(String(i));
+        const st = x ? Number(x.status) : 0;
+        if (st >= 200 && st < 300) { results[i] = { ok: true, json: x.body && typeof x.body === 'object' ? x.body : null }; through++; } else if (st === 401) return { results, error: Object.assign(fail('auth_failed'), { auth: true }) };
+        else if (st === 429) { next.push(i); wait = Math.max(wait, retryAfterOf(x.headers) || 10); } else if (!st || st === 502 || st === 503 || st === 504) { if (again(i)) { next.push(i); wait = Math.max(wait, retryAfterOf(x && x.headers) || 2); } } else {
+          results[i] = { ok: false, status: st, code: st === 404 ? 'not_found' : 'unreachable', reason: ms.graphError({ status: st, json: x.body }), unsure: unsure.has(i) };
+          through++;
+        }
+      }
+    }
+    tries = through ? 0 : tries + 1;
+    todo = [...next, ...rest];
+    if (!next.length) continue;
+    if (wait > WAIT_MAX_S || tries >= TRIES) return { results, error: fail('busy', { retryAfter: wait }) };
+    size = Math.max(4, Math.floor(size / 2));
+    await timing.sleep(wait * 1000);
+  }
+  return { results, error: null };
 }
 
-/** Move message row `m` to folder row `to` → its new Graph id. */
-async function move(gc, a, m, to) {
-  const r = await ms.graph(gc, a, 'POST', `/me/messages/${encodeURIComponent(m.remote_id)}/move`, { destinationId: to.remote_id });
-  if (r.status >= 400) throw fail('unreachable', { reason: ms.graphError(r) });
-  return r.json && r.json.id ? r.json.id : null;
+const at = (m) => `/me/messages/${encodeURIComponent(m.remote_id)}`;
+
+/** Change `body` of message rows → { results, error } (a mail that is gone: fine). */
+async function patchMany(gc, a, rows, body, o) {
+  const r = await many(gc, a, rows, (m) => ({ method: 'PATCH', path: at(m), body }), o);
+  r.results = r.results.map((x) => (x && x.status === 404 ? { ok: true, json: null } : x));
+  return r;
 }
 
-/** 1.13.0: copy message row `m` into folder row `to` → the copy's Graph id. */
-async function copy(gc, a, m, to) {
-  const r = await ms.graph(gc, a, 'POST', `/me/messages/${encodeURIComponent(m.remote_id)}/copy`, { destinationId: to.remote_id });
-  if (r.status >= 400) throw fail('unreachable', { reason: ms.graphError(r) });
-  return r.json && r.json.id ? r.json.id : null;
+/**
+ * Move rows ({ remote_id, message_id }) to folder row `to` → { results, error }, each ok one with its new Graph id (`id`). A move whose
+ * answer was lost and that finds nothing to move any more was done: the mail is looked for in `to` by its Message-ID.
+ */
+async function moveMany(gc, a, rows, to, o) {
+  const r = await many(gc, a, rows, (m) => ({ method: 'POST', path: `${at(m)}/move`, body: { destinationId: to.remote_id } }), o);
+  for (let i = 0; i < rows.length; i++) {
+    const x = r.results[i];
+    if (!x) continue;
+    if (x.ok) { x.id = (x.json && x.json.id) || null; continue; }
+    if (!x.unsure || x.status !== 404 || !rows[i].message_id) continue;
+    const mid = `<${String(rows[i].message_id).replace(/^<|>$/g, '')}>`.replace(/'/g, "''");
+    const f = await get(gc, a, `/me/mailFolders/${encodeURIComponent(to.remote_id)}/messages?$filter=${encodeURIComponent(`internetMessageId eq '${mid}'`)}&$select=id&$top=2`).catch(() => null);
+    if (f && Array.isArray(f.value) && f.value.length === 1) r.results[i] = { ok: true, json: null, id: f.value[0].id };
+  }
+  return r;
 }
 
-async function destroy(gc, a, m) {
-  const r = await ms.graph(gc, a, 'DELETE', `/me/messages/${encodeURIComponent(m.remote_id)}`);
-  if (r.status >= 400 && r.status !== 404) throw fail('unreachable', { reason: ms.graphError(r) });
+/** 1.13.0: copy rows into folder row `to` → { results, error }, each ok one with the copy's Graph id (`id`); never asked twice. */
+async function copyMany(gc, a, rows, to, o) {
+  const r = await many(gc, a, rows, (m) => ({ method: 'POST', path: `${at(m)}/copy`, body: { destinationId: to.remote_id } }), { ...o, once: true });
+  for (const x of r.results) if (x && x.ok) x.id = (x.json && x.json.id) || null;
+  return r;
+}
+
+async function destroyMany(gc, a, rows, o) {
+  const r = await many(gc, a, rows, (m) => ({ method: 'DELETE', path: at(m) }), o);
+  r.results = r.results.map((x) => (x && x.status === 404 ? { ok: true, json: null } : x));
+  return r;
 }
 
 /** Search the mailbox (beyond the retention) → Graph messages (≤ 25). */
@@ -478,4 +564,4 @@ async function me(gc, a) {
 /** 1.13.1: the last sync of folder `id` this process did not write (0: none). */
 const syncedAt = (id) => synced.get(id) || 0;
 
-module.exports = { syncedAt, forgetSynced: () => synced.clear(), eventKind, syncFolders, syncFolder, latest, older, message, download, mediaFetch, photo, patch, move, copy, destroy, search, send, me, headerOf, canAttach, ownReply, WELL_KNOWN, SMALL_MAX, PIECE };
+module.exports = { syncedAt, forgetSynced: () => synced.clear(), eventKind, syncFolders, syncFolder, latest, older, message, download, mediaFetch, photo, timing, patchMany, moveMany, copyMany, destroyMany, search, send, me, headerOf, canAttach, ownReply, WELL_KNOWN, SMALL_MAX, PIECE };
