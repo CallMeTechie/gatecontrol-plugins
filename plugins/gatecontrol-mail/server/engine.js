@@ -41,6 +41,7 @@ const mailstore = require('./mailstore');
 const push = require('./push');
 const storage = require('./storage');
 const scan = require('./scan');
+const trash = require('./trash');
 const { fail, MONTH } = require('./util');
 
 const MAX_SESSIONS = 90;
@@ -911,6 +912,15 @@ function byFolder(list) {
   return out;
 }
 
+/** 1.20.4: the rows of `list` as they are now — only those still in folder `folderId` (another call may have moved one meanwhile). */
+async function still(gc, folderId, list) {
+  const now = new Map();
+  for (const part of store.chunks(list.map((m) => m.id))) {
+    for (const r of await store.all(gc, `SELECT * FROM messages WHERE id IN (${store.marks(part.length)})`, part)) now.set(r.id, r);
+  }
+  return list.map((m) => now.get(m.id)).filter((r) => r && r.folder_id === folderId);
+}
+
 /**
  * IMAP: what the target folder gives the next mail (UIDNEXT, UIDVALIDITY) before a move or copy — with the Message-ID it
  * finds the mail there again when the server answers without new UIDs (no UIDPLUS / COPYUID). null when unknown.
@@ -944,8 +954,11 @@ async function move(gc, a, list, to) {
       const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
       if (!f) continue;
       if (isGraph(a)) {
-        for (const m of rows) {
+        for (const old of rows) {
+          const [m] = await still(gc, folderId, [old]);
+          if (!m) continue;
           const nid = await graph.move(gc, a, m, to);
+          trash.went(m.id, to.role === 'trash');
           let kept = true;
           await store.run(gc, 'UPDATE messages SET folder_id = ?, remote_id = ? WHERE id = ?', [to.id, nid || m.remote_id, m.id]).catch(async () => { kept = false; await mailstore.remove(gc, [m.id]); });
           moved.push({ id: m.id, fromFolderId: folderId, kept, uid: null, remoteId: nid || m.remote_id, hint: null });
@@ -953,11 +966,12 @@ async function move(gc, a, list, to) {
         continue;
       }
       await openFolder(s, x, f);
-      const valid = rows.filter((r) => Number.isSafeInteger(r.uid));
-      if (!valid.length) continue;
       const before = await nextUid(s, to);
+      const valid = (await still(gc, folderId, rows)).filter((r) => Number.isSafeInteger(r.uid));
+      if (!valid.length) continue;
       const res = await s.move(valid.map((r) => r.uid), to.path);
       const map = (res && res.uidMap) || {};
+      for (const m of valid) trash.went(m.id, to.role === 'trash');
       for (const m of valid) {
         const nu = map[m.uid] != null ? Number(map[m.uid]) : null;
         let kept = !!nu;
@@ -1019,7 +1033,9 @@ async function locate(gc, a, s, x, at, entries) {
     if (!h || !h.uidNext || !h.messageId) continue;
     if (h.uidValidity != null && at.uid_validity != null && Number(at.uid_validity) !== Number(h.uidValidity)) continue;
     await openFolder(s, x, at);
-    for (const u of await findAgain(s, h.messageId, h.uidNext)) out.push({ e, row: null, uid: u });
+    // the first one: a later mail with the same Message-ID came another way and stays
+    const found = await findAgain(s, h.messageId, h.uidNext);
+    if (found.length) out.push({ e, row: null, uid: Math.min(...found) });
   }
   return out;
 }
@@ -1108,21 +1124,42 @@ async function dropCopies(gc, a, entries) {
   return { done, failed: Math.max(0, entries.length - done) };
 }
 
-/** Delete rows `list` for good (they are in the trash). */
-async function destroy(gc, a, list) {
+/**
+ * Delete rows `list` for good — only what lies in the account's trash folder at that moment (1.20.4) and, `may`, what that function still
+ * allows for the row as it is then. → the ids that went
+ */
+async function destroy(gc, a, list, may = () => true) {
+  const gone = [];
   await change(gc, a, async (s, x) => {
     for (const [folderId, rows] of byFolder(list)) {
       const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
-      if (!f) continue;
-      if (isGraph(a)) { for (const m of rows) await graph.destroy(gc, a, m); continue; }
+      if (!f || f.role !== 'trash') continue;
+      if (isGraph(a)) {
+        for (const old of rows) {
+          const [m] = await still(gc, folderId, [old]);
+          if (!m || !may(m)) continue;
+          await graph.destroy(gc, a, m);
+          await mailstore.remove(gc, [m.id]);
+          gone.push(m.id);
+        }
+        continue;
+      }
       await openFolder(s, x, f);
-      const uids = rows.map((r) => r.uid).filter(Number.isSafeInteger);
+      const now = (await still(gc, folderId, rows)).filter((m) => Number.isSafeInteger(m.uid) && may(m));
+      const uids = now.map((m) => m.uid);
       if (!uids.length) continue;
       await s.flags(uids, { add: ['\\Deleted'] });
       await s.expunge(uids);
+      await mailstore.remove(gc, now.map((m) => m.id));
+      gone.push(...now.map((m) => m.id));
     }
   });
-  await mailstore.remove(gc, list.map((m) => m.id));
+  return gone;
+}
+
+/** 1.20.4: the folders of account `a` read from the server again (a trash that was not known). */
+async function relist(gc, a) {
+  await change(gc, a, async (s) => { if (isGraph(a)) await graph.syncFolders(gc, a, limits.graphMs); else await imap.syncFolders(gc, a, s, Date.now()); });
 }
 
 /** The sent mail (raw media) into the account's Sent folder (IMAP; Gmail and Microsoft keep it themselves). */
@@ -1328,7 +1365,7 @@ function adopt(gc, a, s0) {
 }
 
 module.exports = {
-  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, parsedNow, storeParsed, loadBody, attachment, filesLater, setFlags, move, destroy, appendSent, remoteSearch,
+  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, parsedNow, storeParsed, loadBody, attachment, filesLater, setFlags, move, destroy, relist, appendSent, remoteSearch,
   retention, tick, start, stop, forget, probe, adopt, setState, isGraph, mailError, smtpError, stateOf, backfill, MONTH, copy, moveBack, dropCopies,
   limits, deadline, folderSynced, responseCodeOf, AUTH_CONFIRM_MS, AUTH_RECHECK_MS, AUTH_RETRY_MS,
 };

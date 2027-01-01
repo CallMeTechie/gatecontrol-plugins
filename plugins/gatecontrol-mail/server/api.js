@@ -111,6 +111,8 @@ async function features(gc, cfg, userId) {
   // since 1.13.0: copying, the seven swipe actions with confirmDelete, undo of bulk changes, `all: true` with
   // GET messages/ids, `threads: true` (a conversation's mails in its folder)
   out.push('copy', 'swipeV2', 'undo', 'bulkAll', 'threadScope');
+  // since 1.20.4: messages/delete takes `purge` (true: chosen in the trash, for good; false: never)
+  out.push('purge');
   // since 1.9.0: free/busy and the planner, sharing GateControl calendars, resources; bookingRequests: the person decides
   // on the requests of a resource
   if (cfg.calendar.enabled && cfg.calendar.freeBusy) out.push('freeBusy');

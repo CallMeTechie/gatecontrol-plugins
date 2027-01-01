@@ -2,6 +2,21 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.20.4
+
+Löschen legt Mails zuverlässig in den Papierkorb (`server/trash.js`). Keine neue Berechtigung, keine Migration.
+
+- **Endgültig nur, was im Papierkorb ausgewählt wurde.** `POST messages/delete` nimmt dafür `purge` (Merkmal `purge` in `GET me`):
+  `true` löscht nur die Mails des Aufrufs, die im Papierkorb liegen, `false` nie etwas endgültig. Ohne das Feld (ältere Apps)
+  entscheidet das Plugin: Die Mail wurde der Person nach ihrer Ankunft im Papierkorb dort angezeigt und liegt seit zwei Minuten da.
+  Nennt ein Aufruf eine Mail noch einmal (Auswahl in mehreren Teilen mit Unterhaltungen, zweiter Druck auf „Löschen“), bleibt sie im
+  Papierkorb: `kept` der Antwort. Ist alles erst seit eben dort: `409 just_trashed`.
+- **Ohne Papierkorb wird nichts gelöscht:** `409 no_trash`, bevor etwas geschieht. Vorher liest Mail die Ordner neu ein und erkennt
+  mehr Namen („Deleted Messages“, „Gelöschte Nachrichten“, „INBOX.Trash“ …). Ein vom Server gekennzeichneter Ordner geht einem mit
+  passendem Namen vor, für alle Rollen.
+- Verschieben und Löschen lesen jede Mail unmittelbar vorher noch einmal und lassen sie, wenn sie inzwischen woanders liegt.
+- „Rückgängig“ nach Kopieren ohne neue UIDs entfernt nur die Kopie, nicht dieselbe Mail, die später dorthin kam.
+
 ## 1.20.3
 
 Nachprüfung im Hintergrund, einmal nach dem Update (`server/recheck.js`): Nutzen mehrere Personen Mail, werden Texte, die kurz nach der

@@ -21,14 +21,15 @@ const SKIP_USE = new Set(['\\All', '\\Flagged', '\\Important']);
 const ROLE = { '\\Inbox': 'inbox', '\\Sent': 'sent', '\\Drafts': 'drafts', '\\Archive': 'archive', '\\Junk': 'junk', '\\Trash': 'trash', '\\All': 'all' };
 const NAME_ROLE = [
   [/^inbox$/i, 'inbox'], [/^(sent|gesendet|sent items|gesendete (objekte|elemente))$/i, 'sent'], [/^(drafts|entw(ü|ue)rfe)$/i, 'drafts'],
-  [/^(archive|archiv)$/i, 'archive'], [/^(junk|spam|junk-e-mail|unerw(ü|ue)nscht)$/i, 'junk'], [/^(trash|papierkorb|gel(ö|oe)schte (objekte|elemente)|deleted items)$/i, 'trash'],
+  [/^(archive|archiv)$/i, 'archive'], [/^(junk|spam|junk-e-mail|unerw(ü|ue)nscht)$/i, 'junk'], [/^(trash|papierkorb|gel(ö|oe)scht(e (objekte|elemente|nachrichten|mails|e-mails))?|deleted( (items|messages|objects|mails?))?)$/i, 'trash'],
 ];
 
 /** The role of a listed folder (special-use flag, else the usual names). */
 function roleOf(x) {
   if (x.specialUse && ROLE[x.specialUse]) return ROLE[x.specialUse];
   if (String(x.path).toUpperCase() === 'INBOX') return 'inbox';
-  const name = String(x.name || x.path || '').split(x.delimiter || '/').pop();
+  // „INBOX.Trash“ of a server that names no delimiter too; an ö may come as o and two dots
+  const name = String(x.name || x.path || '').split(x.delimiter || '/').pop().replace(/^INBOX[./]/i, '').normalize('NFC').trim();
   for (const [re, role] of NAME_ROLE) if (re.test(name)) return role;
   return null;
 }
@@ -73,7 +74,7 @@ async function syncFolders(gc, a, s, now) {
     const role = roleOf(x);
     // Gmail's "All Mail" is kept (archiving moves there) but never synced or listed; "Flagged" / "Important" are views
     if (x.specialUse && SKIP_USE.has(x.specialUse) && role !== 'inbox' && role !== 'all') { keep.push({ path: x.path, skip: true, role }); continue; }
-    keep.push({ path: x.path, name: line(x.name || x.path.split(x.delimiter || '/').pop()) || x.path, delim: x.delimiter || '/', role, parent: parentPathOf(x) });
+    keep.push({ path: x.path, name: line(x.name || x.path.split(x.delimiter || '/').pop()) || x.path, delim: x.delimiter || '/', role, own: !!(x.specialUse && ROLE[x.specialUse]), parent: parentPathOf(x) });
   }
   const rows = await store.all(gc, 'SELECT * FROM folders WHERE account_id = ?', [a.id]);
   // at most FOLDERS_MAX (like Microsoft): the well-known ones first, then the ones known from before (no folder comes
@@ -91,9 +92,11 @@ async function syncFolders(gc, a, s, now) {
   mailstore.folderHint(gc, a.id, all.length - over, over, 0);
   // one folder per role: the special-use one wins over a name match
   const taken = new Set();
+  // 1.20.4: whatever the order of the list
+  for (const k of keep) if (!k.skip && k.own) { if (taken.has(k.role)) { k.role = null; k.own = false; } else taken.add(k.role); }
   for (const k of keep) {
     if (k.skip) continue;
-    if (k.role && taken.has(k.role)) k.role = null;
+    if (k.role && !k.own && taken.has(k.role)) k.role = null;
     if (k.role) taken.add(k.role);
     const have = rows.find((r) => r.path === k.path);
     if (have) {
