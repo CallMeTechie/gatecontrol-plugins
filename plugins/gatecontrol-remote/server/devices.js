@@ -468,10 +468,16 @@ function hostView(d) {
     ...(h.platform === 'linux' ? { ssh: { offered: h.sshOffered, user: h.sshUser, tmux: h.tmux, tmuxVersion: h.tmuxVersion }, hostKey: h.hostKey, desktop: h.desktop, osId: h.osId, vpn: vpnOf(d) } : {}) };
 }
 
-/** The next id of a device made in the plugin (≥ 100000, never one of GateControl's rdp_routes). */
+const START = Date.UTC(2020, 0, 1);
+const CLOCK_MAX = 2000000000; // no clock makes a number of more than 31 bits
+/**
+ * The next id of a device made in the plugin (≥ 100000, never one of GateControl's rdp_routes) — given once (1.16.1): above every one
+ * there is, every one that was removed (migration 013) and the seconds since 2020. The last one holds after a backup was put in, too:
+ * then the database does not know what it had given out since.
+ */
 async function nextId(gc) {
-  const r = await store.one(gc, 'SELECT MAX(id) AS m FROM devices');
-  return Math.max((r && r.m) || 0, FIRST_OWN_ID - 1) + 1;
+  const r = await store.one(gc, "SELECT MAX(COALESCE((SELECT MAX(id) FROM devices), 0), COALESCE((SELECT n FROM numbers WHERE name = 'devices'), 0)) AS m");
+  return Math.max(((r && r.m) || 0) + 1, FIRST_OWN_ID, Math.min(CLOCK_MAX, Math.floor((Date.now() - START) / 1000) || 0));
 }
 
 /** Apply a patch from the admin page onto a device (new: d = null) → the device to store. */
