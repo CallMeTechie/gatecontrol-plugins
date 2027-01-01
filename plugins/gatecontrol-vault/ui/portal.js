@@ -256,7 +256,8 @@
     account: null,
     keys: null,           // { userKey, publicKey, secretKey } — memory only
     vaultKeys: new Map(), // vault id → Map(keyRev → key)
-    known: new Map(),     // vault id → { kind, rev, key } (knownKey)
+    known: new Map(),     // vault id → { kind, rev, key } (knownKey), until the lock
+    personal: null,       // the one personal vault of this unlock
     data: L.emptyState(),
     entries: [],          // decrypted: { id, vaultId, rev, keyRev, trashed, trashedAt, updatedAt, updatedBy, device, data }
     views: [],            // [{ vault, name }]
@@ -305,6 +306,10 @@
     var k = S.known.get(v.id);
     var cur = keysOf(v).get(v.keyRev);
     if (!cur) return null;
+    if (v.kind === 'personal') {
+      if (!S.personal) S.personal = v.id;
+      if (S.personal !== v.id) return null;
+    }
     if (!k) { k = { kind: v.kind, rev: v.keyRev, key: Uint8Array.from(cur) }; S.known.set(v.id, k); }
     if (k.kind !== v.kind) return null;
     if (v.keyRev !== k.rev) {
@@ -312,7 +317,7 @@
       VC.wipe(k.key);
       k.rev = v.keyRev;
       k.key = Uint8Array.from(cur);
-    }
+    } else if (!same(cur, k.key)) return null;
     return { keyRev: k.rev, key: k.key };
   }
   /** The key a save uses now → { keyRev, key }; throws: 'locked', 'key_check', 'rekeying' (during a key change not to follow here). */
@@ -325,10 +330,12 @@
     if (v.kind === 'personal' || !next || v.pending.keyRev !== k.keyRev + 1 || !VC.follows(v.pending.sealedKey, next, S.keys.publicKey, k.key, v.id, v.pending.keyRev)) throw codeErr('rekeying');
     return { keyRev: v.pending.keyRev, key: next };
   }
-  function putKey(vaultId, keyRev, key) {
-    var m = S.vaultKeys.get(vaultId);
-    if (!m) { m = new Map(); S.vaultKeys.set(vaultId, m); }
-    m.set(keyRev, Uint8Array.from(key));
+  var same = function (a, b) { return VC.b64(a) === VC.b64(b); };
+  /** A vault made in this tab: its key is known before the server hears of it. */
+  function putKey(vaultId, kind, key) {
+    S.vaultKeys.set(vaultId, new Map([[1, Uint8Array.from(key)]]));
+    S.known.set(vaultId, { kind: kind, rev: 1, key: Uint8Array.from(key) });
+    if (kind === 'personal') S.personal = vaultId;
   }
 
   function decryptBlob(v, id, rev, keyRev, blob) {
@@ -380,6 +387,7 @@
     S.vaultKeys.clear();
     S.known.forEach(function (k) { VC.wipe(k.key); });
     S.known.clear();
+    S.personal = null;
     if (S.setup) { VC.wipe(S.setup.keys); S.setup = null; }
     if (S.emergency) S.emergency = null;
     S.newKey = null;
@@ -715,10 +723,7 @@
   function dropVault(id) {
     var m = S.vaultKeys.get(id);
     if (m) VC.wipe(m);
-    S.vaultKeys.delete(id);
-    var k = S.known.get(id);
-    if (k) VC.wipe(k.key);
-    S.known.delete(id);
+    S.vaultKeys.delete(id); // (S.known stays: should it be listed again, it is that vault)
     S.data = L.dropVault(S.data, id);
     rebuild();
   }
@@ -734,11 +739,11 @@
     var id = VC.newId();
     var key = VC.newVaultKey();
     var epoch = S.epoch;
+    putKey(id, 'shared', key);
     return api('POST', 'vaults', { id: id, nameEnc: VC.encryptName(key, id, n), sealedKey: VC.sealKey(key, S.keys.publicKey) }).then(function (raw) {
       if (epoch !== S.epoch) throw codeErr('locked');
       var v = L.parseVault(raw.vault);
-      if (!v) throw codeErr('invalid_answer');
-      putKey(id, v.keyRev, key);
+      if (!v || v.id !== id) throw codeErr('invalid_answer');
       S.data = L.putVault(S.data, v);
       rebuild();
       return v;
@@ -789,10 +794,11 @@
     });
   }
 
-  /** Keys are open: fetch everything, show the app. */
-  function opened(keys) {
+  /** Keys are open: fetch everything, show the app. `personal` { id, key }: the vault just made in this tab. */
+  function opened(keys, personal) {
     wipeAll();
     S.keys = keys;
+    if (personal) putKey(personal.id, 'personal', personal.key);
     S.lastInput = Date.now();
     S.phase = 'open';
     S.data = Object.assign(L.emptyState(), { account: S.account });
@@ -1013,10 +1019,9 @@
           S.account = acc;
           S.setup = null;
           var k = made.keys;
-          opened({ userKey: k.userKey, publicKey: k.publicKey, secretKey: k.secretKey }).then(function () {
+          opened({ userKey: k.userKey, publicKey: k.publicKey, secretKey: k.secretKey }, { id: made.body.personal.id, key: k.personalKey }).then(function () {
             VC.wipe(k.personalKey);
           });
-          putKey(made.body.personal.id, 1, k.personalKey);
         }).catch(function (e) {
           S.busy = false;
           button.disabled = false;

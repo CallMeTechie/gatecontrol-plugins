@@ -139,7 +139,7 @@ the trash state. The new revision is `baseRev + 1` (1 for a new entry) — the a
   "vaults": [Vault, …],                    // every vault of the caller, always complete
   "items": [Item, …],                      // changed entries (tombstones too), by seq, ≤ limit (200, max 500)
   "more": false, "next": 1240,             // more pages: call again with since = next
-  "epoch": "q1x…" }                        // 1.8.1: 16 characters without a meaning, another value when the data came back from a backup
+  "epoch": "q1x…" }                        // 1.8.1: 16 characters without a meaning, another value when the data came back from a backup (GateControl ≥ 1.409.2; before that it stays)
 ```
 
 The app stores `next` of the last page as its new `since`. A vault in `vaults` it does not know yet (just shared with
