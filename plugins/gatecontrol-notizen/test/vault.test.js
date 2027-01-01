@@ -12,6 +12,17 @@ const vectors = require('./vault-vectors.json');
 const { compute, contentBytes } = require('./vault-vectors');
 const { withHost, ANNA, MARC, BOB } = require('./helpers');
 
+test('a wrap that follows the key before (the vectors every app checks): bit for bit, opened like any other', async () => {
+  const all = require('../../gatecontrol-vault/test/fixtures/vault-next-key-vectors.json').notes;
+  assert.equal(all.length, 2);
+  for (const x of all) {
+    const k = (v) => VC.unb64u(v);
+    assert.equal(await VC.wrapNext(k(x.next), k(x.publicKey), k(x.before), x.vaultId, x.keyVersion), x.wrap);
+    const r = await VC.keyFromSeed(k(x.privateKey));
+    assert.equal(VC.b64u(await VC.unwrapKey(x.wrap, r.privateKey, r.publicRaw, x.vaultId, x.keyVersion)), x.next);
+  }
+});
+
 test('the frozen vectors (test/vault-vectors.json) still come out bit for bit', async () => {
   assert.equal(VC.PREFIX, 'gcnotes-v1');
   assert.deepEqual(await compute(), vectors);

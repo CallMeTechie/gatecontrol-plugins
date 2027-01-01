@@ -201,6 +201,14 @@
   function wrapKey(tk, pubRaw, vaultId, keyVersion, o) {
     return hpkeSeal(u8(pubRaw), wrapInfo(vaultId, keyVersion), new Uint8Array(0), u8(tk), o).then(function (sealed) { return b64u(concat(new Uint8Array([1]), sealed)); });
   }
+  /**
+   * The new TK wrapped by a holder of the TK before it: the ephemeral key is HMAC-SHA256(before, "<prefix>:next:<vaultId>:
+   * <version>:" ‖ recipient's public key ‖ new TK) — a wrap like any other, by which the apps see which key it follows.
+   */
+  function wrapNext(tk, pubRaw, before, vaultId, keyVersion) {
+    return hmac(u8(before), concat(utf8(PREFIX + ':next:' + vaultId + ':' + keyVersion + ':'), u8(pubRaw), u8(tk))).then(keyFromSeed)
+      .then(function (e) { return wrapKey(tk, pubRaw, vaultId, keyVersion, { ephemeral: e }); });
+  }
   /** A wrap → TK, with the device's (or the recovery key's) private key and its public key. */
   function unwrapKey(wrap, privateKey, pubRaw, vaultId, keyVersion) {
     var b;
@@ -450,7 +458,7 @@
     CHUNK: CHUNK, HEADER: HEADER, TAG: TAG, PREFIX: PREFIX,
     supported: supported, generateDeviceKey: generateDeviceKey, exportPublic: exportPublic, keyFromSeed: keyFromSeed,
     deviceId: deviceId, safetyNumber: safetyNumber, newVaultKey: newVaultKey, newVaultId: newVaultId,
-    wrapKey: wrapKey, unwrapKey: unwrapKey, hpkeSeal: hpkeSeal, hpkeOpen: hpkeOpen,
+    wrapKey: wrapKey, wrapNext: wrapNext, unwrapKey: unwrapKey, hpkeSeal: hpkeSeal, hpkeOpen: hpkeOpen,
     encryptName: encryptName, decryptName: decryptName, nameVersion: nameVersion,
     encryptContent: encryptContent, decryptContent: decryptContent, parseHeader: parseHeader, cipherSize: cipherSize,
     newRecoveryKey: newRecoveryKey, recoveryAuth: recoveryAuth, formatRecoveryKey: formatRecoveryKey, parseRecoveryKey: parseRecoveryKey, recoveryKeyPair: recoveryKeyPair,

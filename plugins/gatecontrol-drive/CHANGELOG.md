@@ -2,6 +2,12 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.6
+
+- **Neuer Tresorschlüssel schließt an den bisherigen an:** Beim Wechsel im Portal entstehen die Umschläge der Geräte so,
+  dass die Apps den Anschluss erkennen (README „Kryptografie“, `wrapNext` in `ui/vaultcrypto.js`). Format wie bisher, ältere
+  Apps öffnen sie wie gewohnt.
+
 ## 1.37.5
 
 - **Apps erkennen eine eingespielte Sicherung:** `GET me` und `GET offline` nennen `restored`. Der Wert ändert sich mit jeder eingespielten

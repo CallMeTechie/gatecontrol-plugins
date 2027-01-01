@@ -476,7 +476,7 @@
         var approved = (r.devices || []).filter(function (d) { return d.state === 'approved'; });
         var wraps = [];
         var chain = Promise.resolve();
-        approved.forEach(function (d) { chain = chain.then(function () { return VC.wrapKey(tk, VC.unb64u(d.publicKey), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
+        approved.forEach(function (d) { chain = chain.then(function () { return VC.wrapNext(tk, VC.unb64u(d.publicKey), m.get(v.keyVersion), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
         return chain.then(function () {
           if (!rec) return VC.wrapKey(tk, VC.unb64u(v.recoveryPub), v.id, next).then(function (w) { return { keyVersion: next, wraps: wraps, recoveryWrap: w }; });
           return Promise.all([VC.recoveryKeyPair(rec.key), VC.recoveryAuth(rec.key)]).then(function (x) {

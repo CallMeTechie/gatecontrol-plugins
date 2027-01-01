@@ -231,6 +231,7 @@ async function syncIn(ctx, since, limit, vault) {
     items: rows.map(view),
     more,
     next: more ? rows[rows.length - 1].seq : seq,
+    epoch: await store.epochOf(gc), // 1.8.1: another one when the data came back from a backup
   };
 }
 

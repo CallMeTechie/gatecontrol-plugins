@@ -227,3 +227,14 @@ test('1.6.0: "apikey" is written like every type; a later version\'s type is dec
   const later = VC.encryptItemBytes(key, at, VC.utf8(JSON.stringify({ v: 1, type: 'spaceship', title: 'x', fields: { warp: '9' } })));
   assert.equal(VC.decryptItem(key, { id: at.itemId, vaultId: at.vaultId, rev: 1, blob: later }).type, 'spaceship', 'not dropped while decrypting');
 });
+
+test('vectors: a sealed key that follows the one before (1.8.1, test/fixtures/vault-next-key-vectors.json)', () => {
+  for (const x of require('./fixtures/vault-next-key-vectors.json').vault) {
+    const k = (v) => Uint8Array.from(unb64(v));
+    assert.equal(VC.b64(VC.openSealed(x.sealed, k(x.publicKey), k(x.secretKey))), x.next);
+    assert.equal(VC.follows(x.sealed, k(x.next), k(x.publicKey), k(x.before), x.vaultId, x.rev), true);
+    assert.equal(VC.follows(x.sealed, k(x.next), k(x.publicKey), k(x.next), x.vaultId, x.rev), false);
+    assert.equal(VC.follows(x.sealed, k(x.next), k(x.publicKey), k(x.before), x.vaultId, x.rev + 1), false);
+    assert.equal(VC.follows(VC.sealKey(k(x.next), k(x.publicKey)), k(x.next), k(x.publicKey), k(x.before), x.vaultId, x.rev), false);
+  }
+});
