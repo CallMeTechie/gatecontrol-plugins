@@ -350,3 +350,85 @@ test('an older GateControl or a person\'s tap: no pending', scene({}, async ({ h
   assert.ok(!('pending' in await ruleRun(host, id, RUN(1))));
   assert.ok(!('pending' in await ruleRun(host, id, undefined)));
 }));
+
+// A report from before the command says nothing about it (1.8.0).
+
+test('the car reported the wanted state before the command: not confirmed by it; the other state afterwards is a failure', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told }) => {
+  car.lock(true);
+  clock.add(20 * MIN);
+  await sync();
+  assert.equal((await ruleRun(host, id, RUN(1))).pending, true);
+  clock.add(1 * MIN);
+  await sync();
+  assert.deepEqual(host.actionReports, [], 'the old "locked" is no answer');
+  clock.add(2 * MIN);
+  car.lock(false);
+  await sync();
+  assert.deepEqual(host.actionReports.map((x) => [x.result, x.message]), [['failed', 'Das Auto meldet: nicht verriegelt.']]);
+  assert.deepEqual(told().map((n) => [n.topic, n.users]), [['command_failed', [ADA.id, BOB.id]]]);
+}));
+
+test('nothing new until the end: unknown in the log; a notification only when the last known state is not the wanted one', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told }) => {
+  const end = async (n) => {
+    assert.equal((await ruleRun(host, id, RUN(n))).pending, true);
+    clock.add(1 * MIN);
+    await sync();
+    assert.equal(host.actionReports.length, n - 1, 'still open');
+    clock.add(10 * MIN);
+    await host.tick();
+    await host.tick();
+    assert.deepEqual([host.actionReports.length, host.actionReports[n - 1].result], [n, 'unknown']);
+    clock.add(10 * MIN);
+  };
+  // it was locked already
+  car.lock(true);
+  clock.add(20 * MIN);
+  await sync();
+  await end(1);
+  assert.deepEqual(told(), []);
+  // wanted, but the report has no time
+  delete fx.status.carCapturedTimestamp;
+  delete fx.health.capturedAt;
+  try {
+    await sync();
+    await end(2);
+    assert.deepEqual(told(), []);
+    // the lock unknown
+    delete fx.status.overall.locked;
+    await sync();
+    await end(3);
+    assert.deepEqual(told().map((n) => n.title), ['Befehl ans Auto nicht bestätigt']);
+  } finally { fx.health.capturedAt = '2026-07-22T08:00:00Z'; }
+  // open before and after
+  car.lock(false);
+  clock.add(20 * MIN);
+  await sync();
+  await end(4);
+  assert.equal(told().length, 2);
+}));
+
+test('the vehicle\'s clock a little behind still counts as after the command', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id }) => {
+  await ruleRun(host, id, RUN(1));
+  car.lock(true, clock.now() - incidents.CLOCK_MS + 5000);
+  clock.add(1 * MIN);
+  await sync();
+  assert.deepEqual(host.actionReports.map((x) => x.result), ['ok']);
+}));
+
+test('the vehicle or its account is gone: unknown, never ok, and nobody is told', scene({ gatecontrol: '1.391.0' }, async ({ host, cloud, clock, car, sync, id, vehicleId, accountId, told }) => {
+  await ruleRun(host, id, RUN(1));
+  cloud.garage.vehicles = [];
+  await host.gc.db.run('DELETE FROM vehicles WHERE id = ?', [vehicleId]);
+  clock.add(1 * MIN);
+  await sync();
+  assert.deepEqual(host.actionReports.map((x) => x.result), ['unknown']);
+  cloud.garage.vehicles = JSON.parse(JSON.stringify(fx.garage.vehicles));
+  car.lock(false);
+  await sync();
+  const again = (await asAdmin(host, 'GET', '/')).json.vehicles[0].id;
+  await asAdmin(host, 'PUT', `/vehicles/${again}/owners`, { user_ids: [ADA.id] });
+  await ruleRun(host, `lock:${again}`, RUN(2));
+  assert.equal((await asAdmin(host, 'DELETE', `/accounts/${accountId}`)).status, 200);
+  assert.deepEqual(host.actionReports.map((x) => [x.runId, x.result]).slice(1), [[RUN(2), 'unknown']]);
+  assert.deepEqual(told(), []);
+}));

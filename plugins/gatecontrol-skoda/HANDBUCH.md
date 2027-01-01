@@ -37,7 +37,7 @@ Passwort, S-PIN und Sitzung werden verschlüsselt gespeichert und nur für die A
 Škoda nimmt einen Befehl sofort an. Ob das Auto ihn ausgeführt hat, zeigt erst der Zustand, den es danach meldet. Das Plugin sieht deshalb nach und schickt dir eine Mitteilung:
 
 - **„Befehl ans Auto hat nicht geklappt“:** Škoda hat den Befehl nachträglich abgelehnt, oder das Auto meldet danach noch den alten Zustand.
-- **„Befehl ans Auto nicht bestätigt“:** Nach zehn Minuten ist nicht klar, ob es geklappt hat. Sieh am Auto oder in der MySkoda-App nach.
+- **„Befehl ans Auto nicht bestätigt“:** Nach zehn Minuten ist nicht klar, ob es geklappt hat. Sieh am Auto oder in der MySkoda-App nach. War das Auto laut letzter Meldung schon im gewünschten Zustand, kommt keine Mitteilung.
 - **„Škoda hat die S-PIN abgelehnt“:** Ver- und Entriegeln ist gesperrt, bis die richtige S-PIN eingetragen ist. Das Plugin versucht es nicht noch einmal, denn mehrere falsche S-PINs sperren das Konto bei Škoda.
 - **„Škoda-Konto ist abgemeldet“:** Das Plugin kann das Auto nicht mehr abfragen oder steuern, bis sich das Konto neu anmeldet.
 

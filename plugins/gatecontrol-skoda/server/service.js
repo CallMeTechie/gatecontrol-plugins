@@ -180,7 +180,7 @@ async function refreshVehicle(gc, vehicleId, { afterCommand = false } = {}) {
 
 function removeAccount(gc, accountId) {
   // waits for an in-flight sync of this account: it would re-insert vehicles otherwise
-  return withAccountLock(accountId, () => store.removeAccount(gc, accountId));
+  return withAccountLock(accountId, async () => { await store.removeAccount(gc, accountId); await incidents.flush(gc); });
 }
 
 /** Background run (tick): every <interval> minutes all accounts. */

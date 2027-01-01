@@ -37,7 +37,7 @@ Password, S-PIN and session are stored encrypted and only used to sign in to Šk
 Škoda accepts a command at once. Whether the car carried it out only shows in the state it reports afterwards. So the plugin checks and sends you a notification:
 
 - **“Command to the car did not work”:** Škoda refused the command afterwards, or the car still reports the old state.
-- **“Command to the car not confirmed”:** after ten minutes it is not clear whether it worked. Check the car or the MySkoda app.
+- **“Command to the car not confirmed”:** after ten minutes it is not clear whether it worked. Check the car or the MySkoda app. If the car was already in the wanted state according to its last report, no notification comes.
 - **“Škoda refused the S-PIN”:** locking and unlocking are blocked until the correct S-PIN is entered. The plugin does not try again, because several wrong S-PINs lock the account at Škoda.
 - **“Škoda account is signed out”:** the plugin can no longer read or control the car until the account signs in again.
 

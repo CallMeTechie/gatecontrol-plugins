@@ -191,7 +191,9 @@ async function removeAccount(gc, id) {
   await tx(gc, async () => {
     await gc.db.run('DELETE FROM vehicle_owners WHERE vehicle_id IN (SELECT id FROM vehicles WHERE account_id = ?)', [aid]);
     await gc.db.run('DELETE FROM vehicles WHERE account_id = ?', [aid]);
-    await gc.db.run('DELETE FROM incidents WHERE account_id = ?', [aid]);
+    // a rule that still waits for a result hears that it is unknown (incidents.flush), everything else goes
+    await gc.db.run('DELETE FROM incidents WHERE account_id = ? AND run_id IS NULL', [aid]);
+    await gc.db.run("UPDATE incidents SET outcome = COALESCE(outcome, 'unknown'), told_at = COALESCE(told_at, ?) WHERE account_id = ?", [Date.now(), aid]);
     await gc.db.run('DELETE FROM accounts WHERE id = ?', [aid]);
   });
   await dropSecrets(gc, aid);

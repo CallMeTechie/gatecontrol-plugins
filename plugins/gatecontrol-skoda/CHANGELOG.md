@@ -8,7 +8,10 @@
 
 - Löst ein anderes Plugin eine Aktion aus (`runId`), antwortet Fahrzeuge mit `pending`. Hat das Auto den Befehl bestätigt, ist er
   gescheitert oder bleibt das Ergebnis unbekannt, meldet Fahrzeuge das mit `gc.actions.report`, bei einem Fehler mit dem Grund in einem Satz.
-- Die Mitteilungen aus 1.7.0 bleiben, wie sie sind.
+- **Bestätigt nur durch eine neue Meldung:** Der gewünschte Zustand zählt erst, wenn das Auto ihn nach dem Befehl gemeldet hat (30 Sekunden
+  Spielraum für die Uhr des Autos). Kommt in 10 Minuten nichts Neues, ist das Ergebnis unbekannt. War das Auto nach dem letzten bekannten
+  Stand schon im gewünschten Zustand, geht dazu keine Mitteilung hinaus.
+- Die übrigen Mitteilungen aus 1.7.0 bleiben, wie sie sind.
 - Spalte `incidents.run_id` (Migration 008); die Kennung steht in keinem Protokoll und keiner Mitteilung.
 
 ## 1.7.0
