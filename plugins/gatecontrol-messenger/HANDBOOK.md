@@ -1,4 +1,4 @@
-<!-- version: 1.28.3 -->
+<!-- version: 1.28.4 -->
 # Messenger
 
 ## What the plugin does
@@ -76,6 +76,10 @@ The administrator set a retention, or the chat is a disappearing chat.
 
 **A service is missing from the card “Bridges”.**
 GateControl may already offer a service this Messenger version does not know yet. It appears once you update the Messenger.
+
+## New in 1.28.4
+
+- **Home actions that are only under way:** for a car, “Lock” takes a moment. The chat then says “Allowed” or “Under way” instead of “Done” right away. If it fails later, the other plugin tells you, e.g. Vehicles.
 
 ## New in 1.28.3
 

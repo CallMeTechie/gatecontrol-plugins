@@ -202,3 +202,28 @@ test('GET me homeActions.doorbell: the time of the last door card in a chat of t
     assert.equal((await c.as(LENA)('GET', 'me')).json.homeActions.doorbell, null, 'not in that chat');
   });
 });
+
+test('1.28.4: an action that is only under way is never called done: the answer, the request, the push, the end of a grant', async () => {
+  const h = home();
+  h.runQuickAction = () => ({ ok: true, pending: true });
+  await withHost({ actions: [h], gatecontrol: '1.391.0' }, async (host, c) => {
+    const g = await c.group(ANNA, [LENA]);
+    const q = await c.send(LENA, g.id, { kind: 'action', action: { mode: 'request', actionId: 'lock1:open', approvers: [ANNA.id] } });
+    const before = c.pushes().length;
+    const a = (await c.as(ANNA)('POST', `messages/${q.id}/action/approve`)).json;
+    assert.equal(a.result.pending, true);
+    assert.deepEqual([a.message.action.state, a.message.action.result.pending], ['done', true]);
+    const p = c.pushes().slice(before).find((x) => x.users.includes(LENA.id) && x.data.kind === 'action_approved');
+    assert.match(p.body, /erlaubt/i);
+    assert.doesNotMatch(p.body, /erledigt/i);
+    const m = (await c.as(ANNA)('POST', `conversations/${g.id}/messages`, { clientId: c.cid(), kind: 'action', action: { mode: 'grant', actionId: 'light:1', grant: { toUserId: LENA.id, until: iso(Date.now() + HOUR), offAtEnd: true } } })).json.message;
+    c.clock.add(HOUR + MIN);
+    host.actionRuns.length = 0;
+    await host.tick();
+    assert.equal(host.actionRuns.length, 1);
+    const list = (await c.as(LENA)('GET', `conversations/${g.id}/messages`)).json.messages;
+    const s = list.find((x) => x.kind === 'system' && x.system.event === 'grant_off' && x.system.messageId === m.id);
+    assert.deepEqual([s.system.ok, s.system.pending], [true, true]);
+    assert.ok(!JSON.stringify(list).includes('runId'));
+  });
+});

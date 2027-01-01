@@ -3,6 +3,15 @@
 Chats zwischen den GateControl-Konten – in der GateControl-App (eigener Tab „Chats“), im
 Windows-Client und im Portal (eigener Tab „Chats“). Alles bleibt auf dem eigenen Server.
 
+## 1.28.4
+**Eine Haus-Aktion, die erst unterwegs ist, hieß schon „Erledigt“.** Mit GateControl ≥ 1.391.0 sagt ein Plugin, wenn eine
+Aktion nur angenommen ist (`pending`, z. B. Fahrzeuge ab 1.8.0 beim Verriegeln). Der Messenger behauptet dann nichts mehr:
+- Mitteilung an die Person, die gefragt hat: „Erlaubt: …“ statt „Erledigt: …“, an der Bitte im Portal „Erlaubt“ statt „Erledigt“.
+- Ende einer Freigabe: „… wird zum Ende der Freigabe ausgeschaltet“ statt „wurde …“.
+- „… hat „…“ ausgelöst“ statt „ausgeführt“ (wie in der Android-App).
+- API: `pending: true` im Ergebnis eines Laufs, in `action.result` und in der Systemnachricht `grant_off` (nur dann vorhanden).
+- Wie die Aktion ausgeht, meldet das andere Plugin selbst. Tests in `test/home_requests.test.js`.
+
 ## 1.28.3
 **„Hat die Brücke abgemeldet“ blieb in einzelnen Chats stehen.** Der Zustand der Verknüpfung steht in jeder Ansicht
 eines Brücken-Chats (`bridge.state`, je Person und Netz aus `bridge_links`), die Apps holen aber nur geänderte Chats
