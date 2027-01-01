@@ -29,6 +29,7 @@
 // (uploads/commit { takenAt }), else its mtime, else when it came.
 
 const store = require('./store');
+const numbers = require('./numbers');
 const areas = require('./areas');
 const wipes = require('./wipes');
 const guard = require('./guard');
@@ -171,10 +172,9 @@ const join = (a, b) => (a ? `${a}/${b}` : b);
 
 /** Inside a transaction: a new folder `name` in `parentId` (the name must be free) → its row. */
 async function insertFolder(ctx, areaId, parentId, name) {
-  const r = await store.run(ctx.gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, created_at, created_by, updated_at, updated_by)
-    VALUES (?, ?, ?, 1, ?, ?, ?, ?)`, [areaId, parentId, name, ctx.now, ctx.viewer, ctx.now, ctx.viewer]);
-  await log(ctx.gc, areaId, r.lastInsertRowid, 'create', ctx);
-  return row(ctx.gc, r.lastInsertRowid);
+  const id = await numbers.addNode(ctx.gc, { area_id: areaId, parent_id: parentId, name, is_dir: 1, created_at: ctx.now, created_by: ctx.viewer, updated_at: ctx.now, updated_by: ctx.viewer });
+  await log(ctx.gc, areaId, id, 'create', ctx);
+  return row(ctx.gc, id);
 }
 
 // ─── Reading ────────────────────────────────────
@@ -310,10 +310,10 @@ async function mkdir(ctx, body) {
     const enc = await vaults().forNewNode(ctx, parent, { ...b, name: null });
     if (enc) {
       await unmarkUp(ctx.gc, parent.id, ctx);
-      const r = await store.run(ctx.gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, created_at, created_by, updated_at, updated_by, vault_id, name_cipher, key_version)
-        VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`, [parent.area_id, parent.id, enc.name, ctx.now, ctx.viewer, ctx.now, ctx.viewer, enc.vaultId, enc.nameCipher, enc.keyVersion]);
-      await log(ctx.gc, parent.area_id, r.lastInsertRowid, 'create', ctx);
-      return view(await row(ctx.gc, r.lastInsertRowid));
+      const id = await numbers.addNode(ctx.gc, { area_id: parent.area_id, parent_id: parent.id, name: enc.name, is_dir: 1, created_at: ctx.now, created_by: ctx.viewer, updated_at: ctx.now,
+        updated_by: ctx.viewer, vault_id: enc.vaultId, name_cipher: enc.nameCipher, key_version: enc.keyVersion });
+      await log(ctx.gc, parent.area_id, id, 'create', ctx);
+      return view(await row(ctx.gc, id));
     }
     let name = nodeName(b.name);
     if (await taken(ctx.gc, parent.area_id, parent.id, name)) {
@@ -679,16 +679,17 @@ async function purgeRows(gc, batch) {
     await store.run(gc, `DELETE FROM doc_text WHERE node_id IN (${m})`, part);
   }
   await forget(gc, ids);
-  for (const part of store.chunks(ids)) await store.run(gc, `DELETE FROM nodes WHERE id IN (${store.marks(part.length)})`, part);
+  await numbers.dropNodes(gc, ids);
   return batch.filter((r) => r.is_dir === 0).length;
 }
 
 /** Nodes `ids` go for good: their history, their places in albums (since 1.7.0), their insights and deadlines (1.8.0), a
  * vault's keys, office locks (1.9.0), calendar entries of deadlines and image labels (1.14.0), sources and filing rules
- * (1.15.0), faces (1.16.0 — the place goes with the row). */
+ * (1.15.0), faces (1.16.0 — the place goes with the row). Their links stay in the list of who shared, without a number (1.37.2). */
 async function forget(gc, ids) {
   await vaults().forget(gc, ids);
   await require('./faces').forget(gc, ids);
+  await require('./links').letGo(gc, ids);
   for (const part of store.chunks(ids)) {
     const m = store.marks(part.length);
     await store.run(gc, `DELETE FROM node_log WHERE node_id IN (${m})`, part);

@@ -28,7 +28,8 @@ async function since(ctx, q) {
   for (const c of page) {
     const n = await nodes.row(ctx.gc, c.node_id);
     // a node that moved to another area: its old area sees it as deleted
-    const node = n && n.area_id === c.area_id ? nodes.view(n) : null;
+    // (and a note from before this entry was made is about another one)
+    const node = n && n.area_id === c.area_id && n.created_at <= c.at ? nodes.view(n) : null;
     out.push({ seq: c.seq, op: c.op, areaId: c.area_id, nodeId: c.node_id, at: new Date(c.at).toISOString(), by: c.by, device: c.device, node });
   }
   // placeholders of "Nur auf diesem Gerät" (since 1.32.0): `local` on the node (op 'local' when it changed)

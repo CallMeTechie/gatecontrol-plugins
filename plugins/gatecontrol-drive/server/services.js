@@ -23,6 +23,7 @@
 // The person needs a Drive seat and write access to the area — a service call can do no more than they can.
 
 const store = require('./store');
+const numbers = require('./numbers');
 const nodes = require('./nodes');
 const files = require('./files');
 const areas = require('./areas');
@@ -57,10 +58,9 @@ async function folders(ctx, area, segs) {
       let next = await nodes.taken(ctx.gc, area.id, cur.id, s);
       if (next && next.is_dir !== 1) throw fail('exists', { field: 'path' });
       if (!next) {
-        const r = await store.run(ctx.gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, created_at, created_by, updated_at, updated_by)
-          VALUES (?, ?, ?, 1, ?, ?, ?, ?)`, [area.id, cur.id, s, ctx.now, ctx.viewer, ctx.now, ctx.viewer]);
-        await nodes.log(ctx.gc, area.id, r.lastInsertRowid, 'create', ctx);
-        next = await nodes.row(ctx.gc, r.lastInsertRowid);
+        const id = await numbers.addNode(ctx.gc, { area_id: area.id, parent_id: cur.id, name: s, is_dir: 1, created_at: ctx.now, created_by: ctx.viewer, updated_at: ctx.now, updated_by: ctx.viewer });
+        await nodes.log(ctx.gc, area.id, id, 'create', ctx);
+        next = await nodes.row(ctx.gc, id);
       }
       cur = next;
     }

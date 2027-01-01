@@ -71,6 +71,11 @@ test('discovery, the feature, opening: a form to the editor with WOPISrc and a t
     const other = (await c.put(ANNA, mine.rootId, 'Andere.docx', 'x', { mime: DOCX })).json.node;
     assert.equal((await host.publicRequest({ method: 'GET', path: `wopi/files/${other.id}`, query: { access_token: o.token } })).status, 401);
     assert.equal((await wopi(host, o, 'GET')).status, 200);
+    // … and it is for the entry as it was made (1.37.2)
+    await host.gc.db.run('UPDATE nodes SET created_at = created_at + 1 WHERE id = ?', [f.id]);
+    assert.equal((await wopi(host, o, 'GET')).status, 404);
+    await host.gc.db.run('UPDATE nodes SET created_at = created_at - 1 WHERE id = ?', [f.id]);
+    assert.equal((await wopi(host, o, 'GET')).status, 200);
     // types the office does not open, folders, a vault's file
     const txt = (await c.put(ANNA, mine.rootId, 'a.txt', 'x')).json.node;
     assert.equal((await a('POST', `nodes/${txt.id}/office`)).json.code, 'office_unavailable');

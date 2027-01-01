@@ -27,6 +27,7 @@
 //   DELETE links/<token>     end it (whoever made it, or who manages the area)
 
 const store = require('./store');
+const numbers = require('./numbers');
 const nodes = require('./nodes');
 const scan = require('./scan');
 const areas = require('./areas');
@@ -56,7 +57,7 @@ const api = (gc) => (gc.publicLinks && typeof gc.publicLinks.create === 'functio
 function view(row, link, node, nodeIds) {
   const l = link || {};
   return {
-    token: row.token, url: l.url || null, nodeId: row.node_id, areaId: row.area_id, kind: row.kind, mode: row.mode,
+    token: row.token, url: l.url || null, nodeId: numbers.shown(row.node_id), areaId: row.area_id, kind: row.kind, mode: row.mode,
     ...(nodeIds && nodeIds.length > 1 ? { nodeIds, count: nodeIds.length } : {}),
     title: l.title || null, name: node ? node.name : null, path: row.path,
     state: row.ended_at != null && (!link || !l.active) ? 'ended' : (l.state || 'gone'), active: !!l.active, endedWhy: row.ended_why || null,
@@ -437,7 +438,7 @@ async function list(ctx, q) {
         if (e && e.code === 'ERR_PUBLIC_LINKS_DISABLED') enabled = false; else throw e;
       }
     }
-    const many = r.kind === 'files' ? (await store.all(ctx.gc, 'SELECT node_id FROM link_nodes WHERE token = ? AND top = 1 ORDER BY rowid', [r.token])).map((x) => x.node_id) : null;
+    const many = r.kind === 'files' ? (await store.all(ctx.gc, 'SELECT node_id FROM link_nodes WHERE token = ? AND top = 1 ORDER BY rowid', [r.token])).map((x) => x.node_id).filter((x) => x > 0) : null;
     out.push(view(r, link, await nodes.row(ctx.gc, r.node_id), many));
   }
   return { links: out, enabled };
@@ -477,8 +478,10 @@ async function endFor(gc, unlink, now) {
   let n = 0;
   for (const [why, ids, cond] of sets) {
     if (!ids || !ids.length) continue;
-    // (in parts: the host takes at most 100 parameters a statement — each id twice)
-    for (const part of store.chunks(ids, 45)) {
+    // (in parts: the host takes at most 100 parameters a statement — each id four times: an entry that is gone for good
+    // has let go of its number, letGo)
+    for (const few of store.chunks(ids, 22)) {
+      const part = few.flatMap((id) => [id, -id]);
       const m = store.marks(part.length);
       // a link for several files (since 1.12.0): any of its files
       const rows = await store.all(gc, `SELECT token FROM links WHERE ended_at IS NULL AND ${cond} AND (node_id IN (${m})
@@ -491,6 +494,57 @@ async function endFor(gc, unlink, now) {
     }
   }
   return n;
+}
+
+/** Inside a transaction: entries `ids` go for good — what is kept about their links has no number any more (numbers.js). */
+async function letGo(gc, ids) {
+  for (const part of store.chunks(ids)) {
+    const m = store.marks(part.length);
+    await store.run(gc, `UPDATE links SET node_id = -node_id WHERE node_id IN (${m})`, part);
+    await store.run(gc, `UPDATE link_nodes SET node_id = -node_id WHERE node_id IN (${m})`, part);
+  }
+}
+
+const switchedOff = (e) => !!e && e.code === 'ERR_PUBLIC_LINKS_DISABLED';
+
+/** End link `token` in GateControl and here. Throws when GateControl does not answer. */
+async function end(gc, token, now, why) {
+  const pl = api(gc);
+  // (switched off by the administrator: none of them works, and a number that is gone never comes back)
+  try { if (pl) await pl.revoke(token); } catch (e) { if (!switchedOff(e)) throw e; }
+  await store.run(gc, 'UPDATE links SET ended_at = COALESCE(ended_at, ?), ended_why = COALESCE(ended_why, ?) WHERE token = ?', [now, why, token]);
+}
+
+/**
+ * Area `a` ({ id?, media_area }) goes, or is about to be made: every link that leads into it ends, also one GateControl knows and Drive
+ * does not. → how many
+ */
+async function endArea(gc, a, now) {
+  const pl = api(gc);
+  const open = new Set(a.id ? (await store.all(gc, 'SELECT token FROM links WHERE area_id = ? AND ended_at IS NULL', [a.id])).map((r) => r.token) : []);
+  if (pl && typeof pl.list === 'function') {
+    let known;
+    try { known = await pl.list({}); } catch (e) { if (!switchedOff(e)) throw e; }
+    for (const l of known || []) if (l.token && l.area === a.media_area && !l.revoked) open.add(l.token);
+  }
+  for (const t of open) await end(gc, t, now, 'trashed');
+  return open.size;
+}
+
+/**
+ * Links into an area that was made after them (numbers.js tidy): they were made for another one, and end. GateControl ends them also while
+ * the administrator has links switched off; → how many, null when it does not: the background run tries again
+ */
+async function endBefore(gc, now) {
+  const rows = await store.all(gc, `SELECT l.token FROM links l JOIN areas a ON a.id = l.area_id
+    WHERE l.ended_at IS NULL AND l.kind IN ('folder', 'upload') AND a.created_at > l.created_at`);
+  const pl = api(gc);
+  if (!pl) return 0;
+  for (const r of rows) {
+    try { await pl.revoke(r.token); } catch (e) { if (switchedOff(e)) return null; throw e; }
+    await end(gc, r.token, now, 'trashed');
+  }
+  return rows.length;
 }
 
 /**
@@ -545,4 +599,4 @@ async function forget(gc) {
   return n;
 }
 
-module.exports = { create, list, revoke, events, endFor, adoptUpload, catchUp, forget, zip, usable, paths, EXPIRES, MODES, FILES_MAX };
+module.exports = { create, list, revoke, events, endFor, letGo, endArea, endBefore, adoptUpload, catchUp, forget, zip, usable, paths, EXPIRES, MODES, FILES_MAX };

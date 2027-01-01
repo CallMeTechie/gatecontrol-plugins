@@ -26,6 +26,7 @@
 
 const crypto = require('node:crypto');
 const store = require('./store');
+const numbers = require('./numbers');
 const areas = require('./areas');
 const nodes = require('./nodes');
 const { fail, line, iso } = require('./util');
@@ -194,9 +195,8 @@ async function create(ctx, body) {
     const parent = given.id === area.root_id ? given : await nodes.row(ctx.gc, area.root_id);
     if (await row(ctx.gc, b.id)) throw fail('exists');
     await nodes.unmarkUp(ctx.gc, parent.id, ctx);
-    const r = await store.run(ctx.gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, created_at, created_by, updated_at, updated_by, vault_id, name_cipher, key_version)
-      VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 1)`, [area.id, parent.id, opaqueName(), ctx.now, ctx.viewer, ctx.now, ctx.viewer, b.id, nameCipher]);
-    const nodeId = Number(r.lastInsertRowid);
+    const nodeId = await numbers.addNode(ctx.gc, { area_id: area.id, parent_id: parent.id, name: opaqueName(), is_dir: 1, created_at: ctx.now, created_by: ctx.viewer, updated_at: ctx.now, updated_by: ctx.viewer,
+      vault_id: b.id, name_cipher: nameCipher, key_version: 1 });
     await nodes.log(ctx.gc, area.id, nodeId, 'create', ctx);
     // folder links of the folders above end (they would list the vault's ciphertext — no public links for a vault)
     const up = await store.all(ctx.gc, `WITH RECURSIVE up(id, parent_id) AS (SELECT id, parent_id FROM nodes WHERE id = ?

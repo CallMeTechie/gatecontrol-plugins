@@ -38,6 +38,7 @@
 // the change log), never as the locked device, and is not itself watched.
 
 const store = require('./store');
+const { shown } = require('./numbers');
 const { fail, iso } = require('./util');
 const { t } = require('./text');
 
@@ -321,7 +322,7 @@ async function get(ctx, id) {
   const rows = await store.all(ctx.gc, 'SELECT * FROM guard_log WHERE incident_id = ? ORDER BY id LIMIT ?', [r.id, ENTRIES_MAX]);
   return {
     incident: view(r, ctx.users),
-    entries: rows.map((e) => ({ op: e.op, name: e.name, oldName: e.old_name || null, nodeId: e.node_id, at: iso(e.at), flags: e.flags ? e.flags.split(',') : [] })),
+    entries: rows.map((e) => ({ op: e.op, name: e.name, oldName: e.old_name || null, nodeId: shown(e.node_id), at: iso(e.at), flags: e.flags ? e.flags.split(',') : [] })),
   };
 }
 
