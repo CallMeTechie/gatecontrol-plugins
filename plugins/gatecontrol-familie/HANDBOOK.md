@@ -1,5 +1,9 @@
-<!-- version: 1.33.2 -->
+<!-- version: 1.33.3 -->
 # Family
+
+## New in 1.33.3
+
+- **Very long packing lists:** many or very long packing lists held up the move from Family to “Notes & Tasks” and the sync after it. Now they go in parts. When the move breaks off, everything in Family stays as it is, and it starts again by itself later. This needs both plugins in their new version.
 
 ## New in 1.33.2
 

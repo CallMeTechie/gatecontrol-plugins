@@ -61,6 +61,26 @@ function noteOut(r) {
   };
 }
 
+const bytes = (v) => Buffer.byteLength(JSON.stringify(v), 'utf8');
+
+/**
+ * 1.9.2: a note whose checklist is too long for one answer (GateControl takes 16 KB) — for an owner that asks with `parts: true`:
+ * the items from `from` on that fit, and `checklistNext`, the number of the next one (null: that was the end). The rest with
+ * notes_list { key, id, from, parts: true }. Without `parts` nothing is left out.
+ */
+function partOf(o, from = 0) {
+  const out = { ...o, checklist: [], checklistNext: null };
+  let size = bytes(out) + 20;
+  for (let i = from; i < o.checklist.length; i++) {
+    const s = bytes(o.checklist[i]) + 1;
+    if (out.checklist.length && size + s > ANSWER_MAX) { out.checklistNext = i; break; }
+    size += s;
+    out.checklist.push(o.checklist[i]);
+  }
+  return out;
+}
+const answered = (o, p) => (p.parts === true && bytes(o) > ANSWER_MAX ? partOf(o) : o);
+
 function ctxOf(base, uid) { return { ...base, userId: uid }; }
 
 /** notes_bind { key, title, kind, members, area? } (no user) */
@@ -88,13 +108,17 @@ async function bind(gc, base, caller, p) {
     return nb.id;
   });
   events.changed(gc, members, 'notebooks');
-  return { ok: true, notebookId: id };
+  return { ok: true, notebookId: id, parts: true };
 }
 
-/** notes_list { key, cursor?, since? } */
+/** notes_list { key, cursor?, since?, parts? } | { key, id, from, parts: true } → { ok, note | null } */
 async function listNotes(gc, base, caller, user, p) {
   const nb = await bookOf(gc, caller, p.key);
   await member(gc, nb, user);
+  if (p.id != null) {
+    const r = await store.one(gc, 'SELECT * FROM notes WHERE id = ? AND notebook_id = ? AND deleted_at IS NULL', [posInt(p.id) || 0, nb.id]);
+    return { ok: true, note: r ? partOf(noteOut(r), Number.isSafeInteger(p.from) && p.from > 0 ? p.from : 0) : null };
+  }
   const cur = /^(\d{1,15}):(\d{1,15})$/.exec(String(p.cursor || ''));
   const since = Number.isSafeInteger(p.since) && p.since > 0 ? p.since : null;
   const args = [nb.id];
@@ -106,8 +130,8 @@ async function listNotes(gc, base, caller, user, p) {
   let size = 200;
   let next = null;
   for (const r of rows) {
-    const o = noteOut(r);
-    const s = JSON.stringify(o).length;
+    const o = answered(noteOut(r), p);
+    const s = bytes(o) + 1;
     if (out.length && size + s > ANSWER_MAX) { const last = out[out.length - 1]; next = `${last.updatedAt}:${last.id}`; break; }
     size += s;
     out.push(o);
@@ -147,7 +171,7 @@ async function save(gc, base, caller, user, p) {
     if (n.n >= NOTES_MAX) throw fail('too_many');
     const made = await notes.create(gc, ctx, { notebookId: nb.id, title: p.title || '', body: compose(p.text, checklist || []), color: p.color, pinned: !!p.pinned, due: p.due || null, expiresAt: p.expiresAt || null });
     await quiet(gc, nb.id, made.id);
-    return { ok: true, note: noteOut(await store.one(gc, 'SELECT * FROM notes WHERE id = ?', [made.id])) };
+    return { ok: true, note: answered(noteOut(await store.one(gc, 'SELECT * FROM notes WHERE id = ?', [made.id])), p) };
   }
   const r = await store.one(gc, 'SELECT * FROM notes WHERE id = ? AND notebook_id = ? AND deleted_at IS NULL', [posInt(p.id) || 0, nb.id]);
   if (!r) throw fail('not_found');
@@ -158,7 +182,7 @@ async function save(gc, base, caller, user, p) {
   for (const k of ['color', 'pinned', 'expiresAt', 'due']) if (p[k] !== undefined) b[k] = p[k];
   await notes.update(gc, ctx, r.id, b);
   await quiet(gc, nb.id, r.id);
-  return { ok: true, note: noteOut(await store.one(gc, 'SELECT * FROM notes WHERE id = ?', [r.id])) };
+  return { ok: true, note: answered(noteOut(await store.one(gc, 'SELECT * FROM notes WHERE id = ?', [r.id])), p) };
 }
 
 /** note_check { key, noteId, itemId, done } */
@@ -189,17 +213,25 @@ async function del(gc, base, caller, user, p) {
   return { ok: true };
 }
 
-/** notes_import { key, notes: [{ ref, title?, text?, color?, pinned?, expiresAt?, due?, authorId?, createdAt?, checklist? }] } (no user) */
+/** notes_import { key, notes: [{ ref, title?, text?, color?, pinned?, expiresAt?, due?, authorId?, createdAt?, checklist? }], known?: [ref] } (no user) →
+ * { ids: { ref: id } }. A note deleted here is not „there already“: until the move is done the owner's board is the one that counts.
+ * known (1.9.2): refs the owner sent before and has deleted since → their ids as well, when they are here; nothing is made. */
 async function importNotes(gc, base, caller, p) {
   const nb = await bookOf(gc, caller, p.key);
   if (!Array.isArray(p.notes) || p.notes.length > 100) throw fail('invalid', { field: 'notes' });
+  const here = (ref) => store.one(gc, "SELECT id FROM notes INDEXED BY idx_notes_ext WHERE notebook_id = ? AND ext_kind = 'familie' AND ext_id = ? AND deleted_at IS NULL", [nb.id, ref]);
   const ids = {};
+  if (p.known !== undefined && (!Array.isArray(p.known) || p.known.length > 100)) throw fail('invalid', { field: 'known' });
+  for (const ref of p.known || []) {
+    const have = typeof ref === 'string' ? await here(ref) : null;
+    if (have) ids[ref] = have.id;
+  }
   let imported = 0;
   let skipped = 0;
   const members = (await store.all(gc, 'SELECT user_id FROM notebook_members WHERE notebook_id = ?', [nb.id])).map((r) => r.user_id);
   for (const n of p.notes) {
     if (!n || typeof n.ref !== 'string' || !/^[A-Za-z0-9:._-]{1,60}$/.test(n.ref)) { skipped++; continue; }
-    const have = await store.one(gc, "SELECT id FROM notes INDEXED BY idx_notes_ext WHERE notebook_id = ? AND ext_kind = 'familie' AND ext_id = ?", [nb.id, n.ref]);
+    const have = await here(n.ref);
     if (have) { ids[n.ref] = have.id; skipped++; continue; }
     let checklist;
     try { checklist = checklistArg(n.checklist) || []; } catch { skipped++; continue; }

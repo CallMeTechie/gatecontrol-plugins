@@ -1,5 +1,9 @@
-<!-- version: 1.33.2 -->
+<!-- version: 1.33.3 -->
 # Familie
+
+## Neu in 1.33.3
+
+- **Sehr lange Packlisten:** Viele oder sehr lange Packlisten hielten den Umzug von Familie nach „Notizen & Aufgaben“ und den Abgleich danach auf. Jetzt gehen sie in Teilen. Bricht der Umzug ab, bleibt in Familie alles, wie es ist, und er beginnt später von selbst neu. Dafür braucht es beide Plugins auf dem neuen Stand.
 
 ## Neu in 1.33.2
 
