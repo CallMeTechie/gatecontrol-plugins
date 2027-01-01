@@ -14,6 +14,7 @@ const store = require('./store');
 const config = require('./config');
 const ai = require('./ai');
 const aijobs = require('./aijobs');
+const aicosts = require('./aicosts');
 const { fail, line } = require('./util');
 
 const PER_HOUR = 20;      // sentences a person and hour
@@ -145,6 +146,7 @@ async function ask(gc, ctx, q, today) {
       input: [{ type: 'text', label: 'Today', text: today }, { type: 'text', label: 'Language', text: ctx.lang === 'en' ? 'en' : 'de' }, { type: 'text', label: 'Sentence', text: q }],
     });
   } catch (e) { throw aiError(e); }
+  aicosts.add(gc, 'search', r);
   const filters = filtersOf(r && r.data);
   if (isEmpty(filters)) throw fail('nothing_understood');
   return { filters, recipients: to };

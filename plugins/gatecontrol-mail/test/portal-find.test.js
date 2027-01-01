@@ -28,7 +28,7 @@ test('tippen sucht, ohne Enter: das Feld bleibt dasselbe, Treffer mit Fundstelle
     async call(method, p, body) {
       const [path, qs] = String(p).split('?');
       const query = Object.fromEntries(new URLSearchParams(qs || ''));
-      if (path === 'search') calls.push(query);
+      if (path === 'search') { assert.deepEqual([method, qs], ['POST', undefined], 'never in the address'); calls.push(body); }
       const r = await host.request({ method, path, body: body === undefined ? null : body, query, user: app(ANNA), lang: 'de' });
       if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
       return r.json;

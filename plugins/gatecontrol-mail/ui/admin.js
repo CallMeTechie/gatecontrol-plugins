@@ -174,10 +174,20 @@
     // since 1.14.0: the full-text search (an option, off unless switched on)
     page.appendChild(searchCard(s.search || {}, V.search || {}));
     // AI
+    // since 1.25.0: what it cost so far — nothing is guessed
+    var cents = function (n) { return n.toLocaleString(CTX.lang === 'en' ? 'en-GB' : 'de-DE', { maximumFractionDigits: n < 0.1 ? 2 : 1 }); };
+    var cost = function (k) {
+      var c = V.ai.costs && V.ai.costs[k];
+      var t = 'a.ai_cost_' + k;
+      if (!c) return T(t + '_none');
+      if (!c.max) return T(c.n === 1 ? t + '_free_1' : t + '_free', { n: c.n });
+      var min = cents(c.min); var max = cents(c.max);
+      return c.n === 1 ? T(t + '_1', { max: max }) : min === max ? T(t + '_same', { n: c.n, max: max }) : T(t, { n: c.n, min: min, max: max });
+    };
     var aiRow = function (k, title, desc) { return row(title, desc, sw(s.ai[k], function (on) { var o = {}; o[k] = on; put({ ai: o }); })); };
     page.appendChild(h('div', { class: 'ma-card' }, [h('h2', { text: T('a.ai_title') }),
       V.ai.ready ? null : h('p', { class: 'ma-d', text: T('a.ai_not_ready') }),
-      aiRow('bar', T('a.ai_bar'), null), aiRow('search', T('a.ai_search'), T('a.ai_search_d')), aiRow('answer', T('a.ai_answer'), T('a.ai_answer_d')), aiRow('sort', T('a.ai_sort'), null), aiRow('autoFile', T('a.ai_autofile'), T('a.ai_autofile_d')), aiRow('blockBusiness', T('a.ai_block'), T('a.ai_block_d'))]));
+      aiRow('bar', T('a.ai_bar'), null), aiRow('search', T('a.ai_search'), T('a.ai_search_d') + ' ' + cost('search')), aiRow('answer', T('a.ai_answer'), T('a.ai_answer_d') + ' ' + cost('answer')), aiRow('sort', T('a.ai_sort'), null), aiRow('autoFile', T('a.ai_autofile'), T('a.ai_autofile_d')), aiRow('blockBusiness', T('a.ai_block'), T('a.ai_block_d'))]));
     // Microsoft
     var ms = V.microsoft;
     var custom = h('input', { class: 'dp-input', type: 'text', value: s.microsoft.customClientId || '', placeholder: '00000000-0000-0000-0000-000000000000', style: 'max-width:340px' });
