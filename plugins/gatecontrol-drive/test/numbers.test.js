@@ -81,6 +81,9 @@ test('a team folder that is removed: its links end, its number is not given agai
     assert.deepEqual((await links(anna)).map((l) => [l.title, l.state, l.nodeId]), [['Eins', 'ended', null]]);
     const second = await team(c, 'Zwei', MARC);
     assert.notEqual(second, first);
+    // an area only GateControl knows (a backup was put in) is not taken
+    await host.gc.media.areas.ensure('t3', { label: 'von früher' });
+    assert.equal(await team(c, 'Vier'), 'team:4');
     assert.equal((await host.gc.publicLinks.get(link.token)).active, false);
   });
 });

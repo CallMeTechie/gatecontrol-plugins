@@ -211,7 +211,10 @@ async function createTeam(gc, body, now) {
   const label = labelArg(body && body.label);
   const members = membersArg((body && body.members) || []);
   const quota = quotaArg(body && body.quota);
-  const n = await numbers.nextTeam(gc);
+  let n = await numbers.nextTeam(gc);
+  // after a backup was put in GateControl may have areas Drive does not know any more: a new folder is never one of them
+  const known = new Set(((await gc.media.areas.list()) || []).map((x) => x.area));
+  while (known.has(mediaOf.team(n))) n++;
   // (a link to a folder that was there before never leads to this one)
   await links().endArea(gc, { media_area: mediaOf.team(n) }, now);
   const a = await ensure(gc, { id: idOf.team(n), kind: 'team', label, mediaArea: mediaOf.team(n), quota }, now);
