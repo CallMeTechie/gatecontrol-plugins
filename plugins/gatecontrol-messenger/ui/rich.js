@@ -205,7 +205,7 @@
   // ── home actions and plugin cards ──
   function runBtn(m, label, body, confirmFirst, primary) {
     return el('button', { type: 'button', class: 'btn btn-sm' + (primary ? ' btn-primary' : ''), text: label, on: { click: function () {
-      var go = function () { act(m, 'action/run', body).then(function (r) { if (r && r.result) M.toast(r.result.ok ? (r.result.message || T('act.done')) : (r.result.message || T('error.action_failed')), r.result.ok ? 'good' : 'error'); }); };
+      var go = function () { act(m, 'action/run', body).then(function (r) { if (r && r.result) M.toast(r.result.ok ? (r.result.message || T(r.result.pending ? 'act.pending' : 'act.done')) : (r.result.message || T('error.action_failed')), r.result.ok ? 'good' : 'error'); }); };
       if (confirmFirst) M.confirm(T('act.confirm', { label: label }), label).then(function (ok) { if (ok) go(); }); else go();
     } } });
   }
@@ -216,7 +216,7 @@
     box.appendChild(el('div', { class: 'ms-card-head' }, [a.icon ? M.svg(a.icon, 16) : ic('home', 16), el('b', { text: head })]));
     var sub = [];
     if (a.mode === 'grant' && a.grant.until) sub.push(T('act.until', { time: M.when(a.grant.until) }));
-    if (a.state !== 'open') sub.push(a.state === 'done' ? T('act.state_done') : (a.state === 'denied' ? T('act.state_denied') : T('act.state_expired')));
+    if (a.state !== 'open') sub.push(a.state === 'done' ? T(a.result && a.result.pending ? 'act.state_allowed' : 'act.state_done') : (a.state === 'denied' ? T('act.state_denied') : T('act.state_expired')));
     if (a.by) sub.push(T('act.last_by', { name: H.nameOf(c, a.by), time: M.hm(a.at) }) + (a.result && a.result.message ? ' – ' + a.result.message : ''));
     if (sub.length) box.appendChild(el('div', { class: 'ms-card-sub', text: sub.join(' · ') }));
     var foot = el('div', { class: 'ms-card-foot' });
@@ -302,7 +302,7 @@
       case 'arrived': return T('sys.arrived', { name: H.nameOf(c, s.userId, { you: false }), label: s.label || '' });
       case 'action_run': return T('sys.action_run', { name: H.nameOf(c, s.userId, { you: false }), label: s.label || '' });
       case 'action_denied': return T('sys.action_denied', { name: H.nameOf(c, s.by, { you: false }), label: s.label || '' });
-      case 'grant_off': return T(s.ok ? 'sys.grant_off' : 'sys.grant_off_failed', { label: s.label || '' });
+      case 'grant_off': return T(s.ok ? (s.pending ? 'sys.grant_off_pending' : 'sys.grant_off') : 'sys.grant_off_failed', { label: s.label || '' });
       default: return null;
     }
   }

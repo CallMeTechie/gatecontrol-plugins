@@ -208,7 +208,7 @@ async function route14(ctx, req, seg) {
         await homeactions.record(ctx, x, p, d, result);
         return { message: await out(x) };
       });
-      return json(200, { ...r, result: result ? { ok: result.ok, message: result.message, state: result.state, error: result.error || null } : null });
+      return json(200, { ...r, result: result ? { ok: result.ok, message: result.message, state: result.state, error: result.error || null, ...(result.pending ? { pending: true } : {}) } : null });
     }
   }
   return null;

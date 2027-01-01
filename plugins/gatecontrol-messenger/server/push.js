@@ -244,8 +244,9 @@ async function custom(gc, job, users, now = Date.now()) {
   for (const g of groups.values()) {
     const params = { ...(job.params || {}), name: senderName };
     if (params.startsAt != null) params.time = clock(params.startsAt, g.lang);
-    const title = t(g.lang, `push.${job.kind}_title`, params);
-    let body = g.preview ? t(g.lang, `push.${job.kind}`, params) : t(g.lang, `push.${job.kind}_neutral`, params);
+    const key = `push.${job.text || job.kind}`; // job.text: another wording of the same kind
+    const title = t(g.lang, `${key}_title`, params);
+    let body = g.preview ? t(g.lang, key, params) : t(g.lang, `${key}_neutral`, params);
     body = body.replace(/\s+/g, ' ').trim();
     if (body.length > BODY_MAX) body = body.slice(0, BODY_MAX - 1) + '…';
     const data = { messageId: job.messageId, conversationId: conv.id, kind: job.kind };

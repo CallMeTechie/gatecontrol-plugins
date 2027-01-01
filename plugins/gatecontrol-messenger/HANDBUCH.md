@@ -1,4 +1,4 @@
-<!-- version: 1.28.3 -->
+<!-- version: 1.28.4 -->
 # Messenger
 
 ## Was das Plugin kann
@@ -76,6 +76,10 @@ Der Administrator hat eine Aufbewahrung eingestellt, oder der Chat ist selbstlö
 
 **Ein Dienst fehlt in der Karte „Brücken“.**
 GateControl bietet vielleicht schon einen Dienst an, den diese Messenger-Version noch nicht kennt. Er erscheint, sobald du den Messenger aktualisierst.
+
+## Neu in 1.28.4
+
+- **Haus-Aktionen, die erst unterwegs sind:** Beim Auto dauert z. B. „Verriegeln“ einen Moment. Der Chat sagt dann „Erlaubt“ oder „Unterwegs“ und nicht mehr gleich „Erledigt“. Klappt es später nicht, meldet sich das andere Plugin, z. B. Fahrzeuge.
 
 ## Neu in 1.28.3
 
