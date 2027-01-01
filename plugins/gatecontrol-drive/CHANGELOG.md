@@ -2,6 +2,18 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.2
+
+- **Nummern werden nicht wiederverwendet** (`numbers.js`, Migration 028): Ein neuer Eintrag bekommt die höchste aus vorhandener
+  Nummer + 1, je entfernter Nummer + 1 (`meta.node_seq`) und Sekunden seit 2020. Das gilt auch nach dem Einspielen einer
+  Sicherung. Neue Nummern sind deshalb neunstellig, vorhandene bleiben. Team-Ordner zählen ebenso weiter (`meta.team_seq`).
+  Alle Stellen, die Einträge anlegen oder entfernen, gehen durch `addNode` und `dropNodes`.
+- **Endgültig gelöscht beendet auch die Links:** ebenso, wenn eine Datei auf dem NAS gelöscht oder ein Team-Ordner entfernt
+  wird. In der Liste der Links bleiben sie als beendet stehen, ohne Eintrag (`nodeId: null`).
+- Beim ersten Start gleicht Drive ältere Links und Vermerke einmal ab. Beendet es dabei Links, bekommen die Administratoren eine
+  Mitteilung mit der Anzahl (Thema `links_ended`).
+- Office: Das Zugriffs-Token gilt für den Eintrag, für den es ausgestellt wurde.
+
 ## 1.37.1
 
 - **Speicherziel, das es nicht mehr gibt:** Entfernt ein Administrator es endgültig (GateControl, Einstellungen › Plugins ›

@@ -14,6 +14,8 @@
 // ("Speicherorte") whether its files lie on this server, a NAS or in S3.
 
 const store = require('./store');
+const numbers = require('./numbers');
+const links = () => require('./links'); // (that one needs this file)
 const people = require('./people');
 const { fail } = require('./util');
 
@@ -57,8 +59,8 @@ async function ensure(gc, spec, now) {
     }
     const a = await row(gc, spec.id);
     if (a.root_id == null) {
-      const r = await store.run(gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, created_at, updated_at) VALUES (?, NULL, '', 1, ?, ?)`, [spec.id, now, now]);
-      await store.run(gc, 'UPDATE areas SET root_id = ? WHERE id = ?', [r.lastInsertRowid, spec.id]);
+      const root = await numbers.addNode(gc, { area_id: spec.id, parent_id: null, name: '', is_dir: 1, created_at: now, updated_at: now });
+      await store.run(gc, 'UPDATE areas SET root_id = ? WHERE id = ?', [root, spec.id]);
     }
     return row(gc, spec.id);
   });
@@ -209,8 +211,9 @@ async function createTeam(gc, body, now) {
   const label = labelArg(body && body.label);
   const members = membersArg((body && body.members) || []);
   const quota = quotaArg(body && body.quota);
-  const last = await store.one(gc, "SELECT MAX(CAST(substr(id, 6) AS INTEGER)) AS n FROM areas WHERE kind = 'team'");
-  const n = ((last && last.n) || 0) + 1;
+  const n = await numbers.nextTeam(gc);
+  // (a link to a folder that was there before never leads to this one)
+  await links().endArea(gc, { media_area: mediaOf.team(n) }, now);
   const a = await ensure(gc, { id: idOf.team(n), kind: 'team', label, mediaArea: mediaOf.team(n), quota }, now);
   await store.tx(gc, () => setMembers(gc, a.id, members));
   return teamView(gc, a.id);
@@ -230,21 +233,25 @@ async function updateTeam(gc, id, body, now) {
   return teamView(gc, id);
 }
 
-/** An empty team folder goes for good (its media area too); one with files only when archived first → not_empty. */
-async function removeTeam(gc, id) {
+/** An empty team folder goes for good (its media area and its links too); one with files only when archived first → not_empty. */
+async function removeTeam(gc, id, now = Date.now()) {
   const a = await row(gc, id);
   if (!a || a.kind !== 'team') throw fail('not_found');
   const n = await store.one(gc, 'SELECT COUNT(*) AS n FROM nodes WHERE area_id = ? AND parent_id IS NOT NULL', [id]);
   if (n.n) throw fail('not_empty');
+  await links().endArea(gc, a, now);
   await gc.media.areas.remove(a.media_area);
   await store.tx(gc, async () => {
+    await numbers.keepTeam(gc, id);
     await store.run(gc, 'DELETE FROM members WHERE area_id = ?', [id]);
     await store.run(gc, 'DELETE FROM changes WHERE area_id = ?', [id]);
     // its albums and the history of its nodes (since 1.7.0)
     await store.run(gc, 'DELETE FROM album_items WHERE album_id IN (SELECT id FROM albums WHERE area_id = ?) OR node_id IN (SELECT id FROM nodes WHERE area_id = ?)', [id, id]);
     await store.run(gc, 'DELETE FROM albums WHERE area_id = ?', [id]);
     await store.run(gc, 'DELETE FROM node_log WHERE node_id IN (SELECT id FROM nodes WHERE area_id = ?)', [id]);
-    await store.run(gc, 'DELETE FROM nodes WHERE area_id = ?', [id]);
+    const ids = (await store.all(gc, 'SELECT id FROM nodes WHERE area_id = ?', [id])).map((x) => x.id);
+    await links().letGo(gc, ids);
+    await numbers.dropNodes(gc, ids);
     await store.run(gc, 'DELETE FROM areas WHERE id = ?', [id]);
   });
   return true;

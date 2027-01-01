@@ -211,12 +211,17 @@ async function openable(ctx, id) {
 async function open(ctx, id) {
   const { node, write } = await openable(ctx, id);
   if (!await available(ctx.gc, await ctx.gc.settings.all(), ctx.now)) throw fail('office_unavailable', { reason: 'setup' });
-  const t = await ctx.gc.publicEndpoints.token({ user: ctx.viewer, path: `office/open/${node.id}`, ttlS: OPEN_TTL_S, data: write ? 'w' : 'r' });
+  const t = await ctx.gc.publicEndpoints.token({ user: ctx.viewer, path: `office/open/${node.id}`, ttlS: OPEN_TTL_S, data: rightOf(node, write) });
   if (!t || !t.url) throw fail('office_unavailable', { reason: 'address' });
   return { url: `${t.url}?access_token=${encodeURIComponent(t.token)}`, mode: write ? 'edit' : 'view', expiresAt: iso(t.expiresAt) };
 }
 
 // ─── WOPI (hook publicRequest) ──────────────────
+
+// what a token says: the right, and the entry it was made for (its number and when that was made; a token from before 1.37.2 has the right only)
+const rightOf = (node, write) => `${write ? 'w' : 'r'}:${node.created_at}`;
+const writes = (tok) => /^w(?::|$)/.test(String(tok.data || ''));
+const isFor = (tok, node) => { const m = /^[wr]:(\d+)$/.exec(String(tok.data || '')); return !m || Number(m[1]) === node.created_at; };
 
 const wopiErr = (status, extra) => ({ status, ...(extra || {}) });
 
@@ -245,8 +250,9 @@ async function publicRequest(gc, req, asPerson) {
   if (seg[0] === 'office' && seg[1] === 'open' && seg.length === 3 && req.method === 'GET') {
     let o;
     try { o = await openable(person, id); } catch { return wopiErr(404, { text: 'not found' }); }
-    const write = o.write && tok.data === 'w';
-    const t = await gc.publicEndpoints.token({ user: person.viewer, path: `wopi/files/${o.node.id}`, ttlS: TOKEN_TTL_S, data: write ? 'w' : 'r' });
+    if (!isFor(tok, o.node)) return wopiErr(404, { text: 'not found' });
+    const write = o.write && writes(tok);
+    const t = await gc.publicEndpoints.token({ user: person.viewer, path: `wopi/files/${o.node.id}`, ttlS: TOKEN_TTL_S, data: rightOf(o.node, write) });
     const act = d.actions[extOf(o.node.name)];
     const urlsrc = act && ((write && act.edit) || act.view || act.edit);
     if (!t || !t.url || !urlsrc) return wopiErr(404, { text: 'not found' });
@@ -268,7 +274,8 @@ async function publicRequest(gc, req, asPerson) {
   }
   let o;
   try { o = await openable(person, id); } catch { return wopiErr(404, { text: 'not found' }); }
-  const write = o.write && tok.data === 'w';
+  if (!isFor(tok, o.node)) return wopiErr(404, { text: 'not found' });
+  const write = o.write && writes(tok);
   const h = req.headers || {};
   const override = String(h['x-wopi-override'] || '').toUpperCase();
   const version = String(o.node.rev);

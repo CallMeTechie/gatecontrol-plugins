@@ -17,6 +17,7 @@
 // lists (their token was removed) once Drive has not seen them for GONE_DAYS.
 
 const store = require('./store');
+const { shown } = require('./numbers');
 const { fail, posInt, iso, seldom } = require('./util');
 
 const DAY = 86400000;
@@ -111,7 +112,7 @@ async function list(ctx) {
     JOIN wipes w ON w.id = e.wipe_id WHERE p.device_id = ? AND w.user_id = ? ORDER BY e.id LIMIT ?`, [ctx.deviceId, ctx.viewer, LIST_MAX + 1]);
   return {
     wipes: rows.slice(0, LIST_MAX).map((r) => ({
-      id: r.id, wipeId: r.wipe_id, nodeId: r.node_id, name: r.name, sha256: r.sha256 || null, size: r.size, mime: r.mime || null, createdAt: iso(r.created_at),
+      id: r.id, wipeId: r.wipe_id, nodeId: shown(r.node_id), name: r.name, sha256: r.sha256 || null, size: r.size, mime: r.mime || null, createdAt: iso(r.created_at),
     })),
     more: rows.length > LIST_MAX,
   };

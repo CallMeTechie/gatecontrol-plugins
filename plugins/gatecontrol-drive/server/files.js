@@ -30,6 +30,7 @@
 // off (400 invalid { field: 'geo' } when it is not a position); a new version without one keeps the old place.
 
 const store = require('./store');
+const numbers = require('./numbers');
 const nodes = require('./nodes');
 const guard = require('./guard');
 const vaults = require('./vault');
@@ -228,16 +229,15 @@ async function commit(ctx, body, opts = {}) {
       } catch (e) { throw mediaFail(e); }
     }
     await nodes.unmarkUp(ctx.gc, parent.id, ctx);
-    const r = await store.run(ctx.gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, media_id, size, sha256, mime, mtime, created_at, created_by, updated_at, updated_by, entropy, taken_at, content_at,
-        vault_id, name_cipher, key_version, duration_ms)
-      VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [area.id, parent.id, name, info.mediaId, info.bytes, info.sha256 || null, info.mime || null, mtime, ctx.now, ctx.viewer, ctx.now, ctx.viewer, entropy, taken, ctx.now,
-      enc ? enc.vaultId : null, enc ? enc.nameCipher : null, enc ? enc.keyVersion : null, duration]);
-    await nodes.log(ctx.gc, area.id, r.lastInsertRowid, 'create', ctx);
-    await guard.note(ctx, { op: 'create', node: await nodes.row(ctx.gc, r.lastInsertRowid), name, entropy });
-    await setText(ctx, r.lastInsertRowid, text);
-    if (geo && keepGeo) await places.setGeo(ctx, Number(r.lastInsertRowid), geo);
-    noteInsight(ctx, Number(r.lastInsertRowid));
-    return { node: nodes.view(await nodes.row(ctx.gc, r.lastInsertRowid)), created: true };
+    const id = await numbers.addNode(ctx.gc, { area_id: area.id, parent_id: parent.id, name, is_dir: 0, media_id: info.mediaId, size: info.bytes, sha256: info.sha256 || null, mime: info.mime || null, mtime,
+      created_at: ctx.now, created_by: ctx.viewer, updated_at: ctx.now, updated_by: ctx.viewer, entropy, taken_at: taken, content_at: ctx.now,
+      vault_id: enc ? enc.vaultId : null, name_cipher: enc ? enc.nameCipher : null, key_version: enc ? enc.keyVersion : null, duration_ms: duration });
+    await nodes.log(ctx.gc, area.id, id, 'create', ctx);
+    await guard.note(ctx, { op: 'create', node: await nodes.row(ctx.gc, id), name, entropy });
+    await setText(ctx, id, text);
+    if (geo && keepGeo) await places.setGeo(ctx, id, geo);
+    noteInsight(ctx, id);
+    return { node: nodes.view(await nodes.row(ctx.gc, id)), created: true };
   });
 }
 

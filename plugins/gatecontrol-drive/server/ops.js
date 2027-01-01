@@ -60,6 +60,7 @@
 
 const crypto = require('node:crypto');
 const store = require('./store');
+const numbers = require('./numbers');
 const nodes = require('./nodes');
 const scan = require('./scan');
 const files = require('./files');
@@ -743,7 +744,7 @@ async function mergeVersion(ctx, src, ex) {
     await store.run(gc, 'DELETE FROM doc_text WHERE node_id = ?', [e.node.id]);
     if (text) await store.run(gc, 'UPDATE doc_text SET node_id = ? WHERE node_id = ?', [e.node.id, s.node.id]);
     await nodes.forget(gc, [s.node.id]);
-    await store.run(gc, 'DELETE FROM nodes WHERE id = ?', [s.node.id]);
+    await numbers.dropNodes(gc, [s.node.id]);
     await nodes.log(gc, s.area.id, s.node.id, 'purge', ctx);
     await nodes.log(gc, e.area.id, e.node.id, 'update', ctx);
     await guard.note(ctx, { op: 'overwrite', node: e.node, name: e.node.name, versionId, entropy: s.node.entropy, entropyBefore: e.node.entropy });
@@ -789,10 +790,10 @@ async function copyItem(ctx, op, item) {
       if (r.area.archived_at != null) throw fail('forbidden');
       await nodes.unmarkUp(gc, dest.id, ctx);
       if (src.vault_id) {
-        const ins = await store.run(gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, created_at, created_by, updated_at, updated_by, vault_id, name_cipher, key_version)
-          VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`, [dest.area_id, dest.id, vaults().opaqueName(), ctx.now, ctx.viewer, ctx.now, ctx.viewer, src.vault_id, src.name_cipher, src.key_version]);
-        await nodes.log(gc, dest.area_id, ins.lastInsertRowid, 'create', ctx);
-        return nodes.row(gc, ins.lastInsertRowid);
+        const id = await numbers.addNode(gc, { area_id: dest.area_id, parent_id: dest.id, name: vaults().opaqueName(), is_dir: 1, created_at: ctx.now, created_by: ctx.viewer, updated_at: ctx.now,
+          updated_by: ctx.viewer, vault_id: src.vault_id, name_cipher: src.name_cipher, key_version: src.key_version });
+        await nodes.log(gc, dest.area_id, id, 'create', ctx);
+        return nodes.row(gc, id);
       }
       const name = ex ? await nodes.freeName(gc, dest.area_id, dest.id, src.name) : src.name;
       return nodes.insertFolder(ctx, dest.area_id, dest.id, name);
@@ -900,12 +901,9 @@ async function commitCopy(ctx, op, item, src, mediaId) {
       }
     }
     await nodes.unmarkUp(gc, dest.id, ctx);
-    const r = await store.run(gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, media_id, size, sha256, mime, mtime, created_at, created_by, updated_at, updated_by, taken_at, content_at,
-        vault_id, name_cipher, key_version, duration_ms)
-      VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [area.id, dest.id, name, mediaId, src.size, src.sha256 || null, src.mime || null, src.mtime, ctx.now, ctx.viewer,
-      ctx.now, ctx.viewer, src.taken_at, ctx.now, src.vault_id || null, src.vault_id ? src.name_cipher : null, src.vault_id ? src.key_version : null,
-      src.duration_ms == null ? null : src.duration_ms]);
-    const id = Number(r.lastInsertRowid);
+    const id = await numbers.addNode(gc, { area_id: area.id, parent_id: dest.id, name, is_dir: 0, media_id: mediaId, size: src.size, sha256: src.sha256 || null, mime: src.mime || null, mtime: src.mtime,
+      created_at: ctx.now, created_by: ctx.viewer, updated_at: ctx.now, updated_by: ctx.viewer, taken_at: src.taken_at, content_at: ctx.now,
+      vault_id: src.vault_id || null, name_cipher: src.vault_id ? src.name_cipher : null, key_version: src.vault_id ? src.key_version : null, duration_ms: src.duration_ms == null ? null : src.duration_ms });
     // where it was taken goes with the copy (since 1.16.0)
     if (src.geo_lat != null || src.geo_none != null) {
       await store.run(gc, 'UPDATE nodes SET geo_lat = ?, geo_lon = ?, geo_place = ?, geo_district = ?, geo_none = ?, geo_at = ? WHERE id = ?',
