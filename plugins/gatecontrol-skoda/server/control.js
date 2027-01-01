@@ -6,6 +6,7 @@
 
 const store = require('./store');
 const service = require('./service');
+const incidents = require('./incidents');
 
 const TEMP_MIN = 15.5, TEMP_MAX = 30;
 const CHARGE_STEPS = [50, 60, 70, 80, 90, 100];
@@ -150,9 +151,11 @@ async function usableSpin(gc, accountId) {
 
 /**
  * Run a command on a vehicle (callers check ownership / admin rights first).
+ * `by` = { userId, automation, via } who gave it: a failure that shows only later is told to them (incidents.js).
+ * A caller that answers before this ends sets by.late and hands the error to incidents.failedLate(gc, by.incident, e).
  * @returns {Promise<{ok:true, refresh:Promise}>} refresh = the delayed post-command sync (best effort, never rejects)
  */
-async function runCommand(gc, vehicleId, action, args) {
+async function runCommand(gc, vehicleId, action, args, by = null) {
   // hasOwnProperty guard: no prototype key (constructor/…) as an action
   const cmd = typeof action === 'string' && Object.prototype.hasOwnProperty.call(COMMANDS, action) ? COMMANDS[action] : null;
   if (!cmd) throw err(`unknown command ${String(action).slice(0, 40)}`, 'SKODA_UNKNOWN_COMMAND');
@@ -173,6 +176,8 @@ async function runCommand(gc, vehicleId, action, args) {
     checkLockRate(accountId); // counted BEFORE the cloud call — a wrong PIN counts too
   }
 
+  const incident = by && cmd.expects ? await incidents.begin(gc, v, action, cmd.expects, by) : null;
+  if (by) by.incident = incident;
   await service.withAccountLock(accountId, async () => {
     // read again under the lock: a command queued behind one whose S-PIN Škoda just refused sends nothing
     const spin = cmd.needsSpin ? await usableSpin(gc, accountId) : null;
@@ -181,10 +186,16 @@ async function runCommand(gc, vehicleId, action, args) {
     } catch (e) {
       if (spin && spinRefused(e) && (await store.markSpinRejected(gc, accountId, spin))) {
         e.spinRejected = true;
+        if (by) await incidents.spinRejected(gc, v, action, by);
         gc.log.warn('Škoda refused the stored S-PIN — no lock/unlock until it is re-entered', `account ${accountId}`, `HTTP ${e.status}`);
       }
       throw e;
     }
+    if (incident) await incidents.accepted(gc, incident);
+  }).catch(async (e) => {
+    if (incident && !by.late) await incidents.answered(gc, incident);
+    if (e && e.spinRejected) incidents.flush(gc); // never throws; the answer does not wait for it
+    throw e;
   });
 
   if (cmd.expects) expected.set(`${vehicleId}:${cmd.expects[0]}`, { state: cmd.expects[1], until: Date.now() + EXPECT_MS });

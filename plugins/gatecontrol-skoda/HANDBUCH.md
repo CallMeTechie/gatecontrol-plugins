@@ -1,4 +1,4 @@
-<!-- version: 1.6.2 -->
+<!-- version: 1.7.0 -->
 # Fahrzeuge
 
 ## Was das Plugin kann
@@ -7,7 +7,7 @@
 - **Steuern:** Klimatisierung und Zieltemperatur, Scheibenheizung, Laden und Ladelimit, Ver- und Entriegeln (mit S-PIN), Abfahrtstimer.
 - **Fahrtenbuch:** Fahrten werden nach dem Parken automatisch eingetragen – mit Zweck (Privat, Geschäftlich, Arbeitsweg), Karte und Export als PDF oder CSV.
 - **Besitzer:** Du weist Fahrzeuge Personen zu. Sie sehen und steuern sie im Portal (Tab „Fahrzeug“) und in der App.
-- **Mitteilungen:** Laden abgeschlossen, Akku niedrig, Fahrzeug nicht verriegelt, Klimatisierung fertig, Fahrt erfasst.
+- **Mitteilungen:** Laden abgeschlossen, Akku niedrig, Fahrzeug nicht verriegelt, Klimatisierung fertig, Fahrt erfasst, Befehl hat nicht geklappt, S-PIN abgelehnt, Škoda-Konto abgemeldet.
 - **GateControl-Apps:** Schnellaktionen und Widgets je Fahrzeug, ein Widget „Fahrtenbuch“ und – in der Android-App ab 1.56 – eine eigene Fahrtenbuch-Seite.
 
 ## Voraussetzungen
@@ -31,6 +31,19 @@ Passwort, S-PIN und Sitzung werden verschlüsselt gespeichert und nur für die A
 
 - **Portal, Tab „Fahrzeug“:** die eigenen Fahrzeuge mit Ladestand, Reichweite und Zustand. Steuern, Standort und Abfahrtszeiten gibt es nur nach einer Anmeldung, nie über Geräte-Vertrauen allein.
 - **App:** Schnellaktionen und Widgets für Klima, Laden und Verriegeln der eigenen Fahrzeuge.
+
+### Wenn etwas nicht klappt
+
+Škoda nimmt einen Befehl sofort an. Ob das Auto ihn ausgeführt hat, zeigt erst der Zustand, den es danach meldet. Das Plugin sieht deshalb nach und schickt dir eine Mitteilung:
+
+- **„Befehl ans Auto hat nicht geklappt“:** Škoda hat den Befehl nachträglich abgelehnt, oder das Auto meldet danach noch den alten Zustand.
+- **„Befehl ans Auto nicht bestätigt“:** Nach zehn Minuten ist nicht klar, ob es geklappt hat. Sieh am Auto oder in der MySkoda-App nach.
+- **„Škoda hat die S-PIN abgelehnt“:** Ver- und Entriegeln ist gesperrt, bis die richtige S-PIN eingetragen ist. Das Plugin versucht es nicht noch einmal, denn mehrere falsche S-PINs sperren das Konto bei Škoda.
+- **„Škoda-Konto ist abgemeldet“:** Das Plugin kann das Auto nicht mehr abfragen oder steuern, bis sich das Konto neu anmeldet.
+
+Die Mitteilung geht an die Person, die den Befehl gegeben hat. Bei einer Regel und beim abgemeldeten Konto geht sie an die Besitzer des Fahrzeugs; hat keines der Fahrzeuge einen Besitzer, erfahren die Administratoren vom abgemeldeten Konto. Jeden Vorfall meldet das Plugin einmal. Nachgesehen wird bei Klimatisierung, Scheibenheizung, Laden und Ver- und Entriegeln, nicht bei Zieltemperatur, Ladelimit und Abfahrtstimern.
+
+**Abschalten:** Jede Person schaltet die drei Themen in ihren Benachrichtigungs-Einstellungen einzeln aus.
 
 ### Fahrtenbuch
 
@@ -58,11 +71,18 @@ Meist stimmen E-Mail oder Passwort nicht. Prüfe die Anmeldung in der MySkoda-Ap
 **„S-PIN abgelehnt“.**
 Gib über „S-PIN“ die richtige S-PIN ein. Bis dahin ist Ver- und Entriegeln gesperrt.
 
+**Eine Regel steht im Protokoll als erledigt, trotzdem kam „Befehl ans Auto hat nicht geklappt“.**
+Das Protokoll hält fest, was beim Auslösen bekannt war. Lehnt Škoda den Befehl erst danach ab, steht der Grund nur in der Mitteilung.
+
 **Eine Fahrt fehlt im Fahrtenbuch.**
 Ohne Parkposition erkennt das Plugin keine Fahrt. Meldet Škoda die Position, aber noch keinen höheren Kilometerstand, steht „Geparkt an einem neuen Ort – die Fahrt wird eingetragen, sobald …“. Fehlende Fahrten trägst du von Hand ein.
 
 **Die Karte zeigt nur eine gestrichelte Linie.**
 Der Kilometerstand passt nicht zum berechneten Weg (Umweg, Zwischenstopps), oder der Routendienst hat keinen Weg gefunden.
+
+## Neu in 1.7.0
+
+- **Mitteilung, wenn ein Befehl später scheitert,** wenn Škoda die S-PIN ablehnt oder wenn das Škoda-Konto abgemeldet ist. Alle drei sind eingeschaltet, siehe „Wenn etwas nicht klappt“.
 
 ## Neu in 1.6.2
 

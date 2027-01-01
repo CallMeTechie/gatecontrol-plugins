@@ -2,6 +2,24 @@
 
 Škoda-Fahrzeuge (MySkoda) als GateControl-Plugin – bisher fest in GateControl eingebaut.
 
+## 1.7.0
+
+**Mitteilung, wenn etwas erst später scheitert:** drei neue Themen, Standard an, je Person abschaltbar.
+
+- `command_failed`: Ein Befehl war schon angenommen oder „unterwegs“ und hat doch nicht geklappt. Nach dem Befehl vergleicht das Plugin
+  den Zustand, den das Auto meldet (Klimatisierung, Scheibenheizung, Laden, Schloss). Meldet das Auto 90 Sekunden bis 10 Minuten nach dem
+  Befehl noch den alten Zustand, ist er gescheitert; ist nach 10 Minuten nichts klar, heißt es „nicht bestätigt“. Dafür fragt das Plugin
+  je offenem Befehl nach 4 Minuten höchstens einmal zusätzlich ab.
+- `spin_rejected`: Škoda hat die S-PIN abgelehnt. Wie bisher geht sie danach nicht noch einmal hinaus.
+- `account_signed_out`: Das Konto muss neu angemeldet werden. Einmal, bis ein Abgleich wieder klappt.
+- **An wen:** die Person, die den Befehl gegeben hat (nur, wenn sie das Fahrzeug noch sehen darf); bei Regeln und beim Konto die Besitzer,
+  ohne Besitzer beim Konto die Administratoren. Scheitert eine Regel sofort an der S-PIN, meldet Familie das der Person, der die Regel
+  gehört; das Plugin sagt es dann nur den übrigen Besitzern.
+- `server/incidents.js`, Tabelle `incidents` (Migration 007): eine Zeile je Vorfall, ein Neustart vergisst und wiederholt nichts.
+- Protokoll: Škodas Fehlertext wird ohne Fahrgestellnummer, Token, E-Mail-Adresse und Koordinaten geschrieben.
+- Noch offen: Scheitert ein Befehl erst nach der Regel, steht der Grund nicht im Protokoll der Regel. Dafür fehlt GateControl eine Schnittstelle.
+- Tests in `test/incidents.test.js`.
+
 ## 1.6.2
 
 - **Weniger Schreibvorgänge:** ein bekanntes Fahrzeug mit demselben Namen und Modell und derselbe Kontostatus (`ok` nach jedem Abgleich) werden nicht noch einmal geschrieben.

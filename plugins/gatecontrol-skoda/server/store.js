@@ -191,6 +191,7 @@ async function removeAccount(gc, id) {
   await tx(gc, async () => {
     await gc.db.run('DELETE FROM vehicle_owners WHERE vehicle_id IN (SELECT id FROM vehicles WHERE account_id = ?)', [aid]);
     await gc.db.run('DELETE FROM vehicles WHERE account_id = ?', [aid]);
+    await gc.db.run('DELETE FROM incidents WHERE account_id = ?', [aid]);
     await gc.db.run('DELETE FROM accounts WHERE id = ?', [aid]);
   });
   await dropSecrets(gc, aid);

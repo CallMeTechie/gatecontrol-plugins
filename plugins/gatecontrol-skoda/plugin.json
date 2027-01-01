@@ -4,7 +4,7 @@
     "de": "Fahrzeuge",
     "en": "Vehicles"
   },
-  "version": "1.6.2",
+  "version": "1.7.0",
   "publisher": "CallMeTechie",
   "description": {
     "de": "Škoda-Fahrzeuge über MySkoda einbinden: Ladestand, Reichweite, Zustand, Position und Fahrzeugdetails sehen, Klima, Laden, Scheibenheizung, Ver- und Entriegeln und Abfahrtstimer steuern und Fahrzeuge Haushaltsmitgliedern zuweisen (Portal „Fahrzeug“).",
@@ -232,6 +232,30 @@
       "label": {
         "de": "Fahrt erfasst (Fahrtenbuch)",
         "en": "Trip recorded (logbook)"
+      },
+      "default": true
+    },
+    {
+      "id": "command_failed",
+      "label": {
+        "de": "Befehl ans Auto hat nicht geklappt",
+        "en": "Command to the car did not work"
+      },
+      "default": true
+    },
+    {
+      "id": "spin_rejected",
+      "label": {
+        "de": "S-PIN abgelehnt",
+        "en": "S-PIN refused"
+      },
+      "default": true
+    },
+    {
+      "id": "account_signed_out",
+      "label": {
+        "de": "Škoda-Konto abgemeldet",
+        "en": "Škoda account signed out"
       },
       "default": true
     }

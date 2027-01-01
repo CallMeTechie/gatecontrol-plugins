@@ -206,16 +206,21 @@ let chain = Promise.resolve();
 
 function reset() { notifier = null; }
 
+/** Send one notification of this plugin (one hourly budget for alerts and incidents.js). */
+function send(gc, n, opts) {
+  if (!notifier) notifier = notify.createNotifier(gc);
+  return notifier.send(n, opts);
+}
+
 /** Compare the stored vehicles with the last seen state and send what changed. */
 function check(gc, { now = Date.now() } = {}) {
   const run = async () => {
-    if (!notifier) notifier = notify.createNotifier(gc);
     const prev = await notify.loadState(gc, STATE_KEY);
     const cfg = configOf(await gc.settings.all());
     const { memo, events } = evaluate(prev, await store.listVehicles(gc), cfg, now);
     const owners = events.length ? await store.allOwners(gc) : new Map();
     for (const ev of events) {
-      await notifier.send(toNotification(gc, ev, cfg, owners.get(ev.vehicleId) || []), { minGapMs: 10 * 60000 });
+      await send(gc, toNotification(gc, ev, cfg, owners.get(ev.vehicleId) || []), { minGapMs: 10 * 60000 });
     }
     await notify.saveState(gc, STATE_KEY, memo, prev ? JSON.stringify(prev) : null);
     return events.length;
@@ -225,4 +230,4 @@ function check(gc, { now = Date.now() } = {}) {
   return p;
 }
 
-module.exports = { evaluate, toNotification, configOf, check, reset, STATE_KEY, TEXTS };
+module.exports = { evaluate, toNotification, configOf, check, send, reset, STATE_KEY, TEXTS };

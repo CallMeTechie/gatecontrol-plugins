@@ -43,6 +43,7 @@ const geocode = require('./geocode');
 const portal = require('./portal');
 const legacy = require('./legacy');
 const alerts = require('./alerts');
+const incidents = require('./incidents');
 const logbook = require('./logbook');
 const logbookApi = require('./logbookapi');
 const routing = require('./routing');
@@ -446,7 +447,7 @@ const PENDING = Symbol('pending');
  * that takes longer than the budget (queued behind the account's sync) is
  * answered "on its way" without a state and finishes in the background.
  */
-async function runQuickActionFor(gc, user, lang, id, target, ctl, val) {
+async function runQuickActionFor(gc, user, lang, id, target, ctl, val, from = {}) {
   const started = Date.now();
   const m = typeof id === 'string' ? QA_ID_RE.exec(id) : null;
   if (!m || !user || !Number.isInteger(user.id)) return { ok: false, message: t(lang, 'qa.unknown') };
@@ -460,12 +461,14 @@ async function runQuickActionFor(gc, user, lang, id, target, ctl, val) {
     if (!v) throw fail('SKODA_VEHICLE_NOT_FOUND');
     const c = commandFor(kind, v, target);
     const name = clip(v.name || v.model || t(lang, 'portal.vehicle'), 40);
-    const run = control.runCommand(gc, vid, c.action, c.args); // its refresh runs on in the background
+    const by = { userId: user.id, automation: user.automation === true || from.automation === true, via: from.via };
+    const run = control.runCommand(gc, vid, c.action, c.args, by); // its refresh runs on in the background
     let timer = null;
     const budget = new Promise((resolve) => { timer = setTimeout(resolve, Math.max(0, qaBudgetMs - (Date.now() - started)), PENDING); });
     const first = await Promise.race([run, budget]).finally(() => clearTimeout(timer));
     if (first === PENDING) {
-      run.catch((e) => logError(gc, 'quick action failed late', id, e));
+      by.late = true;
+      run.catch((e) => { logError(gc, 'quick action failed late', id, e); return incidents.failedLate(gc, by.incident, e); });
       return { ok: true, message: clip(t(lang, 'qa.pending', { name }), 120) };
     }
     const out = { ok: true, message: clip(t(lang, `qa.${kind}${c.state ? '_' + c.state : ''}_sent`, { name }), 120) };
@@ -520,7 +523,7 @@ async function portalRoute(req, gc, seg) {
     // the host only forwards changes of a signed-in viewer; checked here again
     if (user.loggedIn === false) throw fail('LOGIN_REQUIRED');
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
-    await control.runCommand(gc, id, body.action, body.args || {});
+    await control.runCommand(gc, id, body.action, body.args || {}, { userId: user.id });
     return { json: { ok: true } };
   }
   throw fail('NOT_FOUND');
@@ -589,7 +592,7 @@ async function adminRoute(req, gc, seg) {
       const users = await usersById(gc);
       return { json: { ok: true, owners: ids.filter((uid) => users.has(uid)).map((uid) => users.get(uid)) } };
     }
-    if (c === 'command' && m === 'POST') { await control.runCommand(gc, id, body.action, body.args || {}); return { json: { ok: true } }; }
+    if (c === 'command' && m === 'POST') { await control.runCommand(gc, id, body.action, body.args || {}, { userId: req.user.id }); return { json: { ok: true } }; }
   }
 
   throw fail('NOT_FOUND');
@@ -667,8 +670,8 @@ module.exports = {
    * Runs one of them (the host only passes an id quickActions just listed for this viewer; checked here again).
    * `target` 'on' | 'off' (GateControl ≥ 1.173.0, a rule or app asking for a state): the command for that state.
    */
-  async runQuickAction({ user, lang, id, target, control, value }, gc) {
-    return runQuickActionFor(gc, user, lang, id, target === 'on' || target === 'off' ? target : undefined, control, value);
+  async runQuickAction({ user, lang, id, target, control, value, automation, via }, gc) {
+    return runQuickActionFor(gc, user, lang, id, target === 'on' || target === 'off' ? target : undefined, control, value, { automation, via });
   },
 
   /** A button of a push was pressed (GateControl ≥ 1.181.0): the purpose of a just recorded trip. */
@@ -690,6 +693,8 @@ module.exports = {
   async tick(gc) {
     if (state.importing) return;
     await service.pollTick(gc);
+    await service.checkCommands(gc); // 1.7.0: a command no vehicle confirmed yet
+    await incidents.tick(gc); // 1.7.0: failures to tell (never throws)
     await routing.fillRoutes(gc); // 1.6.0: the ways of new trips on the map (never throws)
   },
 
