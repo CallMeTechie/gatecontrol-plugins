@@ -165,6 +165,33 @@ test('die Anbieter: erst mit der Stufe far, ältere Mail kommt dazu, ein stummes
   } finally { Object.assign(live.limits, old); }
 }));
 
+test('ist die Zeit für die Anbieter um, hört die Suche dort auf und gibt das Postfach frei', () => withMail({}, async (host, c) => {
+  c.mail.login('anna@gmx.de', 'geheim-123');
+  c.mail.mail('anna@gmx.de', 'INBOX', { subject: 'Steuer Belege Amt', text: 'x' });
+  await c.addGmx(ANNA);
+  await c.tick();
+  const imap = require('../server/imap');
+  const real = imap.searchWords;
+  const old = { ...live.limits };
+  const folders = [];
+  let words = 0;
+  try {
+    live.limits.farMs = 100;
+    // a slow provider: every question takes its time
+    imap.searchWords = (s, f, list, q) => {
+      folders.push(f.role);
+      return real({ open: (...a) => s.open(...a), search: async (x) => { words++; await new Promise((r) => { setTimeout(r, 150); }); return s.search(x); } }, f, list, q);
+    };
+    const t0 = Date.now();
+    assert.equal((await find(c, 'far', 'steuer belege amt')).far, 'partial');
+    const id = (await c.list(ANNA, { tab: 'all' })).items[0].id;
+    assert.equal((await c.as(ANNA)('POST', 'messages/flags', { ids: [id], flagged: true })).status, 200);
+    const ms = Date.now() - t0;
+    await new Promise((r) => { setTimeout(r, 500); });
+    assert.deepEqual([folders.length, words], [1, 1], `one question, no second word, no second folder (${ms} ms)`);
+  } finally { imap.searchWords = real; Object.assign(live.limits, old); }
+}));
+
 test('der Server liest beim Tippen keine Texte, und die App erfährt von der Live-Suche', () => withMail({}, async (host, c) => {
   await c.addGmx(ANNA);
   await c.tick();

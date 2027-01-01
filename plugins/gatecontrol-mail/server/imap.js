@@ -409,10 +409,11 @@ async function search(s, f, q) {
 }
 
 /** As search, for mails that hold all of `words` (each a list of its spellings; the three longest are asked for, one after the other). */
-async function searchWords(s, f, words, { after, before } = {}) {
+async function searchWords(s, f, words, { after, before, stale } = {}) {
   await s.open(f.path, { readOnly: true });
   let found = null;
   for (const list of [...words].sort((x, y) => y[0].length - x[0].length).slice(0, 3)) {
+    if (found && stale && stale()) return [];
     const q = { or: list.flatMap((w) => [{ subject: w }, { from: w }, { body: w }]) };
     if (after) q.since = new Date(after).toISOString();
     if (before) q.before = new Date(before + 86400000).toISOString(); // IMAP knows days only; the exact time is checked here
