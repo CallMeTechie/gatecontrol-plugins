@@ -299,7 +299,7 @@
         return e && (e.code === 'recipients_changed' || e.code === 'ai_off') ? ui.loadMe().then(null, function () {}) : null;
       }).then(function () {
         if (ask !== A) return;
-        if (!max()) { end(); ui.redraw(); return; }
+        if (!max()) { end(); ui.redraw(); if (A.note) ui.toast(T(A.note), 'error'); return; }
         A.picks.forEach(function (p) { p.ok = allowed(p.m); p.on = p.on && p.ok; });
         if (showing && S.area === 'mail') {
           // heard and in view — unless the person writes elsewhere by now

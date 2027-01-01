@@ -52,6 +52,7 @@ const withPortal = (ai, fn) => withMail({ ai: { configured: true, recipients: TO
   f.run();
   const $ = (id) => f.document.getElementById(id);
   const page = {
+    toast: () => $('mp-toast').textContent,
     calls, list: () => $('mp-list'), read: () => $('mp-read'),
     all: (cls) => [...$('mp-list').querySelectorAll('.' + cls), ...$('mp-read').querySelectorAll('.' + cls)],
     one: (cls) => page.all(cls)[0] || null,
@@ -152,6 +153,7 @@ test('die KI zu Hause: nirgends ein Anbieter draußen; ausgeschaltet gibt es kei
   p.one('mp-ask-send').click();
   await until('no button any more', () => !p.one('mp-ask-go') && !p.one('mp-ask-in') && p.one('mp-ki-go').hidden);
   assert.equal(host.aiRequests.length, 0);
+  assert.match(p.toast(), /Es wurde nichts gesendet/, 'the question is gone, and why');
 }));
 
 test('feste Regel: Zitat, Name und Datum sind nie eingeklappt, gekürzt oder nur beim Überfahren da', () => {
