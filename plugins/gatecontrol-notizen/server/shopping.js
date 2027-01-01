@@ -41,6 +41,7 @@ const OWNERS = [FAMILIE];
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 const ISO_RE = /[zZ]$|[+-]\d{2}:?\d{2}$/;
 const MAX_OPS = 200;
+const OVERLAP_MS = 10000;
 const TEXT_MAX = 120;
 const QTY_MAX = 40;
 const NAME_MAX = 40;
@@ -197,8 +198,9 @@ async function get(gc, ctx, q) {
   if (q && q.since != null && q.since !== '') {
     const ms = typeof q.since === 'string' && ISO_RE.test(q.since) ? Date.parse(q.since) : NaN;
     if (!Number.isFinite(ms)) throw fail('invalid', { field: 'since' });
-    // whole seconds: the serverTime handed out is floored, so >= never misses a change
-    from = Math.floor(ms / 1000) * 1000;
+    // whole seconds (the serverTime handed out is floored), and a little further back: a change carries the time its request
+    // began and is stored a little later. Devices take what they have already by its id
+    from = Math.floor(ms / 1000) * 1000 - OVERLAP_MS;
   }
   const rows = await rowsOf(gc, ctx.userId);
   const x = await extras(gc, ctx, rows);

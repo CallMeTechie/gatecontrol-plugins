@@ -1,5 +1,9 @@
-<!-- version: 1.33.0 -->
+<!-- version: 1.33.1 -->
 # Familie
+
+## Neu in 1.33.1
+
+- **Einkaufsliste:** Was jemand genau während des Abgleichs abhakt oder aufschreibt, konnte auf den anderen Geräten fehlen. Jetzt kommt es beim nächsten Abgleich mit. Du musst nichts einstellen.
 
 ## Neu in 1.33.0
 

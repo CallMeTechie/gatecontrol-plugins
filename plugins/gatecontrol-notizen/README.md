@@ -496,7 +496,8 @@ GET  shopping[?since=<serverTime>]
              tasks [{ id, title }] (the person's open tasks carrying it, ≤ 5), days, remind, mydayOff, dayToday }
   ShopItem { id, listId (the list's text id), text, qty, checked, checkedBy, updatedAt, deleted }
   `lists` is always complete (every list the person sees now); with `since` also the lists deleted since
-  ({ id, listId, name, deleted: true, … }) and only the items changed since, tombstones included (kept 30 days). A list
+  ({ id, listId, name, deleted: true, … }) and only the items changed since, tombstones included (kept 30 days); since
+  1.9.1 the server looks 10 s further back by itself, so an item may come again unchanged (take it by its id). A list
   the device knows that is missing: gone (left, no longer shared). A list it does not know: fetch once without `since`.
 
 POST shopping/ops { ops: [...] }   ≤ 200, in order, idempotent, last write wins by arrival

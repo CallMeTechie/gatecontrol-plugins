@@ -3,6 +3,16 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.33.1
+
+**Einkaufsliste:** Eine Änderung, die vor einem Abgleich begann und erst danach gespeichert war, fehlte auf den anderen
+Geräten.
+
+- `GET shopping?since=` schaut 10 Sekunden weiter zurück als gefragt. `serverTime` bleibt die echte Zeit. Ein Gerät kann
+  eine Zeile noch einmal bekommen und übernimmt sie nach ihrer `id`.
+- Liegen die Listen in „Notizen & Aufgaben“, holt Familie sie ebenfalls mit 10 statt 2 Sekunden Überlappung.
+- Tests in `test/shopping.test.js` und `test/shopmove.test.js`.
+
 ## 1.33.0
 
 **Das Protokoll der Regeln zeigt, wie eine Aktion ausgegangen ist, die erst unterwegs war** (GateControl ≥ 1.391.0, sonst wie bisher).
