@@ -9,15 +9,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
-const { createHost } = require('../../../tools/testing/mock-host');
-const { withFamily, ADMIN, ANNA, MARC, LENA, TIM, OMA, KUECHE, USERS, T0, MIN, app, kioskViewer, pushes } = require('./helpers');
+const { withFamily, ADMIN, ANNA, MARC, LENA, TIM, OMA, KUECHE, T0, MIN, app, kioskViewer, pushes } = require('./helpers');
 const shopsync = require('../server/shopsync');
-
-const NZ_DIR = path.join(__dirname, '..', '..', 'gatecontrol-notizen');
-const nz = (f) => require(path.join(NZ_DIR, 'server', f));
-const HUB = 'gatecontrol-notizen';
-const FAM = 'gatecontrol-familie';
+const { linked, nz, HUB } = require('./linked');
 
 const L1 = '6f1c2a90-1111-4c1d-9a00-000000000001';
 const L2 = '6f1c2a90-2222-4c1d-9a00-000000000002';
@@ -29,50 +23,6 @@ const SEED = [
   { op: 'item_add', id: I(3), listId: L1, text: 'Äpfel', qty: '1 kg' }, { op: 'item_check', id: I(3), checked: true },
   { op: 'item_add', id: I(4), listId: L2, text: 'Zahnpasta' }, { op: 'item_add', id: I(5), listId: L2, text: 'Seife' }, { op: 'item_delete', id: I(5) },
 ];
-
-/**
- * Familie (the helpers' family) and the real hub, each in its own mock host. fn(x): x.fam(user) calls Familie, x.hub(user)
- * the hub, x.both() lets both background runs go (the hub tells, Familie pushes and pulls), x.hubOff() / x.hubOn() take
- * the hub away and bring it back, x.freshHub() replaces it by one that knows nothing.
- */
-async function linked(o, fn) {
-  const entry = { plugin: HUB, provides: require(path.join(NZ_DIR, 'plugin.json')).services.provides, service: null };
-  const opts = { gatecontrol: '1.216.0', ...o, services: o.hub === false ? [] : [entry] };
-  return withFamily(opts, async (famHost, ctx) => {
-    shopsync.state.noTimer = true;
-    nz('clock.js').set(null); // the hub's clock is the mocked Date of the helpers
-    nz('config.js').reset();
-    nz('people.js').reset();
-    let hubHost = null;
-    const start = async () => {
-      hubHost = await createHost(NZ_DIR, {
-        gatecontrol: '1.216.0', users: USERS, license: { required: true, licensed: true, state: 'valid', expiresAt: null },
-        services: [{ plugin: FAM, provides: require('../plugin.json').services.provides, service: (c) => famHost.callService(c.name, { caller: c.caller, user: c.user, payload: c.payload }) }],
-      });
-      await hubHost.start();
-      nz('shopping.js').state.noTimer = true;
-      entry.service = (c) => hubHost.callService(c.name, { caller: c.caller, user: c.user, payload: c.payload });
-    };
-    if (o.hub !== false) await start();
-    const req = (host) => (user) => async (method, p, body, query) => {
-      const r = await host.request({ method, path: p, body: body === undefined ? null : body, query: query || {}, user: app(user), lang: 'de' });
-      return r;
-    };
-    const x = {
-      famHost, clock: ctx.clock, admin: ctx.admin, fam: req(famHost), hub: (user) => req(hubHost)(user), hubHost: () => hubHost,
-      async both() { if (hubHost && entry.service) await hubHost.tick(); await famHost.tick(); if (hubHost && entry.service) await hubHost.tick(); },
-      hubOff() { entry.saved = entry.service; entry.service = null; shopsync.state.hub = null; },
-      hubOn() { entry.service = entry.saved; shopsync.state.hub = null; },
-      async freshHub() { await hubHost.close(); await start(); shopsync.state.hub = null; },
-      hubCalls: () => famHost.serviceCalls.filter((c) => c.plugin === HUB && /^shopping_/.test(c.service)),
-    };
-    try {
-      return await fn(x);
-    } finally {
-      if (hubHost) await hubHost.close();
-    }
-  });
-}
 
 const famLists = async (x, user) => {
   const g = (await x.fam(user)('GET', '/shopping')).json;
