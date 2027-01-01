@@ -112,6 +112,7 @@ async function route(ctx, req, seg) {
 
 module.exports = {
   async start(gc) {
+    await store.noteStart(gc);
     gc.log.info('vault started', gc.plugin.version);
   },
 

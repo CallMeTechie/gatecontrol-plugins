@@ -1,4 +1,4 @@
-<!-- version: 1.8.0 -->
+<!-- version: 1.8.1 -->
 # Vault
 
 ## Was das Plugin kann
@@ -152,6 +152,10 @@ Tags in Tresoren, die du nur sehen darfst, bleiben, wie sie sind – der Dialog 
 
 **Die WLAN-Karte auf dem Tablet zeigt ein altes Passwort.**
 Eine Freigabe ist eine Kopie. Nach einer Änderung am Eintrag bietet der Eintrag „Aktualisieren“ an.
+
+## Neu in 1.8.1
+
+- **Schlüssel der Tresore:** Die Apps und diese Seite achten jetzt genauer darauf, woher ein neuer Schlüssel kommt. Kann die Seite einen nicht zuordnen, kannst du alles weiter lesen, aber nichts speichern. Prüfe den Tresor dann in einer GateControl-App.
 
 ## Neu in 1.8.0
 

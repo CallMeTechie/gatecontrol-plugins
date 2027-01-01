@@ -29,6 +29,17 @@ test('HPKE: the RFC 9180 vector A.1.1 (DHKEM(X25519), HKDF-SHA256, AES-128-GCM) 
   assert.equal(VC.hex(await VC.hpkeOpen(rcpt.privateKey, rcpt.publicRaw, info, aad, sealed, { aeadId: 1 })), VC.hex(pt));
 });
 
+test('a wrap that follows the key before (the vectors every app checks): bit for bit, opened like any other', async () => {
+  const all = require('../../gatecontrol-vault/test/fixtures/vault-next-key-vectors.json').drive;
+  assert.equal(all.length, 2);
+  for (const x of all) {
+    const k = (v) => VC.unb64u(v);
+    assert.equal(await VC.wrapNext(k(x.next), k(x.publicKey), k(x.before), x.vaultId, x.keyVersion), x.wrap);
+    const r = await VC.keyFromSeed(k(x.privateKey));
+    assert.equal(VC.b64u(await VC.unwrapKey(x.wrap, r.privateKey, r.publicRaw, x.vaultId, x.keyVersion)), x.next);
+  }
+});
+
 test('the frozen vectors (test/vault-vectors.json) still come out bit for bit', async () => {
   assert.deepEqual(await compute(), vectors);
   // the recovery key in the Vault plugin's format (its vector of the same 32 bytes)

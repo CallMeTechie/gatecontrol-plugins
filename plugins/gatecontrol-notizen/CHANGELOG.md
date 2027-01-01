@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.3
+
+- **Neuer Schlüssel eines Tresor-Notizbuchs schließt an den bisherigen an:** Beim Wechsel im Portal entstehen die Umschläge der Geräte so,
+  dass die Apps den Anschluss erkennen (README „Kryptografie“, `wrapNext` in `ui/vaultcrypto.js`). Format wie bisher, ältere
+  Apps öffnen sie wie gewohnt.
+
 ## 1.9.2
 
 **Lange Packlisten aus Familie:** Passt eine Liste nicht in eine Antwort (16 KB), gibt es sie in Teilen.

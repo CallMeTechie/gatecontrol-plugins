@@ -1,5 +1,9 @@
-<!-- version: 1.9.2 -->
+<!-- version: 1.9.3 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.3
+
+- **Neuer Schlüssel für ein Tresor-Notizbuch:** Erzeugst du ihn im Portal, erkennen die Apps, dass er von einem eurer Geräte kommt, und fragen nicht nach. Du musst nichts tun.
 
 ## Neu in 1.9.2
 

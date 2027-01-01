@@ -1,5 +1,9 @@
-<!-- version: 1.9.2 -->
+<!-- version: 1.9.3 -->
 # Notes & Tasks
+
+## New in 1.9.3
+
+- **New key for a vault notebook:** When you create it in the portal, the apps see that it comes from one of your devices and do not ask. You do not have to do anything.
 
 ## New in 1.9.2
 
