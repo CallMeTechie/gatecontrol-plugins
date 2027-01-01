@@ -1,4 +1,4 @@
-<!-- version: 1.8.0 -->
+<!-- version: 1.8.1 -->
 # Vehicles
 
 ## What the plugin does
@@ -37,7 +37,7 @@ Password, S-PIN and session are stored encrypted and only used to sign in to Šk
 Škoda accepts a command at once. Whether the car carried it out only shows in the state it reports afterwards. So the plugin checks and sends you a notification:
 
 - **“Command to the car did not work”:** Škoda refused the command afterwards, or the car still reports the old state.
-- **“Command to the car not confirmed”:** after ten minutes it is not clear whether it worked. Check the car or the MySkoda app. If the car was already in the wanted state according to its last report, no notification comes.
+- **“Command to the car not confirmed”:** after ten minutes it is not clear whether it worked. Check the car or the MySkoda app. If the car was already in the wanted state according to its last report, no notification comes. The exception is “Lock”: the plugin always reports that, because somebody may have opened the car by hand since.
 - **“Škoda refused the S-PIN”:** locking and unlocking are blocked until the correct S-PIN is entered. The plugin does not try again, because several wrong S-PINs lock the account at Škoda.
 - **“Škoda account is signed out”:** the plugin can no longer read or control the car until the account signs in again.
 
@@ -79,6 +79,10 @@ Without a parking position the plugin detects no trip. When Škoda reports the p
 
 **The map only shows a dashed line.**
 The mileage does not fit the calculated route (detour, stops), or the routing service found no route.
+
+## New in 1.8.1
+
+- **“Lock” not confirmed:** you now also get a notification when the car was already locked according to its last report. Check whether it is really locked. If a rule locks very often, the same notification comes at most every 12 hours.
 
 ## New in 1.8.0
 
