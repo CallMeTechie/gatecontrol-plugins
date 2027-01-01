@@ -126,7 +126,7 @@ async function add(gc, ctx, b) {
   await verifySmtp(gc, smtpSrv, username || addr, b.password, provider, ctx.lang, s);
   const used = (await list(gc, ctx.userId)).map((x) => x.color);
   const now = Date.now();
-  const r = await store.run(gc, `INSERT INTO accounts (user_id, provider, email, name, color, kind, username, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security,
+  const r = await store.add(gc, `INSERT INTO accounts (user_id, provider, email, name, color, kind, username, imap_host, imap_port, imap_security, smtp_host, smtp_port, smtp_security,
       signature, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'syncing', ?)`,
   [ctx.userId, provider, addr, nameArg(b.name) || ctx.userName || '', colorArg(b.color, used), kindArg(b.kind, 'personal'), username,
     imapSrv.host, imapSrv.port, imapSrv.security, smtpSrv.host, smtpSrv.port, smtpSrv.security, signature, now]);
@@ -169,7 +169,7 @@ async function fromMicrosoft(gc, ctx, info, b) {
   }
   await limitCheck(gc, cfg, ctx.userId);
   const used = (await list(gc, ctx.userId)).map((x) => x.color);
-  const r = await store.run(gc, `INSERT INTO accounts (user_id, provider, email, name, color, kind, ms_tenant, ms_scopes, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'syncing', ?)`,
+  const r = await store.add(gc, `INSERT INTO accounts (user_id, provider, email, name, color, kind, ms_tenant, ms_scopes, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'syncing', ?)`,
     [ctx.userId, provider, addr || 'unknown@outlook.com', nameArg(b.name) || clip(line(info.name), 80) || ctx.userName || '', colorArg(b.color, used), kind,
       info.business ? info.tenant : null, scopes, Date.now()]);
   const id = Number(r.lastInsertRowid);

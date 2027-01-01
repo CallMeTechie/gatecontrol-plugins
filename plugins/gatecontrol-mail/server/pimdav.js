@@ -95,7 +95,7 @@ async function syncCalendarList(gc, a, found) {
       await store.run(gc, 'UPDATE calendars SET name = ?, color = ?, writable = ?, auto_schedule = ?, sort = ? WHERE id = ?',
         [keep ? row.name : (c.name || row.name), keep ? row.color : (c.color || row.color), c.writable ? 1 : 0, auto ? 1 : 0, i, row.id]);
     } else {
-      await store.run(gc, `INSERT INTO calendars (user_id, account_id, source, remote_id, name, color, kind, writable, is_default, sort, auto_schedule, state, created_at)
+      await store.add(gc, `INSERT INTO calendars (user_id, account_id, source, remote_id, name, color, kind, writable, is_default, sort, auto_schedule, state, created_at)
         VALUES (?, ?, 'caldav', ?, ?, ?, ?, ?, ?, ?, ?, 'syncing', ?)`,
       [a.user_id, a.id, c.url, c.name || a.email, c.color || await pimstore.nextColor(gc, a.user_id), kind, c.writable ? 1 : 0, i === 0 ? 1 : 0, i, auto ? 1 : 0, now]).catch(() => null);
     }
@@ -112,7 +112,7 @@ async function syncBookList(gc, a, found) {
     const row = have.find((r) => dav.same(r.remote_id, c.url));
     if (row) await store.run(gc, 'UPDATE addressbooks SET writable = ?, vcard_version = ?, is_default = ? WHERE id = ?', [c.writable ? 1 : 0, c.vcardVersion, i === 0 ? 1 : 0, row.id]);
     else {
-      await store.run(gc, `INSERT INTO addressbooks (user_id, account_id, source, remote_id, name, writable, is_default, vcard_version, state, created_at)
+      await store.add(gc, `INSERT INTO addressbooks (user_id, account_id, source, remote_id, name, writable, is_default, vcard_version, state, created_at)
         VALUES (?, ?, 'carddav', ?, ?, ?, ?, ?, 'syncing', ?)`, [a.user_id, a.id, c.url, c.name || a.email, c.writable ? 1 : 0, i === 0 ? 1 : 0, c.vcardVersion, now]).catch(() => null);
     }
   }

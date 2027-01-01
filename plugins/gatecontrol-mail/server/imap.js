@@ -99,7 +99,7 @@ async function syncFolders(gc, a, s, now) {
     if (have) {
       if (have.role !== k.role || have.name !== k.name) await store.run(gc, 'UPDATE folders SET role = ?, name = ? WHERE id = ?', [k.role, k.name, have.id]);
     } else {
-      await store.run(gc, 'INSERT INTO folders (account_id, path, name, delim, role) VALUES (?, ?, ?, ?, ?)', [a.id, k.path, k.name, k.delim, k.role]);
+      await store.add(gc, 'INSERT INTO folders (account_id, path, name, delim, role) VALUES (?, ?, ?, ?, ?)', [a.id, k.path, k.name, k.delim, k.role]);
     }
   }
   const paths = new Set(keep.filter((k) => !k.skip).map((k) => k.path));

@@ -350,7 +350,7 @@ async function calendarTasks(gc, payload, user) {
     const now = Date.now();
     const color = await pimstore.nextColor(gc, uid);
     // a GateControl calendar of its own: not the default, after the person's own ones, with no reminders of its own
-    const r = await store.run(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at, role)
+    const r = await store.add(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at, role)
       VALUES (?, NULL, 'local', ?, ?, 'other', 1, 0, 20, 'ok', ?, ?, ?)`, [uid, t(lang, 'cal.tasks'), color, now, now, TASKS_ROLE]);
     await pimstore.live(gc, uid, 'calendar', { kind: 'calendars' });
     return { ok: true, calendar: { id: Number(r.lastInsertRowid), name: t(lang, 'cal.tasks'), color, created: true } };

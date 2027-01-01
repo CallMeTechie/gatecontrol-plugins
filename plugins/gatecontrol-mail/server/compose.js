@@ -160,13 +160,13 @@ async function addAtt(gc, ctx, d, a, x) {
     const sc = scan.norm(info.scan);
     if (sc && sc.blocked && sc.state !== 'pending') throw fail(sc.state === 'infected' ? 'infected' : 'scan_blocked', { name: x.name || info.name || null, finding: sc.finding });
     await gc.media.claim(x.mediaId);
-    await store.run(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [d.id, 'media', x.mediaId, clip(line(x.name || info.name || '') || 'Datei', 200), info.mime, info.bytes, ...scan.cols(sc)]);
     return;
   }
   if (x.messageId != null) {
     const { m, t: att } = await messages.attachmentRow(gc, ctx.userId, x.messageId, x.attachmentId);
-    await store.run(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, src_message, src_att, src_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, src_message, src_att, src_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [d.id, 'message', att.name, att.mime, att.size, m.id, att.id, originals.noteOf(m, att)]);
     return;
   }
@@ -177,7 +177,7 @@ async function addAtt(gc, ctx, d, a, x) {
     if (as === 'link') {
       const days = x.expiresDays == null ? 14 : Number(x.expiresDays);
       const link = await drive.shareLink(gc, ctx.userId, node, days, x.password);
-      await store.run(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, as_link, url, drive_node, link_days, has_password) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
+      await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, as_link, url, drive_node, link_days, has_password) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
         [d.id, 'drive', clip(line(x.name || '') || link.name || 'Drive', 200), 'text/uri-list', 0, link.url, node, days, x.password ? 1 : 0]);
       return;
     }
@@ -185,7 +185,7 @@ async function addAtt(gc, ctx, d, a, x) {
     await gc.media.claim(f.mediaId);
     // the hand-over kept the virus scan's state of the Drive file (Drive refuses a held-back one: quarantined, …)
     const fi = await gc.media.info(f.mediaId).catch(() => null);
-    await store.run(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, drive_node, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, drive_node, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [d.id, 'drive', f.mediaId, f.name, f.mime, f.size, node, ...scan.cols(scan.norm(fi && fi.scan))]);
     return;
   }
@@ -299,7 +299,7 @@ async function create(gc, ctx, b) {
   }
   const now = Date.now();
   const refs = original ? [...String(original.refs || '').split(/\s+/).filter(Boolean), original.message_id].filter(Boolean).slice(-20).join(' ') : null;
-  const r = await store.run(gc, 'INSERT INTO drafts (user_id, account_id, subject, html, reply_msg, reply_ref, mode, in_reply_to, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  const r = await store.add(gc, 'INSERT INTO drafts (user_id, account_id, subject, html, reply_msg, reply_ref, mode, in_reply_to, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [ctx.userId, a.id, '', '', original ? original.id : null, original ? originals.noteOf(original) : null, mode, original && mode !== 'forward' ? original.message_id : null, mode !== 'forward' ? refs : null, now, now]);
   const d = await store.one(gc, 'SELECT * FROM drafts WHERE id = ?', [Number(r.lastInsertRowid)]);
   try {
@@ -360,7 +360,7 @@ async function send(gc, ctx, id, b) {
   if (gone) throw fail('attachment_gone', { attachmentId: gone.id, name: gone.name });
   await store.run(gc, "DELETE FROM outbox WHERE draft_id = ? AND state = 'failed'", [d.id]);
   if (await store.one(gc, 'SELECT 1 AS x FROM outbox WHERE draft_id = ?', [d.id])) throw fail('not_waiting');
-  const r = await store.run(gc, 'INSERT INTO outbox (draft_id, user_id, account_id, subject, send_at, undo_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  const r = await store.add(gc, 'INSERT INTO outbox (draft_id, user_id, account_id, subject, send_at, undo_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [d.id, ctx.userId, d.account_id, d.subject, at, now + UNDO_MS, now]);
   const outboxId = Number(r.lastInsertRowid);
   schedule(gc, outboxId, at);

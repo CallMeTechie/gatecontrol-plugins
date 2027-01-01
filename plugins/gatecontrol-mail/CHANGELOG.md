@@ -2,6 +2,17 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.20.2
+
+Jede Nummer wird nur einmal vergeben, und was zu einer Mail gespeichert ist, geht mit ihr (Migration 019).
+
+- Nachrichten, Anhänge, Entwürfe, Konten, Ordner, Kalender, Termine, Kontakte, Ressourcen und Buchungen bekommen neue Nummern über
+  der höchsten, die es gab, auch nach dem Einspielen einer Sicherung (`store.add`, Tabelle `numbers`). Neue Nummern sind dadurch
+  neunstellig, vorhandene bleiben.
+- Text, KI-Ergebnis, Bild-Freigaben, Häkchen und Übernahmen einer Mail werden mit ihr entfernt (Trigger).
+- Einmal nach dem Update (`server/tidy.js`, im Hintergrund): Gespeichertes ohne Mail oder älter als die Mail wird entfernt. Texte und
+  Anhänge werden beim Öffnen neu geladen; auf dem Mailserver ändert sich nichts.
+
 ## 1.20.1
 
 Weiterleiten sendet die Anhänge der eigenen Nachricht und sagt, wenn einer fehlt (`server/originals.js`, Migration 018).

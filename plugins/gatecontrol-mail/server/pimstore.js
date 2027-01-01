@@ -107,17 +107,17 @@ async function ensureSetup(gc, userId, lang) {
     const now = Date.now();
     let defaultId = null;
     if (!(await store.one(gc, "SELECT id FROM calendars WHERE user_id = ? AND source = 'local' LIMIT 1", [userId]))) {
-      const r = await store.run(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at)
+      const r = await store.add(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at)
         VALUES (?, NULL, 'local', ?, ?, 'private', 1, 1, 0, 'ok', ?, ?)`, [userId, t(lang, 'cal.private'), PRIVATE_COLOR, now, now]);
       defaultId = Number(r.lastInsertRowid);
       const m365 = await store.one(gc, "SELECT id FROM accounts WHERE user_id = ? AND provider = 'm365' LIMIT 1", [userId]);
       if (!(cfg.calendar.business === 'exchange' && m365)) {
-        await store.run(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at)
+        await store.add(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at)
           VALUES (?, NULL, 'local', ?, ?, 'business', 1, 0, 1, 'ok', ?, ?)`, [userId, t(lang, 'cal.business'), BUSINESS_COLOR, now, now]);
       }
     }
     if (!(await store.one(gc, "SELECT id FROM addressbooks WHERE user_id = ? AND source = 'local' LIMIT 1", [userId]))) {
-      const b = await store.run(gc, `INSERT INTO addressbooks (user_id, account_id, source, name, writable, is_default, state, synced_at, created_at)
+      const b = await store.add(gc, `INSERT INTO addressbooks (user_id, account_id, source, name, writable, is_default, state, synced_at, created_at)
         VALUES (?, NULL, 'local', ?, 1, 1, 'ok', ?, ?)`, [userId, t(lang, 'book.default'), now, now]);
       const cp = await cardPrefs(gc, userId);
       if (!cp.defaultAddressbookId) await saveCardPrefs(gc, userId, { ...cp, defaultAddressbookId: Number(b.lastInsertRowid) });
@@ -222,7 +222,7 @@ async function storeObject(gc, cal, text, x = {}) {
   } else {
     const n = await store.one(gc, 'SELECT COUNT(*) AS n FROM events WHERE calendar_id = ?', [cal.id]);
     if (n.n >= EVENTS_MAX) throw fail('limit', { max: EVENTS_MAX });
-    const r = await store.run(gc, `INSERT INTO events (user_id, calendar_id, uid, remote_id, href, etag, ics, title, location, online_url, description, start, end, all_day, tz, rrule,
+    const r = await store.add(gc, `INSERT INTO events (user_id, calendar_id, uid, remote_id, href, etag, ics, title, location, online_url, description, start, end, all_day, tz, rrule,
       status, busy, private, organizer_json, attendees_json, reminders_json, my_response, sequence, pending, base_ics, bytes, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [cal.user_id, cal.id, o.uid, x.remoteId || null, x.href || null, x.etag || null, cols.ics, cols.title, cols.location, cols.online_url, cols.description, cols.start, cols.end,

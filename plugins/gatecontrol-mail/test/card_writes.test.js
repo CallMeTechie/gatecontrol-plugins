@@ -17,7 +17,7 @@ const store = require('../server/store');
 
 async function syncAll(host, n = 6) {
   for (let i = 0; i < n; i++) {
-    for (const x of [...Array(50).keys()].map((k) => pim.lineOf(k))) { x.retryAt = 0; x.pause = 0; for (const k of Object.keys(x.last)) if (k !== 'calList' && k !== 'bookList') x.last[k] = 0; }
+    for (const x of (await host.gc.db.query('SELECT id FROM accounts')).rows.map((r) => pim.lineOf(r.id))) { x.retryAt = 0; x.pause = 0; for (const k of Object.keys(x.last)) if (k !== 'calList' && k !== 'bookList') x.last[k] = 0; }
     await host.tick();
     await settle(20);
   }

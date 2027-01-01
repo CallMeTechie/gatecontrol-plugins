@@ -152,7 +152,7 @@ async function add(gc, ctx, calId, b) {
   else {
     const n = await store.one(gc, 'SELECT COUNT(*) AS n FROM cal_shares WHERE calendar_id = ?', [c.id]);
     if (n.n >= SHARES_MAX) throw fail('limit', { max: SHARES_MAX });
-    await store.run(gc, 'INSERT INTO cal_shares (calendar_id, owner_id, type, principal_id, level, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [c.id, ctx.userId, type, pid, b.level, now, now]);
+    await store.add(gc, 'INSERT INTO cal_shares (calendar_id, owner_id, type, principal_id, level, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [c.id, ctx.userId, type, pid, b.level, now, now]);
   }
   const s = await store.one(gc, 'SELECT * FROM cal_shares WHERE calendar_id = ? AND type = ? AND principal_id = ?', [c.id, type, pid]);
   await liveTo(gc, [...await reach(gc, s), ctx.userId], { kind: 'shares', calendarId: c.id });

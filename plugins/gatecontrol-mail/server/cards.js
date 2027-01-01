@@ -797,7 +797,7 @@ async function createGroup(gc, ctx, b) {
   const n = await store.one(gc, 'SELECT COUNT(*) AS n FROM card_groups WHERE user_id = ?', [ctx.userId]);
   if (n.n >= GROUPS_MAX) throw fail('limit', { max: GROUPS_MAX });
   if (b.color != null && !(typeof b.color === 'string' && COLOR_RE.test(b.color))) throw fail('invalid', { field: 'color' });
-  const r = await store.run(gc, 'INSERT INTO card_groups (user_id, name, color, created_at) VALUES (?, ?, ?, ?)', [ctx.userId, groupName(b.name), b.color ? b.color.toUpperCase() : null, Date.now()]);
+  const r = await store.add(gc, 'INSERT INTO card_groups (user_id, name, color, created_at) VALUES (?, ?, ?, ?)', [ctx.userId, groupName(b.name), b.color ? b.color.toUpperCase() : null, Date.now()]);
   await pimstore.live(gc, ctx.userId, 'contacts', { kind: 'groups' });
   return { group: await groupOut(gc, await store.one(gc, 'SELECT * FROM card_groups WHERE id = ?', [Number(r.lastInsertRowid)])) };
 }

@@ -1,4 +1,4 @@
-<!-- version: 1.20.1 -->
+<!-- version: 1.20.2 -->
 # Mail
 
 ## What the plugin does
@@ -110,6 +110,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.20.2
+
+- **Tidied up:** after the update Mail tidies up once in the background. For some mails the text, the attachments or the AI summary are loaded again the next time you open them, which may take a moment. Nothing changes in your mailbox.
 
 ## New in 1.20.1
 

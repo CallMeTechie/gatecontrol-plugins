@@ -132,7 +132,7 @@ async function receive(gc, userId, o) {
       if (newer) state = 'outdated';
       else for (const x of same) if (x.state !== 'outdated') await store.run(gc, "UPDATE invitations SET state = 'outdated' WHERE id = ?", [x.id]);
     }
-    const r = await store.run(gc, `INSERT INTO invitations (user_id, kind, message_id, account_id, from_user, method, uid, occ, sequence, dtstamp, ics, state, comment, created_at)
+    const r = await store.add(gc, `INSERT INTO invitations (user_id, kind, message_id, account_id, from_user, method, uid, occ, sequence, dtstamp, ics, state, comment, created_at)
       VALUES (?, ?, (SELECT id FROM messages WHERE id = ? AND created_at = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [userId, o.kind, m ? m.id : null, m ? m.created_at : null, o.accountId || null, o.fromUser || null, method, obj.uid, occ, seq, stamp, o.text, state,
       (v.getFirstPropertyValue('comment') ? clip(String(v.getFirstPropertyValue('comment')), 2000) : null), now]);
