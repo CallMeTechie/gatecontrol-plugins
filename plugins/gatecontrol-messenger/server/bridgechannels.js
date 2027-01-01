@@ -188,6 +188,7 @@ async function previewRun(gc) {
     const im = meta.preview && meta.preview.image;
     const settle = async (mediaId, mime, bytes, sc) => {
       await store.tx(gc, async () => {
+        const at = Date.now(); // when it is stored, not when the run began (bridgemedia.fetchFile)
         const cur = await store.one(gc, 'SELECT * FROM messages WHERE id = ?', [row.id]);
         if (!cur || cur.ext_preview !== 'wait' || cur.deleted_at) { if (mediaId) { try { await gc.media.delete(mediaId); } catch { /* unclaimed: goes by itself */ } } return; }
         const m2 = messages.metaOf(cur) || {};
@@ -201,8 +202,8 @@ async function previewRun(gc) {
             m2.preview.image = { ...m2.preview.image, mediaId };
           } else m2.preview.image = { ...m2.preview.image, failed: true };
         }
-        await store.run(gc, 'UPDATE messages SET ext_preview = NULL, meta_enc = ?, updated_at = ? WHERE id = ?', [seal.sealJson(m2), now, cur.id]);
-        live.queue(box, [row.bridge_owner], 'message.update', { conversationId: cur.conv_id, messageId: cur.id, editedAt: iso(now), media: true });
+        await store.run(gc, 'UPDATE messages SET ext_preview = NULL, meta_enc = ?, updated_at = ? WHERE id = ?', [seal.sealJson(m2), at, cur.id]);
+        live.queue(box, [row.bridge_owner], 'message.update', { conversationId: cur.conv_id, messageId: cur.id, editedAt: iso(at), media: true });
       });
     };
     if (!im || !REF_RE.test(String(im.ref || ''))) { await settle(null); continue; }

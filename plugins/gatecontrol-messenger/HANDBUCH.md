@@ -1,4 +1,4 @@
-<!-- version: 1.28.4 -->
+<!-- version: 1.28.5 -->
 # Messenger
 
 ## Was das Plugin kann
@@ -76,6 +76,10 @@ Der Administrator hat eine Aufbewahrung eingestellt, oder der Chat ist selbstlö
 
 **Ein Dienst fehlt in der Karte „Brücken“.**
 GateControl bietet vielleicht schon einen Dienst an, den diese Messenger-Version noch nicht kennt. Er erscheint, sobald du den Messenger aktualisierst.
+
+## Neu in 1.28.5
+
+- **Nichts geht beim Abgleich verloren:** Einzelne Änderungen kamen in den Apps manchmal erst spät oder gar nicht an, zum Beispiel eine bearbeitete Nachricht oder ein Bild aus WhatsApp, das lange geladen hat. Jetzt kommen sie beim nächsten Abgleich mit. Du musst nichts einstellen.
 
 ## Neu in 1.28.4
 

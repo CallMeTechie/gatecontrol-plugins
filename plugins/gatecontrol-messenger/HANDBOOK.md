@@ -1,4 +1,4 @@
-<!-- version: 1.28.4 -->
+<!-- version: 1.28.5 -->
 # Messenger
 
 ## What the plugin does
@@ -76,6 +76,10 @@ The administrator set a retention, or the chat is a disappearing chat.
 
 **A service is missing from the card “Bridges”.**
 GateControl may already offer a service this Messenger version does not know yet. It appears once you update the Messenger.
+
+## New in 1.28.5
+
+- **Nothing gets lost when the apps sync:** single changes sometimes reached the apps late or not at all, such as an edited message or a picture from WhatsApp that took long to load. Now they come with the next sync. There is nothing to set.
 
 ## New in 1.28.4
 

@@ -96,6 +96,7 @@ test('pages: newest first page ascending, before / after / changedSince, limit â
     assert.deepEqual([r.messages.map((m) => m.text), r.hasMore], [['n0'], false]);
     r = (await marc('GET', `conversations/${d.id}/messages`, null, { after: String(ids[4]) })).json;
     assert.deepEqual([r.messages.map((m) => m.text), r.hasMore], [['n5', 'n6'], false]);
+    c.clock.add(20 * SEC); // (a look goes back a little further than asked: catchup.test.js)
     const t = new Date(Date.now()).toISOString();
     c.clock.add(SEC);
     await c.as(ANNA)('PATCH', `messages/${ids[2]}`, { text: 'n2!' });
@@ -136,6 +137,7 @@ test('pages (1.1.0): around=<id> gives the messages before and after it; serverT
     for (const q of [{}, { before: String(ids[3]) }, { after: String(ids[3]) }, { changedSince: new Date(Date.now() - 1000).toISOString() }]) {
       assert.equal((await get(q)).serverTime, new Date(Date.now()).toISOString(), JSON.stringify(q));
     }
+    c.clock.add(20 * SEC);
     const t = (await get({})).serverTime;
     c.clock.add(SEC);
     await c.as(ANNA)('PATCH', `messages/${ids[7]}`, { text: 'n7!' });

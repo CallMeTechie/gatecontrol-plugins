@@ -167,8 +167,9 @@ async function view(ctx, conv, me, members) {
  */
 async function list(ctx, query, opts = {}) {
   const q = query || {};
-  const since = q.since == null || q.since === '' ? null : parseIso(String(q.since));
-  if (q.since != null && q.since !== '' && since == null) throw fail('invalid');
+  const asked = q.since == null || q.since === '' ? null : parseIso(String(q.since));
+  if (q.since != null && q.since !== '' && asked == null) throw fail('invalid');
+  const since = asked == null ? null : asked - require('./util').OVERLAP_MS;
   const mine = await store.all(ctx.gc, 'SELECT * FROM members WHERE user_id = ? AND left_at IS NULL', [ctx.viewer]);
   const out = [];
   // 1.21.0: persons (?people=1) — all ways of a person come along when one of them is listed; one entry each (persons.js)
