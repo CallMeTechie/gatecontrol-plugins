@@ -106,6 +106,7 @@ const services = require('./services');
 const rules = require('./rules');
 const reminders = require('./reminders');
 const rulefail = require('./rulefail');
+const later = require('./laterresults');
 const quick = require('./quick');
 const school = require('./school');
 const schoolend = require('./schoolend');
@@ -227,6 +228,7 @@ async function background(gc, now) {
     });
   }
   await push.flush(gc, pushes);
+  try { await later.tick(gc, now); } catch (e) { gc.log.warn('background step failed', 'results', (e && (e.code || e.message)) || 'error'); }
   // 1.15.0: the GateControl group „Familie“ (GateControl ≥ 1.200.0) — when it differs, after a start, every 6 h
   try { await groups.tick(gc, fam, cfg, now); } catch (e) { gc.log.warn('background step failed', 'group', (e && (e.code || e.message)) || 'error'); }
   // the messenger group, last (outside any transaction: a service call may take a while)
@@ -246,6 +248,7 @@ module.exports = {
     messenger.reset();
     groups.reset();
     school.reset();
+    later.reset();
     profile.forget();
     boardsync.reset();
     shopsync.reset();
@@ -378,6 +381,11 @@ module.exports = {
   },
 
   /** 1.9.0: the buttons of our cards in the Messenger — open requests of the viewer only (server/quick.js). */
+  /** 1.33.0: how a rule's action ended that was only under way (GateControl ≥ 1.391.0) — into the rule's log, no notification. */
+  async actionResult(args, gc) {
+    await later.onResult(gc, args, Date.now());
+  },
+
   async quickActions(args, gc) {
     return quick.list(gc, await config.load(gc), args, Date.now());
   },

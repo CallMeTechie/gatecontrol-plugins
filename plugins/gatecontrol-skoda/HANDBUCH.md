@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # Fahrzeuge
 
 ## Was das Plugin kann
@@ -37,7 +37,7 @@ Passwort, S-PIN und Sitzung werden verschlüsselt gespeichert und nur für die A
 Škoda nimmt einen Befehl sofort an. Ob das Auto ihn ausgeführt hat, zeigt erst der Zustand, den es danach meldet. Das Plugin sieht deshalb nach und schickt dir eine Mitteilung:
 
 - **„Befehl ans Auto hat nicht geklappt“:** Škoda hat den Befehl nachträglich abgelehnt, oder das Auto meldet danach noch den alten Zustand.
-- **„Befehl ans Auto nicht bestätigt“:** Nach zehn Minuten ist nicht klar, ob es geklappt hat. Sieh am Auto oder in der MySkoda-App nach.
+- **„Befehl ans Auto nicht bestätigt“:** Nach zehn Minuten ist nicht klar, ob es geklappt hat. Sieh am Auto oder in der MySkoda-App nach. War das Auto laut letzter Meldung schon im gewünschten Zustand, kommt keine Mitteilung.
 - **„Škoda hat die S-PIN abgelehnt“:** Ver- und Entriegeln ist gesperrt, bis die richtige S-PIN eingetragen ist. Das Plugin versucht es nicht noch einmal, denn mehrere falsche S-PINs sperren das Konto bei Škoda.
 - **„Škoda-Konto ist abgemeldet“:** Das Plugin kann das Auto nicht mehr abfragen oder steuern, bis sich das Konto neu anmeldet.
 
@@ -72,13 +72,17 @@ Meist stimmen E-Mail oder Passwort nicht. Prüfe die Anmeldung in der MySkoda-Ap
 Gib über „S-PIN“ die richtige S-PIN ein. Bis dahin ist Ver- und Entriegeln gesperrt.
 
 **Eine Regel steht im Protokoll als erledigt, trotzdem kam „Befehl ans Auto hat nicht geklappt“.**
-Das Protokoll hält fest, was beim Auslösen bekannt war. Lehnt Škoda den Befehl erst danach ab, steht der Grund nur in der Mitteilung.
+Dafür sind GateControl 1.391.0 und Familie 1.33.0 nötig. Mit älteren Versionen hält das Protokoll nur fest, was beim Auslösen bekannt war, und der Grund steht nur in der Mitteilung.
 
 **Eine Fahrt fehlt im Fahrtenbuch.**
 Ohne Parkposition erkennt das Plugin keine Fahrt. Meldet Škoda die Position, aber noch keinen höheren Kilometerstand, steht „Geparkt an einem neuen Ort – die Fahrt wird eingetragen, sobald …“. Fehlende Fahrten trägst du von Hand ein.
 
 **Die Karte zeigt nur eine gestrichelte Linie.**
 Der Kilometerstand passt nicht zum berechneten Weg (Umweg, Zwischenstopps), oder der Routendienst hat keinen Weg gefunden.
+
+## Neu in 1.8.0
+
+- **Protokoll der Regeln in Familie:** Ein Befehl ans Auto steht dort erst als „unterwegs“ und später mit dem Ergebnis, bei einem Fehler mit dem Grund. Dafür braucht es GateControl 1.391.0 und Familie 1.33.0.
 
 ## Neu in 1.7.0
 

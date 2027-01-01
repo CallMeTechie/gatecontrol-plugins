@@ -1,4 +1,4 @@
-<!-- version: 1.7.0 -->
+<!-- version: 1.8.0 -->
 # Vehicles
 
 ## What the plugin does
@@ -37,7 +37,7 @@ Password, S-PIN and session are stored encrypted and only used to sign in to Šk
 Škoda accepts a command at once. Whether the car carried it out only shows in the state it reports afterwards. So the plugin checks and sends you a notification:
 
 - **“Command to the car did not work”:** Škoda refused the command afterwards, or the car still reports the old state.
-- **“Command to the car not confirmed”:** after ten minutes it is not clear whether it worked. Check the car or the MySkoda app.
+- **“Command to the car not confirmed”:** after ten minutes it is not clear whether it worked. Check the car or the MySkoda app. If the car was already in the wanted state according to its last report, no notification comes.
 - **“Škoda refused the S-PIN”:** locking and unlocking are blocked until the correct S-PIN is entered. The plugin does not try again, because several wrong S-PINs lock the account at Škoda.
 - **“Škoda account is signed out”:** the plugin can no longer read or control the car until the account signs in again.
 
@@ -72,13 +72,17 @@ Usually the email or password is wrong. Check the sign-in in the MySkoda app and
 Enter the correct S-PIN via “S-PIN”. Until then locking and unlocking are blocked.
 
 **The log shows a rule as done, but “Command to the car did not work” arrived.**
-The log records what was known when the rule ran. If Škoda refuses the command later, the reason is only in the notification.
+This needs GateControl 1.391.0 and Family 1.33.0. With older versions the log only records what was known when the rule ran, and the reason is only in the notification.
 
 **A trip is missing from the logbook.**
 Without a parking position the plugin detects no trip. When Škoda reports the position but no higher mileage yet, the logbook says it is parked at a new place and the trip will be recorded once the mileage arrives. Add missing trips by hand.
 
 **The map only shows a dashed line.**
 The mileage does not fit the calculated route (detour, stops), or the routing service found no route.
+
+## New in 1.8.0
+
+- **The rules' log in Family:** a command to the car first stands there as “under way” and later with its result, with the reason if it failed. This needs GateControl 1.391.0 and Family 1.33.0.
 
 ## New in 1.7.0
 

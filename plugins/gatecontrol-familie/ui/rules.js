@@ -290,7 +290,7 @@
       if (rule.scope === 'personal') meta.push(T('rr.personal_of', { name: rule.ownerName || '–' }));
       else if (rule.actions.some(function (a) { return a.type === 'quick_action' || a.type === 'internet'; }) && rule.ownerName) meta.push(T('rule.as', { name: rule.ownerName }));
       meta.push(rule.lastRunAt ? T('rule.last', { when: A.when(rule.lastRunAt) }) : T('rule.never'));
-      var failed = rule.lastResult && !rule.lastResult.ok && !rule.lastResult.skipped;
+      var failed = rule.lastResult && !rule.lastResult.ok && !rule.lastResult.skipped && !rule.lastResult.open;
       if (failed) meta.push(T('rule.failed'));
       var cond = conditionText(rule, data);
       // left: the summary and the action chips (they wrap); right, at the top: meta, switch, „Bearbeiten“ (own line, right-aligned, when it must wrap)
@@ -1267,7 +1267,10 @@
           return net + ' → ' + (y.unchanged ? T('rule.unchanged') : (y.until ? T('rule.net_until', { time: A.when(y.until) }) : T('rule.ok')));
         }
         var what = y.type === 'quick_action' ? quickText({ title: y.title || y.id, verb: y.verb }) : T('rule.notify');
-        return what + ' → ' + (y.ok ? (y.unchanged ? T('rule.unchanged') : (y.message || T('rule.ok'))) : T('rule.err.' + (y.error || 'failed')));
+        // 1.33.0: under way until the other plugin reports the end; then how and when it ended, with the other plugin's reason (text only)
+        if (y.pending) return what + ' → ' + T('rule.pending');
+        if (y.endedAt) return what + ' → ' + (y.ok ? T('rule.ended_ok') : T('rule.err.' + y.error)) + (!y.ok && y.message ? ': ' + y.message : '') + ' (' + A.when(y.endedAt) + ')';
+        return what + ' → ' + (y.ok ? (y.unchanged ? T('rule.unchanged') : (y.message || T('rule.ok'))) : (y.message || T('rule.err.' + (y.error || 'failed'))));
       }).join(' · ');
       var title = x.ruleTitle || x.ruleName;
       var what = isPlace(x.trigger) ? T('rule.log_' + x.trigger, { name: x.userId ? nameOf(data, x.userId) : '–', place: x.placeName || '–' }) // „Marc · kommt an: Schule“
@@ -1277,7 +1280,7 @@
       tb.appendChild(el('tr', null, [
         el('td', { class: 'fa-time', text: A.when(x.at) }),
         el('td', { text: (title ? title + ' · ' : '') + what }),
-        el('td', { class: x.ok ? 'fa-ok' : (x.skipped ? 'fa-sub' : 'fa-bad'), text: (x.skipped ? T('rr.skipped') + ' – ' : '') + (res || '–') }),
+        el('td', { class: x.open || x.skipped ? 'fa-sub' : (x.ok ? 'fa-ok' : 'fa-bad'), text: (x.skipped ? T('rr.skipped') + ' – ' : '') + (res || '–') }),
       ]));
     });
     box.appendChild(el('div', { class: 'fa-table-wrap' }, [el('table', { class: 'fa-table' }, [

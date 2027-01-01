@@ -15,9 +15,16 @@
 //
 // A command: Škoda answers 202 as soon as it takes one; whether the vehicle carried it out shows only in the
 // state it reports afterwards. The row is open until the reported state
-//   - is the wanted one                                              → confirmed, nothing is sent
+//   - is the wanted one, reported within DECIDE_MS after the command   → confirmed, nothing is sent
 //   - is the other one, reported by the vehicle SETTLE_MS … DECIDE_MS after the command → 'state' (failed)
-//   - has not told either way after DECIDE_MS                        → 'unknown' ("not confirmed")
+//   - has not told either way after DECIDE_MS                        → 'unknown' ("not confirmed"); when the last known
+//     state is the wanted one all the same (the car was locked already) without a notification: nothing is wrong to look at
+// An older report says nothing about the command: the car may have been opened since. Nor does a later one: somebody may
+// have locked it by hand.
+// A command another plugin ran (a rule, GateControl ≥ 1.391.0: runId) is answered as `pending`, and how it ended is reported
+// to GateControl (gc.actions.report), which puts it into the log of the rule: confirmed → 'ok', failed → 'failed' with the
+// reason, 'unknown'. The notification to the person stays this plugin's job.
+//
 // It never sends the command again. A refusal the person already saw as the answer is not repeated.
 
 const store = require('./store');
@@ -27,6 +34,7 @@ const texts = require('./texts.json');
 
 const MIN = 60000;
 const SETTLE_MS = 90 * 1000;   // the vehicle needs 20–60 s: what it reports earlier may still be the old state
+const CLOCK_MS = 30 * 1000;    // the vehicle's clock may be this much behind: its report still counts as made after the command
 const CHECK_MS = 4 * MIN;      // still open: read the state once more (service.checkCommands)
 const DECIDE_MS = 10 * MIN;    // later the state may have changed for another reason (climate ran out, somebody unlocked)
 const STALE_MS = 2 * 60 * MIN; // nobody needs it any more (GateControl was off, notifications refused)
@@ -48,7 +56,7 @@ function warn(gc, what, e) { gc.log.warn(what, (e && e.code) || 'error'); }
  * switch of the vehicle is replaced. → the incident (for accepted / failed), null when not remembered.
  */
 async function begin(gc, vehicle, action, [kind, want], by) {
-  const c = { accountId: vehicle.account_id, vehicleId: vehicle.id, action, kind, want, userId: Number.isInteger(by.userId) ? by.userId : null, automation: by.automation ? 1 : 0 };
+  const c = { accountId: vehicle.account_id, vehicleId: vehicle.id, action, kind, want, userId: Number.isInteger(by.userId) ? by.userId : null, automation: by.automation ? 1 : 0, runId: by.runId || null };
   try {
     const now = Date.now();
     await run(gc, "UPDATE incidents SET outcome = 'replaced', told_at = ? WHERE type = 'command' AND vehicle_id = ? AND kind = ? AND outcome IS NULL", [now, c.vehicleId, kind]);
@@ -58,8 +66,8 @@ async function begin(gc, vehicle, action, [kind, want], by) {
 }
 
 function insertCommand(gc, c, now, outcome) {
-  return run(gc, `INSERT INTO incidents (type, account_id, vehicle_id, action, kind, want, user_id, automation, at, outcome)
-    VALUES ('command', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.accountId, c.vehicleId, c.action, c.kind, c.want, c.userId, c.automation, now, outcome]);
+  return run(gc, `INSERT INTO incidents (type, account_id, vehicle_id, action, kind, want, user_id, automation, at, outcome, run_id)
+    VALUES ('command', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [c.accountId, c.vehicleId, c.action, c.kind, c.want, c.userId, c.automation, now, outcome, c.runId]);
 }
 
 /** Škoda took the command: from now on the reported state counts. */
@@ -85,8 +93,10 @@ function outcomeOf(e) {
 
 /** A command answered as "on its way" failed afterwards. */
 async function failedLate(gc, c, e) {
-  if (!c || (e && e.spinRejected)) { // the refused S-PIN has its own notification
-    if (c) await answered(gc, c);
+  if (!c) return;
+  if (e && e.spinRejected) { // the refused S-PIN has its own notification
+    try { await run(gc, "UPDATE incidents SET outcome = 'spin', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), c.id]); } catch (err) { warn(gc, 'failed command not remembered', err); }
+    await flush(gc);
     return;
   }
   try {
@@ -119,7 +129,7 @@ function reported(state, kind) {
   const known = (x) => x != null && !['UNKNOWN', 'INVALID', 'ERROR'].includes(up(x));
   let on = null;
   let ts = null;
-  if (kind === 'lock') { on = typeof s.locked === 'boolean' ? s.locked : null; ts = s.capturedAt; } else if (kind === 'charging') {
+  if (kind === 'lock') { on = typeof s.locked === 'boolean' ? s.locked : null; ts = s.captured && s.captured.lock; } else if (kind === 'charging') {
     on = known(ch.state) ? up(ch.state) === 'CHARGING' : null;
     ts = s.captured && s.captured.charging;
   } else {
@@ -135,7 +145,7 @@ function reported(state, kind) {
 function judge(row, vehicleState) {
   const r = reported(vehicleState, row.kind);
   if (r.state == null) return null;
-  if (r.state === row.want) return 'confirmed';
+  if (r.state === row.want) return r.at != null && r.at >= row.at - CLOCK_MS && r.at <= row.at + DECIDE_MS ? 'confirmed' : null;
   return r.at != null && r.at - row.at >= SETTLE_MS && r.at - row.at <= DECIDE_MS ? 'state' : null;
 }
 
@@ -148,13 +158,32 @@ async function onSynced(gc, accountId, startedAt) {
     const open = await all(gc, "SELECT * FROM incidents WHERE type = 'command' AND account_id = ? AND accepted = 1 AND outcome IS NULL AND at < ?", [accountId, startedAt]);
     for (const row of open) {
       const v = await store.getVehicle(gc, row.vehicle_id);
-      const j = v ? judge(row, v.state) : 'confirmed'; // the vehicle is gone: nothing to tell
-      if (j === 'confirmed') await run(gc, 'DELETE FROM incidents WHERE id = ? AND outcome IS NULL', [row.id]);
+      const j = v ? judge(row, v.state) : 'gone';
+      if (j === 'gone') await endSilently(gc, row);
+      else if (j === 'confirmed' && row.run_id) await run(gc, "UPDATE incidents SET outcome = 'confirmed', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
+      else if (j === 'confirmed') await run(gc, 'DELETE FROM incidents WHERE id = ? AND outcome IS NULL', [row.id]);
       else if (j) await run(gc, 'UPDATE incidents SET outcome = ? WHERE id = ? AND outcome IS NULL', [j, row.id]);
       else if (!row.checked && startedAt - row.at >= CHECK_MS - MIN) await run(gc, 'UPDATE incidents SET checked = 1 WHERE id = ?', [row.id]);
     }
   } catch (e) { warn(gc, 'commands not checked', e); }
   await flush(gc);
+}
+
+/** How it ended is not known, and nobody has to look: no notification, 'unknown' for a rule that waits. */
+function endSilently(gc, row) {
+  return run(gc, "UPDATE incidents SET outcome = 'unknown', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
+}
+
+/** Is a command nobody confirmed worth a notification? Not when the vehicle's last known state is the wanted one all the same. */
+const worthTelling = (row, v) => reported(v.state, row.kind).state !== row.want;
+
+/** DECIDE_MS are over: not confirmed. */
+async function decide(gc, now) {
+  for (const row of await all(gc, "SELECT * FROM incidents WHERE type = 'command' AND outcome IS NULL AND at <= ?", [now - DECIDE_MS])) {
+    const v = await store.getVehicle(gc, row.vehicle_id);
+    if (!v || !worthTelling(row, v)) await endSilently(gc, row);
+    else await run(gc, "UPDATE incidents SET outcome = 'unknown' WHERE id = ? AND outcome IS NULL", [row.id]);
+  }
 }
 
 /** Accounts with a command still open after CHECK_MS — each command asks for one extra read only. */
@@ -232,15 +261,41 @@ function toNotification(gc, row, vehicle, users, lang) {
   };
 }
 
+/** Why a command failed, in one sentence. */
+function reasonOf(row, lang) {
+  const why = t(lang, row.outcome === 'state' ? `note.why_state_${row.kind}_${row.want}` : `note.why_${row.outcome}`);
+  return why.split(/(?<=\.) /)[0];
+}
+
+/** Tell GateControl how the commands of other plugins ended. What cannot be reported now is tried again by the next tick. */
+async function reportRuns(gc, lang) {
+  for (const row of await all(gc, 'SELECT * FROM incidents WHERE run_id IS NOT NULL AND outcome IS NOT NULL ORDER BY id')) {
+    const failed = !['confirmed', 'unknown', 'replaced'].includes(row.outcome);
+    try {
+      if (gc.actions && typeof gc.actions.report === 'function' && Date.now() - row.at <= STALE_MS) {
+        await gc.actions.report({
+          runId: row.run_id, result: row.outcome === 'confirmed' ? 'ok' : (failed ? 'failed' : 'unknown'),
+          message: failed ? reasonOf(row, lang) : (row.outcome === 'replaced' ? t(lang, 'note.run_replaced') : null),
+        });
+      }
+    } catch (e) {
+      warn(gc, 'result of a command not reported', e);
+      if (!e || e.code !== 'ERR_INVALID') continue;
+    }
+    await run(gc, 'UPDATE incidents SET run_id = NULL WHERE id = ?', [row.id]);
+  }
+}
+
 let chain = Promise.resolve();
 
 /** Send what is not told yet, one after the other. Never throws; what GateControl refused is tried again by the next tick. */
 function flush(gc) {
   chain = chain.then(async () => {
-    const rows = await all(gc, 'SELECT * FROM incidents WHERE outcome IS NOT NULL AND told_at IS NULL ORDER BY id');
+    const rows = await all(gc, 'SELECT * FROM incidents WHERE outcome IS NOT NULL AND (told_at IS NULL OR run_id IS NOT NULL) ORDER BY id');
     if (!rows.length) return;
     const lang = notify.langOf(await gc.settings.all());
-    for (const row of rows) {
+    await reportRuns(gc, lang);
+    for (const row of rows.filter((x) => x.told_at == null)) {
       const now = Date.now();
       const vehicle = row.vehicle_id == null ? null : await store.getVehicle(gc, row.vehicle_id);
       const stale = row.type !== 'signed_out' && now - row.at > STALE_MS;
@@ -263,7 +318,7 @@ async function tick(gc) {
   try {
     // most ticks have nothing to do: then nothing is written either
     if ((await all(gc, 'SELECT id FROM incidents LIMIT 1')).length) {
-      await run(gc, "UPDATE incidents SET outcome = 'unknown' WHERE type = 'command' AND outcome IS NULL AND at <= ?", [now - DECIDE_MS]);
+      await decide(gc, now);
       await run(gc, "DELETE FROM incidents WHERE type <> 'signed_out' AND told_at < ?", [now - KEEP_MS]);
     }
   } catch (e) { warn(gc, 'commands not checked', e); }
@@ -271,6 +326,6 @@ async function tick(gc) {
 }
 
 module.exports = {
-  SETTLE_MS, CHECK_MS, DECIDE_MS, STALE_MS,
+  SETTLE_MS, CLOCK_MS, CHECK_MS, DECIDE_MS, STALE_MS,
   begin, accepted, answered, failedLate, spinRejected, onSynced, accountsToCheck, checkAccounts, tick, flush, judge, outcomeOf, toNotification,
 };

@@ -30,6 +30,7 @@
 // („Erinnerungen“), the rules of presence and places stay on topic 'presence'.
 
 const store = require('./store');
+const later = require('./laterresults');
 const tz = require('./tz');
 const push = require('./push');
 const members = require('./members');
@@ -188,8 +189,8 @@ async function remember(gc, cfg, now, ruleId, key, users) {
 
 async function logButton(gc, rule, userId, now, results) {
   try {
-    await store.tx(gc, () => store.run(gc, `INSERT INTO presence_log (rule_id, rule_name, trigger_type, user_id, at, ok, results_json, place_id, place_name)
-      VALUES (?, ?, 'button', ?, ?, ?, ?, NULL, NULL)`, [rule.id, rule.title || rule.name, userId, now, results.every((x) => x.ok) ? 1 : 0, JSON.stringify(results)]));
+    await later.write(gc, now, rule.id, results, (json, ok) => store.run(gc, `INSERT INTO presence_log (rule_id, rule_name, trigger_type, user_id, at, ok, results_json, place_id, place_name)
+      VALUES (?, ?, 'button', ?, ?, ?, ?, NULL, NULL)`, [rule.id, rule.title || rule.name, userId, now, ok, json]), () => 'button');
   } catch (e) { gc.log.warn('presence log failed', (e && e.code) || 'error'); }
 }
 
@@ -241,7 +242,7 @@ async function onAction(gc, cfg, args, now) {
   else {
     try {
       const r = await gc.actions.run({ userId, plugin: base.plugin, id: base.id, lang: cfg.lang });
-      result = { ...base, ok: !!(r && r.ok === true), message: (r && (r.message || (r.result && r.result.message))) || null, error: (r && r.ok === true) ? null : ((r && r.error) || 'failed'), unchanged: !!(r && r.unchanged === true) };
+      result = { ...base, ok: !!(r && r.ok === true), message: (r && (r.message || (r.result && r.result.message))) || null, error: (r && r.ok === true) ? null : ((r && r.error) || 'failed'), unchanged: !!(r && r.unchanged === true), ...later.fieldsOf(r) };
     } catch (e) {
       result = { ...base, ok: false, message: null, error: hostCode(e) };
     }

@@ -257,8 +257,9 @@ function normalizeVehicleState({ status, drivingRange, charging, airConditioning
       dueInKm: maintenance && maintenance.maintenanceReport ? num(maintenance.maintenanceReport.inspectionDueInKm) : null,
       partner: (maintenance && maintenance.preferredServicePartner && maintenance.preferredServicePartner.name) || null,
     },
-    // when the vehicle reported charging and climate (the lock: capturedAt), for incidents.js
+    // when the vehicle reported each of them, for incidents.js — never the time of another report (capturedAt may be the health report's)
     captured: {
+      lock: (status && status.carCapturedTimestamp) || null,
       charging: (charging && charging.carCapturedTimestamp) || null,
       climate: (airConditioning && airConditioning.carCapturedTimestamp) || null,
     },

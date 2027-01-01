@@ -47,7 +47,7 @@
 //              | { type: 'notify', to: 'parents' | 'all' | [userId], text, facts, buttons }
 //              | { type: 'messenger', to: 'family' | [userId], text }
 //              | { type: 'internet', op: 'pause' | 'resume', userId, name, minutes, until, available, problem }],   (1.20.0)
-//     lastRunAt, lastResult: { at, ok, skipped } | null, ownerId, ownerName, editable, pausable, createdAt, updatedAt }
+//     lastRunAt, lastResult: { at, ok, skipped, open } | null, ownerId, ownerName, editable, pausable, createdAt, updatedAt }
 //   On input `to: 'me'` is the caller; a quick action is { actionId } or { plugin, id } (+ state for a switch).
 //   1.20.0 — „Internet pausieren“ / „Internet fortsetzen“ (server/internet.js, GateControl ≥ 1.259.0): on input
 //   { type: 'internet', op: 'pause', userId, minutes: 1…1440 } | { …, until: 'HH:MM' } | { type: 'internet', op: 'resume',
@@ -292,7 +292,7 @@ function view(rule, ctx, avail, last, places, gc) {
       return a;
     }),
     lastRunAt: iso(rule.lastRunAt),
-    lastResult: last ? { at: iso(last.at), ok: !!last.ok, skipped: parseJson(last.results_json, []).some((y) => y && y.type === 'condition') } : null,
+    lastResult: last ? { at: iso(last.at), ok: !!last.ok, skipped: parseJson(last.results_json, []).some((y) => y && y.type === 'condition'), open: presence.openOf(parseJson(last.results_json, [])) } : null,
     ownerId: rule.ownerId, ownerName: owner ? owner.name : null, editable: r === 'full', pausable: r === 'full' || r === 'pause',
     createdAt: iso(rule.createdAt), updatedAt: iso(rule.updatedAt),
   };

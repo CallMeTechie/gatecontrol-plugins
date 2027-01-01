@@ -100,6 +100,9 @@
 // null) — which source the state comes from.
 //
 // 1.32.0 — a step that failed is told to the rule's owner (server/rulefail.js, topic rule_failed).
+//
+// 1.33.0 — a step that is only under way (results[].pending) gets its end later (server/laterresults.js): ok, message,
+// error 'failed' | 'unconfirmed', endedAt. Log rows and lastResult carry open: 'pending' | 'unconfirmed' | null.
 
 const crypto = require('node:crypto');
 const store = require('./store');
@@ -110,6 +113,7 @@ const rulerow = require('./rulerow');
 const conditions = require('./conditions');
 const reminders = require('./reminders');
 const rulefail = require('./rulefail');
+const later = require('./laterresults');
 const messenger = require('./messenger');
 const texts = require('./texts.json');
 const { fail, posInt, optText, bool, intIn, iso, parseIso, parseJson, userIds, TIME_RE } = require('./util');
@@ -475,7 +479,7 @@ async function execute(gc, fam, cfg, now, runs, pushes) {
           const x = await gc.actions.run({ userId: rule.ownerId, plugin: a.plugin, id: a.id, lang: cfg.lang, ...(state ? { state } : {}) });
           results.push({
             ...base, ok: !!(x && x.ok === true), message: (x && x.message) || null, error: (x && x.error) || (x && x.ok === true ? null : 'failed'),
-            unchanged: !!(x && x.unchanged === true),
+            unchanged: !!(x && x.unchanged === true), ...later.fieldsOf(x),
           });
         } catch (e) {
           results.push({ ...base, ok: false, message: null, error: hostCode(e) });
@@ -523,9 +527,9 @@ async function execute(gc, fam, cfg, now, runs, pushes) {
 async function writeLog(gc, run, now, ok, results) {
   const { rule } = run;
   try {
-    await store.tx(gc, () => store.run(gc, `INSERT INTO presence_log (rule_id, rule_name, trigger_type, user_id, at, ok, results_json, place_id, place_name, event_text)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [rule.id, rule.title || rule.name, run.trigger, run.userId || null, now, ok ? 1 : 0, JSON.stringify(results),
-      run.placeId || null, run.placeName || null, run.event || null]));
+    await later.write(gc, now, rule.id, results, (json) => store.run(gc, `INSERT INTO presence_log (rule_id, rule_name, trigger_type, user_id, at, ok, results_json, place_id, place_name, event_text)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [rule.id, rule.title || rule.name, run.trigger, run.userId || null, now, ok ? 1 : 0, json,
+      run.placeId || null, run.placeName || null, run.event || null]), (_x, i) => rulefail.stepOf(rule.actions[i]));
   } catch (e) { gc.log.warn('presence log failed', (e && e.code) || 'error'); }
 }
 
@@ -778,8 +782,15 @@ function ruleView(rule, fam, avail, last, places) {
     graceMinutes: rule.graceMinutes, conditions: { time: rule.conditions.time, afterSunset: rule.conditions.afterSunset },
     actions: rule.actions.map((a) => (a.type === 'quick_action' ? actionView(a, listed) : a)),
     active: rule.active, ownerId: rule.ownerId, ownerName: owner ? owner.name : null, lastRunAt: iso(rule.lastRunAt),
-    lastResult: last ? { at: iso(last.at), ok: !!last.ok } : null, createdAt: iso(rule.createdAt), updatedAt: iso(rule.updatedAt),
+    lastResult: last ? { at: iso(last.at), ok: !!last.ok, open: openOf(parseJson(last.results_json, [])) } : null, createdAt: iso(rule.createdAt), updatedAt: iso(rule.updatedAt),
   };
+}
+
+/** 1.33.0: a step still under way, or one nobody confirmed — and no other that failed; else null. */
+function openOf(results) {
+  const list = Array.isArray(results) ? results.filter(Boolean) : [];
+  if (list.some((y) => !y.ok && y.error !== 'unconfirmed')) return null;
+  return list.some((y) => y.pending) ? 'pending' : (list.some((y) => y.error === 'unconfirmed') ? 'unconfirmed' : null);
 }
 
 const logView = (x) => ({
@@ -787,6 +798,7 @@ const logView = (x) => ({
   placeId: x.place_id == null ? null : x.place_id, placeName: x.place_name == null ? null : x.place_name, at: iso(x.at), ok: !!x.ok, results: parseJson(x.results_json, []),
   // 1.9.0: not run — a device or calendar condition was not met (results of type 'condition')
   skipped: parseJson(x.results_json, []).some((y) => y && y.type === 'condition'),
+  open: openOf(parseJson(x.results_json, [])),
   // 1.12.0: what a school event said („Lena: Mathe 3. Std. (09:50) fällt aus“), else null
   event: x.event_text == null ? null : x.event_text,
 });
@@ -898,7 +910,7 @@ function wifiAvailable(gc) {
 
 module.exports = {
   SOURCES, combine, settle, wifiAvailable,
-  STATES, MAX_ACTIONS, NAME_MAX, TEXT_MAX, PLUGIN_ID_RE, ACTION_ID_RE, GRACE_DEFAULT, legacy, actionView, availability, ownerActions, checkPlace, refOfPlace, placeUsage, checkTargets, parseConditions, logView, hostCode, recipients,
+  STATES, MAX_ACTIONS, NAME_MAX, TEXT_MAX, PLUGIN_ID_RE, ACTION_ID_RE, GRACE_DEFAULT, legacy, actionView, availability, ownerActions, checkPlace, refOfPlace, placeUsage, checkTargets, parseConditions, logView, openOf, hostCode, recipients,
   TRIGGERS, PLACE_TRIGGERS, THROTTLE_MS, REPORT_GAP_MS, EVENT_DEDUPE_MS, EVENT_LATE_MS, load, stateOf, ringOf, rings, membersView, get, consent, report, transitionEvents,
   inWindow, conditionsHold, fire, checkAllAway, tick, execute, listRules, createRule, updateRule, removeRule, actions, log, purge, overview, watch, placeEvent,
 };

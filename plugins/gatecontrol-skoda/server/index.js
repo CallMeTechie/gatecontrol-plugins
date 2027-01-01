@@ -442,6 +442,9 @@ function commandFor(kind, v, target) {
 
 const PENDING = Symbol('pending');
 
+/** 1.8.0: another plugin's run (a rule): Škoda took the command, whether the car carries it out is reported later (incidents.js). */
+const pendingOf = (by) => (by.runId ? { pending: true } : {});
+
 /**
  * Run one quick action with the portal's checks (signed in, owner). A command
  * that takes longer than the budget (queued behind the account's sync) is
@@ -461,7 +464,7 @@ async function runQuickActionFor(gc, user, lang, id, target, ctl, val, from = {}
     if (!v) throw fail('SKODA_VEHICLE_NOT_FOUND');
     const c = commandFor(kind, v, target);
     const name = clip(v.name || v.model || t(lang, 'portal.vehicle'), 40);
-    const by = { userId: user.id, automation: user.automation === true || from.automation === true, via: from.via };
+    const by = { userId: user.id, automation: user.automation === true || from.automation === true, via: from.via, runId: from.runId };
     const run = control.runCommand(gc, vid, c.action, c.args, by); // its refresh runs on in the background
     let timer = null;
     const budget = new Promise((resolve) => { timer = setTimeout(resolve, Math.max(0, qaBudgetMs - (Date.now() - started)), PENDING); });
@@ -469,9 +472,9 @@ async function runQuickActionFor(gc, user, lang, id, target, ctl, val, from = {}
     if (first === PENDING) {
       by.late = true;
       run.catch((e) => { logError(gc, 'quick action failed late', id, e); return incidents.failedLate(gc, by.incident, e); });
-      return { ok: true, message: clip(t(lang, 'qa.pending', { name }), 120) };
+      return { ok: true, message: clip(t(lang, 'qa.pending', { name }), 120), ...pendingOf(by) };
     }
-    const out = { ok: true, message: clip(t(lang, `qa.${kind}${c.state ? '_' + c.state : ''}_sent`, { name }), 120) };
+    const out = { ok: true, message: clip(t(lang, `qa.${kind}${c.state ? '_' + c.state : ''}_sent`, { name }), 120), ...pendingOf(by) };
     if (c.state) out.state = c.state;
     return out;
   } catch (e) {
@@ -670,8 +673,8 @@ module.exports = {
    * Runs one of them (the host only passes an id quickActions just listed for this viewer; checked here again).
    * `target` 'on' | 'off' (GateControl ≥ 1.173.0, a rule or app asking for a state): the command for that state.
    */
-  async runQuickAction({ user, lang, id, target, control, value, automation, via }, gc) {
-    return runQuickActionFor(gc, user, lang, id, target === 'on' || target === 'off' ? target : undefined, control, value, { automation, via });
+  async runQuickAction({ user, lang, id, target, control, value, automation, via, runId }, gc) {
+    return runQuickActionFor(gc, user, lang, id, target === 'on' || target === 'off' ? target : undefined, control, value, { automation, via, runId: typeof runId === 'string' && gc.actions && typeof gc.actions.report === 'function' ? runId : null });
   },
 
   /** A button of a push was pressed (GateControl ≥ 1.181.0): the purpose of a just recorded trip. */
