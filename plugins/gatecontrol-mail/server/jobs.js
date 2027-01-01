@@ -1,6 +1,6 @@
 'use strict';
 
-// 1.21.0: changes to many mails (messages.js, undo.js) as a job: part by part (STEP_IMAP mails per IMAP command, a batch of STEP_GRAPH
+// 1.22.0: changes to many mails (messages.js, undo.js) as a job: part by part (STEP_IMAP mails per IMAP command, a batch of STEP_GRAPH
 // for Microsoft), each part first in the account's line, the accounts side by side; the background work of these accounts waits
 // (engine.hold). GateControl ends a request after 30 s — the answer comes after ANSWER_MS at the latest with what is done by then, the
 // job goes on. An app that asks for a job (`job: true`) gets its state after QUICK_MS and asks GET messages/jobs/<id> for the rest.

@@ -1,6 +1,6 @@
 'use strict';
 
-// 1.21.0: changes to very many mails are a job (server/jobs.js): part by part, the answer within GateControl's 30 s with what is done by
+// 1.22.0: changes to very many mails are a job (server/jobs.js): part by part, the answer within GateControl's 30 s with what is done by
 // then, the state at GET messages/jobs/<id>; before the background work of the account; Microsoft in batches ($batch: at most 20, 429
 // with Retry-After, single failures, lost answers). Nothing counts as done that the server did not take, nothing is done twice, the undo
 // is for all of it.

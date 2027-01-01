@@ -2,6 +2,39 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.22.0
+
+Änderungen an sehr vielen Mails laufen als Auftrag (`server/jobs.js`). Keine neue Berechtigung, keine Migration.
+
+- **Zeitgrenze:** GateControl beendet eine Anfrage nach 30 Sekunden. Die Antwort kommt jetzt nach spätestens 20 mit dem, was bis dahin
+  erledigt ist, der Auftrag läuft weiter. `count`, `ids` und `undo` nennen nur Erledigtes.
+- **Neu für Apps (Merkmal `jobs`):** `job: true` bei `messages/flags | move | copy | archive | delete | junk | undo` nimmt bis zu 2000
+  Ids und antwortet nach einer Sekunde mit `job { id, kind, state, total, done, failed, code }`. `GET messages/jobs/<id>` gibt dieselbe
+  Antwort auf neuem Stand, `GET messages/jobs` die laufenden, `POST messages/jobs/<id>/stop` hält an.
+- **Teilfehler:** `partial { code, ids }` nennt, was geblieben ist, wie es war. Ein Fehler kommt nur noch, wenn gar nichts erledigt wurde.
+- **In Teilen:** 100 Mails je IMAP-Befehl, 20 je Bündel bei Microsoft (`$batch`, eins nach dem anderen). 429 und `Retry-After` gelten je
+  Mail. Ging eine Antwort verloren, sucht Mail die verschobene Mail im Ziel; eine Kopie wird nie wiederholt.
+- **Vorrang:** Solange ein Auftrag läuft, warten Abgleich und Hintergrundläufe des Kontos, höchstens alle 30 Sekunden geht einer dazwischen.
+- **„Rückgängig“** gilt für den ganzen Auftrag. Läuft er noch, endet er nach seinem Teil.
+- Eine Auswahl darf mit ihren Unterhaltungen 10 000 Mails haben (vorher 2000), darüber `413 too_many` mit `hint`. Antworten enthalten
+  höchstens 300 Zusammenfassungen (`items`).
+- Ein Neustart des Plugins beendet laufende Aufträge. Was nicht erledigt war, bleibt, wie es war.
+
+## 1.21.1
+
+Die Weboberfläche zeigt den Hinweis, wenn ein Konto keinen oder keinen eindeutigen Papierkorb hat (`errText` in `ui/portal.js` nimmt
+Hinweise als `{ de, en }` in der Sprache der Oberfläche).
+
+## 1.21.0
+
+Live-Suche: Treffer schon beim Tippen (`server/live.js`, `server/words.js`, `ui/find.js`).
+
+- `GET search?stage=quick|text|far&sid=…` antwortet in Stufen: eigener Bestand, Mailtexte, Mailserver. Ohne `stage` bleibt die Suche wie bisher, ältere Apps merken nichts. Die Funktion heißt `searchLive`.
+- Alle Wörter müssen vorkommen, in beliebiger Reihenfolge und in verschiedenen Feldern. ä/ae/a, ö/oe/o, ü/ue/u und ß/ss sind gleich, mit und ohne Volltextindex.
+- Überholte Anfragen enden mit `superseded` (409). Je Person läuft eine Suche im Bestand und eine bei den Anbietern, dort höchstens 40 in zehn Minuten.
+- Lange Strecken werden in Schritten gelesen. Gemessen mit 50 000 Mails: erste Antwort unter 0,25 Sekunden, keine Anweisung über 0,2 Sekunden.
+- Im Portal bleibt das Suchfeld beim Neuzeichnen stehen, Esc bringt die vorige Liste samt Rollposition zurück.
+
 ## 1.20.5
 
 Die Kopie gesendeter Mails (IMAP) findet ihren Ordner wieder (`server/imap.js`, `giveRoles`).
@@ -10,7 +43,7 @@ Die Kopie gesendeter Mails (IMAP) findet ihren Ordner wieder (`server/imap.js`, 
   kennzeichnet einen anderen. Ohne bisherigen gilt der erste. Die Regeln für den Papierkorb aus 1.20.4 bleiben.
 - Findet sich keiner, liest Mail die Ordner neu ein. Gibt es ihn nicht, bekommt die Person höchstens einmal am Tag je Konto eine
   Mitteilung (Thema `mail_failed`), dass die Mail gesendet ist und die Kopie fehlt.
-- `409 no_trash` nennt bei mehreren gleich guten Ordnern deren Namen. Die Weboberfläche zeigt den Text der Ablehnung.
+- `409 no_trash` nennt bei mehreren gleich guten Ordnern deren Namen.
 
 ## 1.20.4
 

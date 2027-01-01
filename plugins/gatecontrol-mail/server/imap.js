@@ -421,7 +421,23 @@ async function search(s, f, q) {
   return ((await s.search(q)) || []).filter(Number.isSafeInteger).sort((x, y) => y - x).slice(0, 50);
 }
 
+/** As search, for mails that hold all of `words` (each a list of its spellings; the three longest are asked for, one after the other). */
+async function searchWords(s, f, words, { after, before, stale } = {}) {
+  await s.open(f.path, { readOnly: true });
+  let found = null;
+  for (const list of [...words].sort((x, y) => y[0].length - x[0].length).slice(0, 3)) {
+    if (found && stale && stale()) return [];
+    const q = { or: list.flatMap((w) => [{ subject: w }, { from: w }, { body: w }]) };
+    if (after) q.since = new Date(after).toISOString();
+    if (before) q.before = new Date(before + 86400000).toISOString(); // IMAP knows days only; the exact time is checked here
+    const uids = new Set(((await s.search(q)) || []).filter(Number.isSafeInteger));
+    found = found ? found.filter((u) => uids.has(u)) : [...uids];
+    if (!found.length) break;
+  }
+  return (found || []).sort((x, y) => y - x).slice(0, 50);
+}
+
 /** 1.13.1: the last sync of folder `id` this process did not write (0: none). */
 const syncedAt = (id) => synced.get(id) || 0;
 
-module.exports = { unsure, filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS };
+module.exports = { unsure, filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS, searchWords };

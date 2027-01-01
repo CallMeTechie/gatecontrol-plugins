@@ -294,7 +294,7 @@ test('portal 1.20.0: unread mail with the dot in front („Ungelesen“ for scre
   } finally { p.stop(); }
 }));
 
-test('portal 1.20.5: an account without a trash: the refusal in words', () => withMail({}, async (host, c) => {
+test('portal 1.21.1: an account without a trash: the refusal in words', () => withMail({}, async (host, c) => {
   c.mail.login('anna@gmx.de', 'geheim-123', { folders: { Gesendet: '\\Sent' } });
   c.mail.mail('anna@gmx.de', 'INBOX', { subject: 'Bleibt', text: 'x' });
   await c.addGmx(ANNA);
@@ -310,7 +310,7 @@ test('portal 1.20.5: an account without a trash: the refusal in words', () => wi
   } finally { p.stop(); }
 }));
 
-test('portal 1.21: a long change as a job — „x von y“ meanwhile, the buttons wait; what did not work stays ticked and is said', async () => {
+test('portal 1.22.0: a long change as a job — „x von y“ meanwhile, the buttons wait; what did not work stays ticked and is said', async () => {
   const jobs = require('../server/jobs');
   const { FakeMail, hostError } = require('./helpers');
   const world = new FakeMail();

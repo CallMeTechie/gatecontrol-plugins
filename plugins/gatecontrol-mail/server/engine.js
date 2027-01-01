@@ -937,7 +937,7 @@ async function setFlags(gc, a, list, want, o = {}) {
       const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
       if (!f) continue;
       await openFolder(s, x, f);
-      // 1.21.0: as they lie now (another call may have moved one meanwhile)
+      // 1.22.0: as they lie now (another call may have moved one meanwhile)
       const now = await still(gc, folderId, rows);
       const uids = now.map((m) => m.uid).filter(Number.isSafeInteger);
       if (uids.length) {
@@ -1265,13 +1265,18 @@ async function appendSent(gc, a, rawMediaId) {
   });
 }
 
-/** Search the account's server beyond the retention → created / found rows. */
+/**
+ * Search the account's server beyond the retention → created / found rows. q.text: one piece of text; q.words (the live search,
+ * live.js): all of these words, each a list of its spellings; q.stale(): nobody waits any more — no further folder is opened.
+ * q.found: a list the rows go into one by one (the caller may stop waiting and keep what is there).
+ */
 async function remoteSearch(gc, a, q) {
-  const found = [];
+  const found = q.found || [];
   await withAccount(gc, a, async (s, x) => {
+    if (q.stale && q.stale()) return;
     const folders = await foldersOf(gc, a);
     if (isGraph(a)) {
-      for (const g of await graph.search(gc, a, q.text)) {
+      for (const g of await graph.search(gc, a, q.words ? q.words.map((w) => w[0]).join(' ') : q.text)) {
         const f = folders.find((ff) => ff.remote_id === g.parentFolderId);
         if (!f) continue;
         const r = await mailstore.upsert(gc, a, f, graph.headerOf(g), { arrival: false });
@@ -1283,10 +1288,12 @@ async function remoteSearch(gc, a, q) {
     if (q.after) search.since = new Date(q.after).toISOString();
     if (q.before) search.before = new Date(q.before).toISOString();
     for (const f of folders.filter((ff) => ff.role === 'inbox' || ff.role === 'archive' || ff.role === 'sent')) {
-      const uids = await imap.search(s, f, search);
+      if (q.stale && q.stale()) return;
+      const uids = q.words ? await imap.searchWords(s, f, q.words, q) : await imap.search(s, f, search);
       x.openPath = null;
       const known = new Set((await store.all(gc, `SELECT uid FROM messages WHERE folder_id = ? AND uid IN (${store.marks(Math.min(uids.length, 90) || 1)})`, [f.id, ...(uids.slice(0, 90).length ? uids.slice(0, 90) : [0])])).map((r) => r.uid));
       const want = uids.filter((u) => !known.has(u)).slice(0, 25);
+      if (q.stale && q.stale()) return;
       if (want.length) {
         await s.open(f.path, { readOnly: true });
         for (const e of await imap.fetchUids(s, want)) {
