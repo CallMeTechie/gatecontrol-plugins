@@ -342,6 +342,30 @@ test('the number of a device is given once: an enrollment never takes a later de
     assert.deepEqual((await adminReq('GET', 'devices')).devices.map((x) => [x.id, x.kind]).sort(), [[later.id, 'target'], [r.host.deviceId, 'host']].sort());
     // above every one that was removed, whatever the clock says
     const real = Date.now;
-    try { Date.now = () => Date.UTC(1990, 0, 1); assert.ok(await require('../server/devices').nextId(host.gc) > later.id); } finally { Date.now = real; }
+    const { nextId } = require('../server/devices');
+    try {
+      Date.now = () => Date.UTC(1990, 0, 1);
+      assert.ok(await nextId(host.gc) > later.id);
+      // … and never one the Linux agent does not take (2^30)
+      Date.now = () => Date.UTC(2300, 0, 1);
+      assert.equal(await nextId(host.gc), 1000000000);
+    } finally { Date.now = real; }
+  } finally { await host.close(); }
+});
+
+test('several devices made at once are devices of their own; what was kept about one goes with it', async () => {
+  const { host, adminReq, app } = await start({}, { agentOwner: ADMIN.id });
+  try {
+    const make = (n) => adminReq('POST', 'devices', sshDevice({ top: { name: n, credentials: { username: 'u-' + n, password: 'p-' + n } } }));
+    const [a, b, , agent] = await Promise.all([make('a'), make('b'), make('c'), app(ADMIN, AGENT, 'POST', '/host/register', REG)]);
+    const all = (await adminReq('GET', 'devices')).devices;
+    assert.deepEqual(all.map((x) => x.kind).sort(), ['host', 'target', 'target', 'target']);
+    assert.deepEqual(all.filter((x) => x.kind === 'target').map((x) => x.name).sort(), ['a', 'b', 'c']);
+    assert.equal(new Set(all.map((x) => x.id)).size, 4);
+    assert.equal(all.find((x) => x.id === agent.host.deviceId).kind, 'host');
+    for (const d of [a.device, b.device]) await host.gc.remote.hostKeys.pin({ targetId: 'dev-' + d.id, alg: KEY.alg, sha256: KEY.sha256 });
+    await adminReq('DELETE', 'devices/' + a.device.id);
+    const pins = (await host.gc.remote.hostKeys.list()).map((p) => p.targetId);
+    assert.ok(!pins.includes('dev-' + a.device.id) && pins.includes('dev-' + b.device.id));
   } finally { await host.close(); }
 });

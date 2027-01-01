@@ -154,7 +154,7 @@ async function importSnapshot(snapshot, gc, now = Date.now()) {
     }
     for (const d of list) {
       // a device of the plugin with this id cannot exist (they start at 100000) — an imported one is replaced
-      await devices.write(gc, d, now);
+      await devices.write(gc, d, now, { replace: true });
       await store.run(gc, 'DELETE FROM device_access WHERE device_id = ?', [d.id]);
       await devices.setAccess(gc, d.id, d.access);
     }
