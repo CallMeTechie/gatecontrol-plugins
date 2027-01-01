@@ -393,6 +393,155 @@
     return box;
   }
 
+  // ─── 1.17: updates of the agent (server/update.js) ───
+  var UP_STEPS = ['asked', 'load', 'install', 'start'];
+  function upVersions(u) {
+    var v = function (label, n) { return el('span', null, [el('small', { text: label }), el('b', { text: n || '–' })]); };
+    if (!u.available) return el('div', { class: 'rm-upv' }, [v(T('up.installed'), u.version), el('span', { class: 'rmx-sp' }), u.latest ? el('span', { class: 'rmx-tag ok', text: T('up.current') }) : null]);
+    return el('div', { class: 'rm-upv' }, [v(T('up.installed'), u.version), P.icon('chev', 16), v(T('up.new'), u.latest)]);
+  }
+  /** „Automatisch aktualisieren“: saved at once. */
+  function upAuto(d, u, id) {
+    var cb = el('input', { type: 'checkbox', id: id, checked: u.auto, disabled: !u.can });
+    cb.addEventListener('change', function () {
+      cb.disabled = true;
+      P.api('PUT', 'admin/devices/' + d.id + '/agent-update', { auto: cb.checked }).then(function (r) { u.auto = r.device.agentUpdate.auto; P.toast(T('common.saved')); })
+        .catch(function (e) { cb.checked = u.auto; P.warn(e); }).then(function () { cb.disabled = false; });
+    });
+    return el('label', { class: 'rmx-chk rm-chk2', for: id }, [cb, el('span', null, [el('b', { text: T('up.auto') }), el('small', { text: T('up.auto_sub') })])]);
+  }
+  function upNote(kind, icon, head, text) { return el('div', { class: 'rmx-note ' + kind, role: 'status' }, [P.icon(icon, 18), el('div', null, [el('b', { text: head }), text ? el('span', { class: 'rmx-small', text: text }) : null])]); }
+  function upWhy(r) {
+    var k = 'up.e.' + r.code;
+    return T(k) === k ? T('up.e.internal') : T(k, { to: r.to || '', from: r.from || '', path: r.path || '/', free: r.freeMb == null ? '?' : r.freeMb, need: r.needMb == null ? '?' : r.needMb });
+  }
+  function upStep(u) { return u.state === 'asked' || !u.run ? 0 : Math.max(0, ['look', 'load', 'install', 'start'].indexOf(u.run.step)); }
+  function upSteps(u, done) {
+    var at = done ? 4 : upStep(u);
+    var ol = el('ol', { class: 'rm-steps-list live' });
+    UP_STEPS.forEach(function (k, i) {
+      var s = i < at ? 'done' : (i === at ? 'run' : 'wait');
+      var sub = T('up.s_' + k + (s === 'done' ? '_done' : ''), { v: (u.run && u.run.to) || u.latest || '' });
+      ol.appendChild(el('li', { class: 'st-' + s }, [el('span', { class: 'mk' }, [s === 'done' ? P.icon('ok', 14, 2.6) : (s === 'run' ? el('span', { class: 'rm-spin' }) : el('b', { text: String(i + 1) }))]),
+        el('div', null, [el('b', { text: T('up.s.' + k) }), el('small', { text: sub })])]));
+    });
+    return ol;
+  }
+  /** The dialog: what is new, how far it is, how it ended. It can be closed at any time. */
+  function updateDialog(d) {
+    var timer = null;
+    var closed = false;
+    var pressed = false; // the button was pressed here: show the steps, also before the computer says something
+    var shown = '';
+    var dlg = P.bigDialog({ title: T('up.title'), sub: d.name, size: 'sm', onClose: function () { closed = true; clearTimeout(timer); load(); } });
+    var button = function (text, cls, run) { var b = el('button', { type: 'button', class: 'btn ' + cls, text: text, on: { click: function () { run(b); } } }); return b; };
+    var close = function () { dlg.close(null); };
+    var go = function (b) {
+      b.disabled = true;
+      P.api('POST', 'admin/devices/' + d.id + '/agent-update', { what: 'install' }).then(function (r) { pressed = true; take(r.device); }).catch(function (e) { b.disabled = false; P.warn(e); });
+    };
+    function take(x) {
+      if (closed) return;
+      d = x;
+      draw();
+      var u = d.agentUpdate || {};
+      clearTimeout(timer);
+      if (u.state === 'asked' || u.state === 'run') timer = setTimeout(again, 2000);
+    }
+    function again() {
+      P.api('GET', 'admin/devices/' + d.id).then(function (r) { take(r.device); }, function () { if (!closed) timer = setTimeout(again, 4000); });
+    }
+    function draw() {
+      var u = d.agentUpdate || {};
+      var r = u.run || {};
+      var sign = JSON.stringify([u.state, r.step, r.run, r.code, u.can, u.available, u.missed, pressed]);
+      if (sign === shown) return;
+      shown = sign;
+      P.clear(dlg.body);
+      P.clear(dlg.foot);
+      var box = el('div', { class: 'rm-sec rm-up' });
+      dlg.body.appendChild(box);
+      dlg.foot.appendChild(el('span', { class: 'rmx-sp' }));
+      if (!u.can) {
+        box.appendChild(upVersions(u));
+        box.appendChild(el('p', { text: T(u.off ? 'up.off' : (u.line ? 'up.old' : 'up.old_noline')) }));
+        if (u.line) { box.appendChild(window.RMA.cmdBox(u.line.wget)); box.appendChild(el('p', { class: 'rmx-small', text: T('up.old_more') })); }
+        else box.appendChild(window.RMA.cmdBox('sudo gatecontrol-agent update'));
+        dlg.foot.appendChild(button(T('common.close'), 'btn-primary', close));
+        return;
+      }
+      if (u.state === 'asked' || u.state === 'run') {
+        box.appendChild(u.run && u.run.step === 'back' ? upNote('warn', 'warn', T('up.back_now', { to: r.to || '', from: r.from || '' })) : upSteps(u));
+        box.appendChild(el('p', { class: 'rmx-small', text: T('up.close_ok') }));
+        dlg.foot.appendChild(button(T('common.close'), 'rmx-ghost', close));
+        return;
+      }
+      if (u.state === 'fail' && (u.available || pressed)) {
+        var changed = r.code === 'back';
+        box.appendChild(upNote(r.back ? 'warn' : 'err', r.back ? 'warn' : 'err', upWhy(r), r.back ? T('up.back', { from: r.from || '' }) : (changed ? null : T('up.unchanged', { from: r.from || u.version || '' }))));
+        var cmd = { space: 'sudo apt clean', interrupted: 'sudo dpkg --configure -a', install: 'sudo journalctl -u gatecontrol-agent-update', start: 'sudo journalctl -u gatecontrol-agent-update', link: 'sudo journalctl -u gatecontrol-agent-update', back: 'sudo journalctl -u gatecontrol-agent-update', internal: 'sudo journalctl -u gatecontrol-agent-update' }[r.code];
+        if (cmd) { box.appendChild(el('p', { text: T(r.code === 'space' ? 'up.do_space' : (r.code === 'interrupted' ? 'up.do_finish' : 'up.do_log')) })); box.appendChild(window.RMA.cmdBox(cmd)); }
+        dlg.foot.appendChild(button(T('common.close'), 'rmx-ghost', close));
+        dlg.foot.appendChild(button(T('up.again'), 'btn-primary', go));
+        return;
+      }
+      if (pressed && u.state === 'done') {
+        box.appendChild(upNote('ok', 'ok', T('up.done', { v: u.version || r.to || '' }), T('up.done_sub')));
+        box.appendChild(upSteps(u, true));
+        box.appendChild(upAuto(d, u, 'rm-up-auto'));
+        dlg.foot.appendChild(button(T('common.close'), 'btn-primary', close));
+        return;
+      }
+      if (u.missed) box.appendChild(upNote('warn', 'warn', T('up.missed'), T('up.missed_sub')));
+      else if (pressed && !u.available) box.appendChild(upNote('ok', 'ok', T('up.nothing')));
+      box.appendChild(upVersions(u));
+      if (u.available) box.appendChild(el('p', { text: T('up.what') }));
+      if (u.available && d.activeSessions) box.appendChild(upNote('warn', 'warn', T('up.session'), T('up.session_sub')));
+      box.appendChild(upAuto(d, u, 'rm-up-auto'));
+      dlg.foot.appendChild(button(T(u.available ? 'common.cancel' : 'common.close'), 'rmx-ghost', close));
+      if (u.available) dlg.foot.appendChild(button(T('up.now'), 'btn-primary', go));
+    }
+    take(d);
+    // the frame is as high as its page and the dialog stands at its top: on a phone that may be out of sight
+    dlg.modal.setAttribute('tabindex', '-1');
+    dlg.modal.focus({ preventScroll: true });
+    var page = $('.rm-devpage');
+    if (narrow() && page) { page.style.scrollMarginTop = '80px'; page.scrollIntoView({ block: 'start' }); }
+  }
+  /** „Agent und Updates“ in the editor. */
+  function updatePanel(dev) {
+    var box = el('div', { class: 'rm-sec rm-up' });
+    function draw() {
+      var u = dev.agentUpdate;
+      P.clear(box);
+      box.appendChild(upVersions(u));
+      var b = el('button', { type: 'button', class: 'btn btn-sm' + (u.available || !u.can ? ' btn-primary' : ''), disabled: !u.can && !u.available, text: T(u.available ? 'up.now' : (u.looking ? 'up.looking' : 'up.look')) });
+      b.addEventListener('click', function () {
+        if (u.available) { updateDialog(dev); return; }
+        b.disabled = true;
+        b.textContent = T('up.looking');
+        P.api('POST', 'admin/devices/' + dev.id + '/agent-update', { what: 'look' }).then(function () {
+          var tries = 0;
+          var ask = function () {
+            P.api('GET', 'admin/devices/' + dev.id).then(function (r) {
+              if (!box.isConnected) return;
+              dev.agentUpdate = r.device.agentUpdate;
+              if (r.device.agentUpdate.looking && (tries += 1) < 30) { setTimeout(ask, 2000); return; }
+              draw();
+              if (!r.device.agentUpdate.available) P.toast(T(r.device.agentUpdate.looking ? 'up.missed' : 'up.nothing'));
+            }).catch(function (e) { P.warn(e); draw(); });
+          };
+          setTimeout(ask, 1500);
+        }).catch(function (e) { P.warn(e); draw(); });
+      });
+      box.appendChild(el('div', { class: 'acts' }, [b]));
+      box.appendChild(upAuto(dev, u, 'rm-up-auto2'));
+      box.appendChild(el('p', { class: 'rmx-small', text: T(u.can ? 'up.how' : (u.off ? 'up.off_how' : 'up.auto_old')) }));
+    }
+    draw();
+    return box;
+  }
+
   /** The editor with tabs (a PC, phone or Linux device of an app; GateControl before version 7) in the large dialog. */
   function editor(dev) {
     var F = fieldSet(dev);
@@ -406,6 +555,7 @@
     });
     // 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux device of the agent
     if (dev && dev.agentSsh && (S.features.coreKey || {}).available) sections.splice(1, 0, { id: 'maint', label: T('ed.sec_maint'), node: maintPanel(dev) });
+    if (dev && dev.agentUpdate) sections.splice(1, 0, { id: 'update', label: T('up.section'), node: updatePanel(dev) });
     var result;
     var done = new Promise(function (r) { result = r; });
     var SD = sectionDialog({ title: dev ? dev.name : T('dev.add'), sub: dev ? subOf(dev) : null, label: dev ? T('dev.edit_name', { name: dev.name }) : T('dev.add'), sections: sections,
@@ -1122,6 +1272,7 @@
       }).catch(P.warn);
     } };
     if (window.GC && typeof window.GC.navigate === 'function') A.history = { icon: 'history', text: T('act.history'), label: T('act.history') + ' – ' + d.name, run: function () { window.GC.navigate('sessions'); } };
+    if (d.agentUpdate && d.agentUpdate.available) A.update = { icon: 'renew', text: T('up.menu'), small: d.agentUpdate.latest, label: T('up.menu') + ' – ' + d.name, run: function () { updateDialog(d); } };
     if (d.kind === 'target') A.dup = { icon: 'dup', text: T('act.duplicate'), label: T('act.duplicate') + ' – ' + d.name, run: function () {
       P.api('POST', 'admin/devices/' + d.id + '/duplicate').then(function (r) { P.toast(T('act.duplicated', { name: r.device.name })); load(); openEditor(r.device.id); }).catch(P.warn);
     } };
@@ -1132,6 +1283,7 @@
   /** The menu ⋮: what is rare (and the key when it is not an icon of its own). */
   function menuItems(d, A) {
     var it = [];
+    if (A.update) it.push(A.update);
     if (A.files) it.push(A.files);
     if (A.key && !keyInline(d)) it.push(A.key);
     if (A.tmux) it.push(A.tmux);
@@ -1223,6 +1375,7 @@
         if (d.agentSsh && d.agentSsh.on) sub.push(T('dev.agent_core_as', { name: d.agentSsh.account || '?' }));
       }
     }
+    if (d.agentUpdate && d.agentUpdate.version) sub.push(T('up.agent', { v: d.agentUpdate.version }));
     if (!d.access.open) sub.push(T('dev.restricted', { n: d.access.users.length + d.access.groups.length + d.access.tokens.length }));
     return sub.join(' · ');
   }
@@ -1258,6 +1411,22 @@
     if (on || h.connect !== 'open') return go();
     return P.confirmDialog(T(h.platform === 'linux' ? 'dev.lock_q_linux' : 'dev.lock_q', { name: d.name }), T('dev.lock_open')).then(function (ok) { return ok ? go() : null; });
   }
+  /** The one word of the lists: running, failed, available. */
+  function updateWord(d) {
+    var u = d.agentUpdate;
+    if (!u) return null;
+    if (u.state === 'asked' || u.state === 'run') return T('up.w_run');
+    if (!u.available) return null;
+    return T(u.state === 'fail' ? 'up.w_fail' : 'up.w_new');
+  }
+  function updateNote(d) {
+    var u = d.agentUpdate;
+    var link = function (key) { return el('button', { type: 'button', class: 'rmx-lnk', text: T(key), on: { click: function () { updateDialog(d); } } }); };
+    if (u.state === 'asked' || u.state === 'run') return el('div', { class: 'rm-minote info' }, [P.icon('renew', 14), el('span', null, [T('up.n_run') + ' ', link('up.show')])]);
+    if (!u.available) return null;
+    if (u.state === 'fail') return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', null, [T('up.n_fail') + ' ', link('up.show')])]);
+    return el('div', { class: 'rm-minote info' }, [P.icon('renew', 14), el('span', null, [T('up.n_new', { v: u.latest }) + ' ', link('up.go')])]);
+  }
   /** The short line of a problem with the fitting button (cards). */
   function problemNote(d, A) {
     if (d.enabled === false) return null;
@@ -1284,6 +1453,10 @@
       var t = f.username ? T('dev.auth_failed_as', { when: P.when(f.at), user: f.username }) : T('dev.auth_failed_at', { when: P.when(f.at) });
       return el('div', { class: 'rm-minote' }, [P.icon('warn', 14), el('span', null, [t + ' ', A.key ? el('button', { type: 'button', class: 'rmx-lnk', text: T('act.key_setup'), on: { click: function () { A.key.run(); } } })
         : el('button', { type: 'button', class: 'rmx-lnk', text: T('dev.edit_creds'), on: { click: function () { openEditor(d.id, 'auth'); } } })])]);
+    }
+    if (d.agentUpdate) {
+      var n = updateNote(d);
+      if (n) return n;
     }
     if (d.status.online === false && !d.host) {
       return el('div', { class: 'rm-minote warn' }, [P.icon('warn', 14), el('span', null, [T('dev.offline_note') + ' ', el('button', { type: 'button', class: 'rmx-lnk', text: A.wake ? T('dev.wake') : T('dev.check'), on: { click: function (ev) { (A.wake || A.check).run(ev.currentTarget); } } })])]);
@@ -1326,7 +1499,7 @@
     var acts = el('div', { class: 'rm-tacts' }, [connectBtn(d, A, 'a-con'), ib(keyInline(d) ? A.key : (A.open || (d.host ? null : A.wake)), 'a-ctx'), ib(A.check || null, 'a-chk'), ib(A.edit, 'a-edit'), ib(A.power, 'a-pow'), ib(A.del, 'a-del'), moreBtn(d, A, 'a-more')]);
     var w = wayOf(d);
     var a = authOf(d);
-    var small = d.host ? T('dev.owner', { name: d.host.ownerName || '#' + d.host.owner }) : [d.config.ssh_engine === 'term' && d.protocol === 'ssh' ? (d.config.tmux_enabled ? 'tmux · ' : '') + T('dev.engine_term') : null,
+    var small = d.host ? [T('dev.owner', { name: d.host.ownerName || '#' + d.host.owner }), updateWord(d)].filter(Boolean).join(' · ') : [d.config.ssh_engine === 'term' && d.protocol === 'ssh' ? (d.config.tmux_enabled ? 'tmux · ' : '') + T('dev.engine_term') : null,
       d.activeSessions ? T('dev.active', { n: d.activeSessions }) : null, d.enabled === false ? P.offText(d) : null].filter(Boolean).join(' · ');
     return el('tr', { class: (d.enabled === false ? 'off' : '') + (problem(d) ? ' bad' : ''), 'data-device': String(d.id) }, [
       el('td', null, [el('div', { class: 'rm-nm' }, [dico(d, true), el('div', null, [el('b', { text: d.name }), small ? el('small', { text: small }) : null])])]),
@@ -1360,7 +1533,7 @@
     var parts = [T('proto.' + d.protocol), w.short];
     if (d.auth === 'failed') parts.push(T('auth.failed'));
     else if (d.status.online === false) parts.push(T('state.offline'));
-    else if (d.host) parts.push(d.host.ownerName || '');
+    else if (d.host) parts.push(updateWord(d) || d.host.ownerName || '');
     else if (d.auth === 'gc_key') parts.push(T('auth.gc_key'));
     var row = el('div', { class: 'rm-mrow' + (problem(d) ? ' bad' : '') + (d.enabled === false ? ' off' : ''), 'data-device': String(d.id) }, [
       dico(d), el('div', { class: 'rm-dct' }, [el('b', { text: d.name }), el('small', { class: d.auth === 'failed' ? 'bad' : null, text: parts.filter(Boolean).join(' · ') })]),
@@ -1371,7 +1544,7 @@
     m.addEventListener('click', function () {
       var items = [];
       if (A.connect) items.push({ icon: 'connect', label: A.connect.text, primary: true, run: function () { A.connect.run(); } });
-      ['files', 'code', 'corefix', 'coreretry', 'adopt', 'key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
+      ['update', 'files', 'code', 'corefix', 'coreretry', 'adopt', 'key', 'check', 'open', 'wake', 'edit', 'tmux', 'agent', 'hostkey', 'dup', 'rotated', 'switch', 'history', 'power'].forEach(function (k) { if (A[k]) items.push({ icon: A[k].icon, label: A[k].text, run: function () { A[k].run(); } }); });
       if (A.del) items.push({ icon: 'trash', label: A.del.text, danger: true, run: function () { A.del.run(); } });
       P.sheet(d.name, address(d) + ' · ' + wayOf(d).text, items);
     });

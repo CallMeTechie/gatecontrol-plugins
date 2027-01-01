@@ -57,6 +57,7 @@
 
 const store = require('./store');
 const devices = require('./devices');
+const updates = require('./update');
 const rights = require('./rights');
 const log = require('./log');
 const { fail, fromHost, clip, posInt, iso } = require('./util');
@@ -154,6 +155,9 @@ async function sshAnswer(gc, d) {
 async function linuxAnswer(gc, d) {
   const a = hostAnswer(d);
   a.ssh = await sshAnswer(gc, d);
+  // 1.17: whether somebody wants an update (server/update.js)
+  const up = await updates.answer(gc, d);
+  if (up) a.update = up;
   a.desktop = d.host.desktop ? { offered: true, protocol: d.host.desktop.protocol, port: d.host.desktop.port } : { offered: false };
   return a;
 }
@@ -377,6 +381,7 @@ async function registerLinux(gc, req, now = Date.now()) {
   }
   await pinHostKey(gc, d, x.hostKey, user.id, now);
   d = await byToken(gc, dev.id);
+  if (await updates.noted(gc, d, updates.reportOf(b), now)) d = await byToken(gc, dev.id);
   if (d.host.shareMode === 'open' && !d.host.allowOpen) {
     await store.run(gc, "UPDATE devices SET share_mode = 'code' WHERE id = ?", [d.id]);
     d = await byToken(gc, dev.id);
@@ -443,6 +448,8 @@ async function adopt(gc, old, fresh, userId, now = Date.now()) {
   const config = { ...old.config, host: fresh.config.host, port: fresh.config.port, access_mode: 'internal', external_hostname: null, external_port: null,
     gateway_peer_id: null, gateway_pool_id: null, gateway_listen_port: null, ssh_engine: 'term', tmux_enabled: !!fresh.config.tmux_enabled, health_check_enabled: false,
     agent_previous: { at: iso(now), by: userId || null, protocol: old.protocol, config: prev } };
+  // (what the old entry knew of an agent is not true of this one)
+  for (const k of ['agent_update', 'agent_update_want']) { if (fresh.config[k]) config[k] = fresh.config[k]; else delete config[k]; }
   delete config.key;
   delete config.last_auth_failed;
   if (old.listener) { try { await gc.remote.listener.remove(old.listener); } catch (e) { gc.log.warn('listener not removed', (e && e.code) || 'error'); } }
@@ -666,8 +673,11 @@ async function heartbeatLinux(gc, req, d, dev, b, support, now) {
     if (offered && !(d2.config.agent_ssh && coreV11(gc))) { await sshKeyFor(gc, d2, sshUser, d.host.sshUser); d2 = await devices.get(gc, d.id); }
   }
   if (rep) d2 = await reportCore(gc, d2, rep, now);
-  if (sshChanged || (vpnChanged && vpnNews(gc, d.id, now)) || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
-  return { shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, pending: await support.pendingFor(gc, d2, now), ...(rep || d2.config.agent_ssh ? { ssh: await sshAnswer(gc, d2) } : {}) };
+  const upNews = await updates.noted(gc, d2, updates.reportOf(b), now);
+  if (upNews) d2 = await devices.get(gc, d.id);
+  const up = await updates.answer(gc, d2, now);
+  if (upNews || sshChanged || (vpnChanged && vpnNews(gc, d.id, now)) || !d.host.online || (d.host.desktop && (ready === 1) !== d.host.desktop.ready) || host !== d.config.host || (tmux != null) !== d.host.tmux) await changed(gc, [d.id]);
+  return { shareMode: d.host.shareMode, allowOpen: d.host.allowOpen, pending: await support.pendingFor(gc, d2, now), ...(rep || d2.config.agent_ssh ? { ssh: await sshAnswer(gc, d2) } : {}), ...(up ? { update: up } : {}) };
 }
 
 /** host/share — "Ohne Code für Berechtigte" on or off. */

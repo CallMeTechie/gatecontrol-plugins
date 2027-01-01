@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.17.0
+
+Mindestversion unverändert **GateControl 1.375.0**. Die eine Zeile für ältere Agenten braucht `gc.remote` **Version 17**, der Knopf einen Agenten,
+der Aufträge annimmt.
+
+- **Agent aktualisieren per Knopf:** Unter **Geräte** stehen die Version des Linux-Agents und „Update verfügbar“. „Aktualisieren“ zeigt den Fortschritt
+  und bei Fehlern den Grund. GateControl sagt dem Rechner nur, dass er nachsehen soll. Was er installiert, prüft und entscheidet er selbst.
+- **Automatisch aktualisieren** je Gerät, Vorgabe aus: nachts, neue Versionen nach 3 Tagen, nie während einer Sitzung.
+- **Ältere Agenten** bekommen stattdessen die eine Zeile, ohne Code.
+- **Portal, „Linux-Gerät einrichten“:** die eine Zeile zuerst, die einzelnen Schritte ausklappbar.
+- Neu für Administratoren: `POST admin/devices/<id>/agent-update` `{ what: 'install' | 'look' }`, `PUT …` `{ auto }`. Der Herzschlag des Agents hat `update`.
+
 ## 1.16.1
 
 - **Nummern von Geräten werden nur einmal vergeben** (Migration 013): Ein neues Gerät bekommt eine Nummer über jeder, die es gab, auch
