@@ -365,4 +365,16 @@ async function search(gc, userId, q) {
 
 function reset() { lanes.clear(); farTimes.clear(); }
 
-module.exports = { search, reset, limits, STAGES };
+/** The body of POST search as the query of GET search: `f` as an object, the marks as true. */
+function fromBody(b) {
+  const out = {};
+  for (const [k, v] of Object.entries(b && typeof b === 'object' && !Array.isArray(b) ? b : {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'f') out.f = typeof v === 'string' ? v : JSON.stringify(v);
+    else if (v === true) out[k] = '1';
+    else if (typeof v === 'string' || typeof v === 'number') out[k] = String(v);
+  }
+  return out;
+}
+
+module.exports = { fromBody, search, reset, limits, STAGES };

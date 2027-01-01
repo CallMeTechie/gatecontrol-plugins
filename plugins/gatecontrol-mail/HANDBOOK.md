@@ -118,6 +118,7 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 - **“With AI”:** Write a sentence into the search field and press “With AI” or Ctrl+Enter. The filters stand below it. Tap one to change it, ✕ to remove it.
 - **“Answer from the results”:** The button is above the results. You see first which mails go to whom. Only “Send mails and ask” sends them.
 - **Proof for every sentence:** The quote stands below it with name, mail address and date. A click opens the mail. The AI can be wrong, so check what matters.
+- **Fewer traces:** What you search for in the browser no longer stands in the server's access log.
 - **What it costs (for administrators):** Under Settings › Plugins › Mail › “AI” both switches say what the last sentences and questions cost. GateControl works the amounts out. Where it does not know the price of the model, it assumes a deliberately high one. Before the first question there is no number, because the price depends on the AI model and on how long the mails are. An AI at home costs nothing per question.
 
 ## New in 1.24.0

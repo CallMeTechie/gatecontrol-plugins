@@ -110,12 +110,6 @@
     }
 
     function filter() { return Object.assign({ box: ui.box() }, MA.query(ki.filters)); }
-    /** The filters as the API takes them: the choice as JSON, the marks as 1. */
-    function wire(q) {
-      var out = {};
-      Object.keys(q).forEach(function (k) { out[k] = k === 'f' ? JSON.stringify(q.f) : q[k] === true ? 1 : q[k]; });
-      return out;
-    }
     /** On a phone the field would bring up the keyboard over the hits. */
     function toField() { if (!narrow()) ui.field().focus(); }
     function run() { ui.find.chosen(ki.q, filter()); }
@@ -396,7 +390,7 @@
     }
 
     return {
-      button: button, card: card, drawCard: drawCard, row: row, understand: understand, typed: typed, follow: follow, wire: wire, end: end, draw: draw, leave: leave, upright: upright,
+      button: button, card: card, drawCard: drawCard, row: row, understand: understand, typed: typed, follow: follow, end: end, draw: draw, leave: leave, upright: upright,
       on: function () { return !!ki; },
       showing: function () { return showing; },
       /** The texts to mark in the hits, or null: the words of the field. */

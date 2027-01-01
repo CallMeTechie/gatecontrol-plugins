@@ -12,6 +12,8 @@ KI-Suche in der Weboberfläche: „Mit KI“ und „Antwort aus den Treffern“ 
 - Zeichen, die die Schreibrichtung umdrehen oder unsichtbar sind, werden in Treffern, Filtern und Antwort entfernt.
 - Entf auf einem Filter nimmt den Filter weg, nie eine angehakte Mail.
 - Unter 1000 Pixeln Breite füllt die Frage die Seite, die Knöpfe sind für Finger groß genug. Geprüft bis 390 Pixel.
+- `POST search` (Merkmal `searchPost`): Suchworte und Filter stehen im Body statt in der Adresse, also nicht mehr im Zugriffsprotokoll. Die Weboberfläche nutzt es, `GET search` bleibt für ältere Apps.
+- „1 Konto“ statt „1 Konten“.
 - Beim Schalter steht, was die letzten höchstens 20 Sätze und Fragen laut GateControl gekostet haben (`server/aicosts.js`, `ai.costs` in `GET admin/settings`). Gespeichert werden nur Betrag und Modell. Bei einem anderen Modell beginnt die Spanne von vorn.
 
 ## 1.24.0

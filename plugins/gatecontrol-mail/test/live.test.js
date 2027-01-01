@@ -203,3 +203,17 @@ test('der Server liest beim Tippen keine Texte, und die App erfährt von der Liv
   assert.equal(rec.count(/JOIN bodies/), 0);
   assert.ok(cost.indexes(rec).includes('messages_user'));
 }));
+
+test('POST search: dieselbe Suche, was gesucht wird steht im Body statt in der Adresse', () => withMail({}, async (host, c) => {
+  await c.addGmx(ANNA);
+  await c.tick();
+  assert.ok((await c.as(ANNA)('GET', 'me')).json.features.includes('searchPost'));
+  const f = await folderOf(c);
+  const db = host.gc.db;
+  await put(db, f, { subject: "Rechnung von O'Brien" });
+  await put(db, f, { subject: 'Angebot' });
+  const post = async (b) => { const r = await c.as(ANNA)('POST', 'search', { stage: 'quick', sid: 'w1', ...b }); return [r.status, (r.json.items || []).map((m) => m.subject)]; };
+  assert.deepEqual(await post({ q: "o'brien" }), [200, ["Rechnung von O'Brien"]]);
+  assert.deepEqual(await post({ f: { words: [['Angebot', 'Rechnung']], from: [] }, box: 'all', unread: false }), [200, (await find(c, 'quick', '', { f: JSON.stringify({ words: [['Angebot', 'Rechnung']], from: [] }) })).items.map((m) => m.subject)]);
+  for (const bad of [{}, { q: 'x' }, { q: ['ab'] }, { f: [] }, { f: 7 }]) assert.equal((await post(bad))[0], 400, JSON.stringify(bad));
+}));

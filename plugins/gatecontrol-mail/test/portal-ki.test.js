@@ -73,13 +73,13 @@ const withPortal = (ai, fn) => withMail({ ai: { configured: true, recipients: TO
 test('„Mit KI“: erst der Knopf fragt, hinaus gehen Satz und Datum; Filter ändern fragt nicht noch einmal; Entf nimmt nur den Filter weg', () => withPortal({}, async (p, host) => {
   const field = await p.search('der vertrag vom internet');
   field.dispatchEvent({ type: 'keydown', key: 'Enter' });
-  await until('the whole search', () => p.calls.some((x) => x.query.stage === 'far'));
+  await until('the whole search', () => p.calls.some((x) => x.path === 'search' && x.body.stage === 'far'));
   assert.equal(host.aiRequests.length, 0, 'not while typing, not with Enter');
   p.one('mp-ki-go').click();
   await until('the chip', () => p.one('mp-ki-chip') && p.all('mp-item').length === 2);
   assert.deepEqual(Object.keys(p.of('search/understand')[0].body).sort(), ['q', 'today']);
   assert.match(p.one('mp-ki-card').textContent, /Vertrag.*An Beispiel-KI ging nur dein Satz, keine Mail/);
-  const f = () => JSON.parse(p.of('search').filter((x) => x.query.f).pop().query.f);
+  const f = () => JSON.parse(JSON.stringify(p.of('search').filter((x) => x.body.f).pop().body.f)); // (this realm's objects)
   assert.deepEqual(f(), { words: [['Vertrag']], from: [] });
   // one chip more, changed by the person
   p.one('mp-ki-add').click();
@@ -98,7 +98,7 @@ test('„Mit KI“: erst der Knopf fragt, hinaus gehen Satz und Datum; Filter ä
   assert.equal(host.aiRequests.length, 1);
   // the last one gone: the words as they stand
   p.one('mp-ki-chip').querySelector('.mp-ki-x').click();
-  await until('the plain search', () => !p.one('mp-ki-card') && p.of('search').pop().query.q === 'der vertrag vom internet');
+  await until('the plain search', () => !p.one('mp-ki-card') && p.of('search').pop().body.q === 'der vertrag vom internet');
 }));
 
 test('„Antwort aus den Treffern“: Empfänger und Mails stehen vorher da, Werbung ist abgewählt; unter dem Satz Zitat, Name, Adresse und Datum', () => withPortal({}, async (p, host) => {

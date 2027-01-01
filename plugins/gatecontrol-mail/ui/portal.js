@@ -487,7 +487,8 @@
   // the live search (ui/find.js, the plugin's `searchLive`): what the field holds is looked for while typing
   var F = window.GCMailFind.create({
     ask: function (q) {
-      return api('GET', 'search', null, Object.assign({ sid: F_SID }, AI.wire(q))).then(function (r) { return Object.assign({ ok: true }, r); }, function (e) { return { ok: false, code: (e && e.code) || 'failed' }; });
+      // in the body: what somebody looks for does not belong into an address (logs, a firewall's rules)
+      return api('POST', 'search', Object.assign({ sid: F_SID }, q)).then(function (r) { return Object.assign({ ok: true }, r); }, function (e) { return { ok: false, code: (e && e.code) || 'failed' }; });
     },
     draw: function (st) {
       if (!st.on || S.view !== 'search' || S.area !== 'mail') return;
@@ -584,7 +585,7 @@
     return S.box === 'all' ? T('p.all_inboxes') : T('p.inbox');
   }
   function listSub() {
-    if (S.box === 'all') return T('p.sub_all', { n: S.accounts.length, unread: S.unread.all || 0 });
+    if (S.box === 'all') return T(S.accounts.length === 1 ? 'p.sub_all_1' : 'p.sub_all', { n: S.accounts.length, unread: S.unread.all || 0 });
     var a = accountOf(S.box);
     return accountLabel(a) + ' · ' + T('p.sub_unread', { unread: (S.unread.byAccount || {})[S.box] || 0 });
   }

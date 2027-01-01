@@ -118,6 +118,7 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 - **„Mit KI“:** Schreib einen Satz ins Suchfeld und drück auf „Mit KI“ oder Strg+Enter. Die Filter stehen darunter. Tipp auf einen, um ihn zu ändern, auf ✕, um ihn zu entfernen.
 - **„Antwort aus den Treffern“:** Der Knopf steht über den Treffern. Du siehst vorher, welche Mails an wen gehen. Erst „Mails senden und fragen“ schickt sie ab.
 - **Zu jedem Satz der Beleg:** Darunter steht das Zitat mit Name, Mailadresse und Datum. Ein Klick öffnet die Mail. Die KI kann sich irren, prüfe wichtige Angaben.
+- **Weniger Spuren:** Was du im Browser suchst, steht nicht mehr im Zugriffsprotokoll des Servers.
 - **Was es kostet (für Administratoren):** Unter Einstellungen › Plugins › Mail › „KI“ steht bei beiden Schaltern, was die letzten Sätze und Fragen gekostet haben. Die Beträge rechnet GateControl aus. Kennt es den Preis des Modells nicht, nimmt es einen absichtlich hohen Wert an. Vor der ersten Frage steht dort noch keine Zahl, denn der Preis hängt vom KI-Modell und von der Länge der Mails ab. Eine KI zu Hause kostet nichts je Frage.
 
 ## Neu in 1.24.0
