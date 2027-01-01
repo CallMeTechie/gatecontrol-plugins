@@ -4,8 +4,9 @@ Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüss
 
 ## 1.8.2
 
-- **Der Abgleich sagt, welche Tresore für die Person beendet sind** (`GET sync` → `ended: [{ id, at }]`, Migration 004, Tabelle
-  `endings`): gelöscht, oder kein Mitglied mehr. Nur Kennung und Zeitpunkt, nur für die Person selbst, 400 Tage lang. Fehlt ein
+- **Der Abgleich sagt, welche Tresore für die Person beendet sind** (`GET sync` → `ended: [{ id, created, at }]`, Migration 004, Tabelle
+  `endings`): gelöscht, oder kein Mitglied mehr. Nur Kennung, Anlage- und Endzeitpunkt, nur für die Person selbst, 400 Tage lang. Der Tresor
+  nennt dafür `created`. Fehlt ein
   Tresor ohne diese Angabe, zum Beispiel nach dem Einspielen einer älteren Sicherung, behalten die Apps ihre Kopie.
 
 ## 1.8.1

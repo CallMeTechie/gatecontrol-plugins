@@ -182,13 +182,15 @@ test('key change stuck for a day with no entry on the new key may start again â€
   });
 });
 
-test('sync `ended` (1.8.2): a vault deleted or a membership ended is named to the person, ids and time only, until 400 days later', async () => {
+test('sync `ended` (1.8.2): a vault deleted or a membership ended is named to the person, ids and times only, until 400 days later', async () => {
   await withHost({}, async (host, c) => {
     const { fam, anna } = await family(c);
-    const ended = async (u) => (await c.as(u)('GET', 'sync')).json.ended;
+    const sync = async (u, q) => (await c.as(u)('GET', 'sync', undefined, q)).json;
+    const ended = async (u) => (await sync(u)).ended;
+    const created = (await sync(ANNA)).vaults.find((v) => v.id === fam).created;
     for (const u of [ANNA, MARC, LENA]) assert.deepEqual(await ended(u), []);
     await c.as(ANNA)('DELETE', `vaults/${fam}/members/${MARC.id}`);
-    assert.deepEqual((await ended(MARC)).map((e) => [e.id, Object.keys(e).sort()]), [[fam, ['at', 'id']]]);
+    assert.deepEqual((await ended(MARC)).map((e) => [e.id, e.created, Object.keys(e).sort()]), [[fam, created, ['at', 'created', 'id']]]);
     for (const u of [ANNA, LENA]) assert.deepEqual(await ended(u), [], 'only to the person');
     // a member again: nothing ended
     await c.as(ANNA)('POST', `vaults/${fam}/members`, { userId: MARC.id, role: 'read', sealedKey: fake.sealed() });
@@ -197,16 +199,40 @@ test('sync `ended` (1.8.2): a vault deleted or a membership ended is named to th
     await c.as(LENA)('DELETE', `vaults/${fam}/members/${LENA.id}`);
     assert.equal((await c.as(ANNA)('DELETE', `vaults/${fam}`)).status, 200);
     for (const u of [ANNA, MARC, LENA]) assert.deepEqual((await ended(u)).map((e) => e.id), [fam]);
-    assert.deepEqual(await ended(ANNA).then((l) => l.some((e) => e.id === anna.personalId)), false);
+    assert.ok(!(await ended(ANNA)).some((e) => e.id === anna.personalId));
+    // the same id again is another vault: what ended stays ended, and each has its own `created`
+    c.clock.add(1000);
+    await c.as(LENA)('POST', 'vaults', { id: fam, nameEnc: fake.name(), sealedKey: fake.sealed() });
+    await c.as(LENA)('POST', `vaults/${fam}/members`, { userId: MARC.id, role: 'read', sealedKey: fake.sealed() });
+    for (const u of [ANNA, MARC]) assert.deepEqual((await ended(u)).map((e) => e.created), [created]);
+    await c.as(LENA)('DELETE', `vaults/${fam}`);
+    assert.deepEqual((await ended(ANNA)).map((e) => e.created), [created]);
+    const two = (await ended(MARC)).map((e) => e.created);
+    assert.deepEqual([two.length, two[1], two[0] === created], [2, created, false]);
     // over a restart, and 400 days
     await host.stop();
     await host.start();
-    assert.equal((await ended(MARC)).length, 1);
+    assert.equal((await ended(MARC)).length, 2);
     c.clock.add(399 * DAY);
     await host.tick();
-    assert.equal((await ended(MARC)).length, 1);
+    assert.equal((await ended(MARC)).length, 2);
     c.clock.add(2 * DAY);
     await host.tick();
     assert.deepEqual(await ended(MARC), []);
+  });
+});
+
+test('sync `ended` (1.8.2): with the last page of a whole sync only, the newest 500', async () => {
+  await withHost({}, async (host, c) => {
+    const { fam, anna } = await family(c);
+    for (let i = 0; i < 3; i++) await c.item(MARC, fam, 1);
+    const sync = async (q) => (await c.as(MARC)('GET', 'sync', undefined, q)).json;
+    const first = await sync({ limit: 2 });
+    assert.deepEqual([first.more, 'ended' in first], [true, false]);
+    assert.deepEqual([(await sync({ limit: 2, since: first.next })).ended, 'ended' in await sync({ vault: fam })], [[], false]);
+    for (let i = 0; i < 510; i++) await host.gc.db.run('INSERT INTO endings (user_id, vault_id, created, at) VALUES (?, ?, 1, ?)', [MARC.id, `ended-vault-${String(i).padStart(6, '0')}`, 1000 + i]);
+    const list = (await sync()).ended;
+    assert.deepEqual([list.length, list[0].id, list[499].id], [500, 'ended-vault-000509', 'ended-vault-000010']);
+    assert.ok(anna);
   });
 });
