@@ -167,3 +167,24 @@ test('limits: the encrypted entries of one vault have a size budget (changes and
   }
 });
 
+
+test('sync `epoch` (1.8.1): the same over restarts, another one when the data came back from a backup', async () => {
+  await withHost({}, async (host, c) => {
+    await c.setup(ANNA);
+    const epoch = async () => (await c.as(ANNA)('GET', 'sync')).json.epoch;
+    const first = await epoch();
+    assert.match(first, /^[A-Za-z0-9_-]{16}$/);
+    await host.stop();
+    await host.start();
+    assert.equal(await epoch(), first);
+    // what GateControl does with a database from a backup: every counter raised before the plugin starts
+    await host.stop();
+    await host.gc.db.run("UPDATE sqlite_sequence SET seq = 220000000 WHERE name = 'starts'");
+    await host.start();
+    const second = await epoch();
+    assert.notEqual(second, first);
+    await host.stop();
+    await host.start();
+    assert.equal(await epoch(), second);
+  });
+});

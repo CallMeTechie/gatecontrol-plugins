@@ -1,4 +1,4 @@
-<!-- version: 1.37.5 -->
+<!-- version: 1.37.6 -->
 # Drive
 
 ## Was das Plugin kann
@@ -175,6 +175,10 @@ Vollbild im Portal gibt es ab GateControl 1.244.0. Ältere Versionen zeigen das 
 
 **Zu Hause bauen sich die Fotos nicht schneller auf.**
 Die Vorschaubilder kommen erst nach und nach auf das Gateway (je Lauf einige Hundert, alle 15 Minuten). Prüfe am Gateway unter **Gateways › Zwischenspeicher**, dass er „aktiv“ ist und „Fotos“ bzw. „Drive“ eingeschaltet sind. Vorschaubilder aus dem Heimnetz braucht GateControl 1.249.0 und eine aktuelle App.
+
+## Neu in 1.37.6
+
+- **Neuer Schlüssel für einen Tresor:** Erzeugst du ihn im Portal, erkennen die Apps, dass er von einem eurer Geräte kommt, und fragen nicht nach. Du musst nichts tun.
 
 ## Neu in 1.37.5
 

@@ -770,6 +770,7 @@ implementation using only Node's `crypto`.
 | Safety number | `SHA-256("gcnotes-v1:fingerprint:" ‖ publicKey)`, 4 × uint32 mod 100000, 5 digits each |
 | Notebook key TK | 32 random bytes per Tresor and key version |
 | `wrap` | `0x01 ‖ enc (32) ‖ ct (48)`: HPKE base, DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, AES-256-GCM, `info = "gcnotes-v1:tk:<vaultId>:<keyVersion>"` |
+| `wrap` after a key change | the same; the ephemeral private key (X25519, 32 bytes) is `HMAC-SHA256(TK before, "gcnotes-v1:next:<vaultId>:<keyVersion>:" ‖ pkR ‖ new TK)` instead of a random one: a device that knows the TK before sees that the new one follows it (since 1.9.3, `wrapNext`; vectors: Vault's `test/fixtures/vault-next-key-vectors.json`) |
 | Name cipher | `0x01 ‖ keyVersion ‖ nonce (12) ‖ AES-256-GCM(HKDF(TK, "gcnotes-v1:name:<vaultId>"), pad(name))` — the notebook's name, a note's title, an attachment's name |
 | Content | header `"GCDV" ‖ 0x01 ‖ keyVersion ‖ chunkSize ‖ salt (16)`, AES-256-GCM chunks with `HKDF(TK, salt, "gcnotes-v1:content:<vaultId>")` — a note's Markdown (UTF-8, base64url in `cipher`, ≤ 1 000 000 characters) and every attachment (uploaded as `application/octet-stream`) |
 | Recovery key | 56 characters (Crockford base32 with a BLAKE2b check, the Vault plugin's format); X25519 from `HKDF(key, "gcnotes-v1:recovery")`, proof `HKDF(key, "gcnotes-v1:recovery-auth")` (the server keeps its SHA-256) |

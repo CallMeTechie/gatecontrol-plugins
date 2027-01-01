@@ -119,8 +119,8 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
   assert.ok(texts.de['p.session_note'].includes('5 Minuten'));
 });
 
-test('plugin.json 1.8.0: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
-  assert.equal(manifest.version, '1.8.0');
+test('plugin.json 1.8.1: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
+  assert.equal(manifest.version, '1.8.1');
   assert.match(manifest.description.de, /API-Keys/);
   assert.match(manifest.description.en, /API keys/);
   assert.equal(manifest.gatecontrol, '>=1.197.0', 'the Wi-Fi share on the portal start page needs tiles with qr / secret / until (1.197.0); GC.scanQr (1.196.0) is feature-detected');
@@ -394,6 +394,19 @@ async function newEntry(doc, kind, values) {
   doc.getElementById('vp-toast').textContent = '';
 }
 
+async function annaKeys(host, user, pw) {
+  const { VC } = loadUi();
+  const k = await VC.unlock((await host.request({ method: 'GET', path: 'account', user })).json.account, pw);
+  return [k.publicKey, k.secretKey];
+}
+
+/** A new vault key sealed the way the apps do it in a key change (README "Kryptoformat"). */
+function sealNext({ VC, N }, next, publicKey, before, vaultId, rev) {
+  const pk = Uint8Array.from(Buffer.from(publicKey, 'base64url'));
+  const secretKey = N.hmac(N.sha256, before, Buffer.concat([Buffer.from(`gcv1:next:${vaultId}:${rev}:`), pk, next]));
+  return VC.b64(VC.seal(next, publicKey, { secretKey, publicKey: N.x25519.getPublicKey(secretKey) }));
+}
+
 test('smoke: sharing (safety number first), a save during a key change, a conflict, emergency access, import / export, history, trash, a new master password', async () => {
   await withHost({}, async (host, c) => {
     // Marc has Vault (set up in his app): he can be added and named as a trusted person
@@ -427,11 +440,12 @@ test('smoke: sharing (safety number first), a save during a key change, a confli
       assert.ok(detail.querySelector('svg[role]') || detail.querySelectorAll('svg').some((s) => s.getAttribute('role') === 'img'), 'the QR code');
       assert.ok(text(detail).includes('Gäste scannen zum Verbinden'));
       // another app starts a key change of "Familie": the portal still has the old key → stale_key → sync → the new one
-      const { VC } = loadUi();
+      const { VC, N } = loadUi();
       const newKey = VC.newVaultKey();
+      const famKey = VC.openSealed(fam.sealedKey, ...await annaKeys(host, anna, PW));
       const annaPk = sync0.account.publicKey;
       const marcPk = (await host.request({ method: 'GET', path: 'people', user: anna })).json.people.find((p) => p.name === 'Marc').publicKey;
-      const started = await host.request({ method: 'POST', path: `vaults/${fam.id}/rekey/start`, user: anna, body: { keyRev: 2, keys: [{ userId: 2, sealedKey: VC.sealKey(newKey, annaPk) }, { userId: 3, sealedKey: VC.sealKey(newKey, marcPk) }] } });
+      const started = await host.request({ method: 'POST', path: `vaults/${fam.id}/rekey/start`, user: anna, body: { keyRev: 2, keys: [{ userId: 2, sealedKey: sealNext({ VC, N }, newKey, annaPk, famKey, fam.id, 2) }, { userId: 3, sealedKey: VC.sealKey(newKey, marcPk) }] } });
       assert.equal(started.status, 200, JSON.stringify(started.json));
       await newEntry(doc, 'Notiz', { Titel: 'Alarmanlage', Notiz: 'Code 4711' });
       const saves = f.calls.filter((x) => x.method === 'POST' && x.path === 'items').slice(-2);
@@ -1657,5 +1671,45 @@ test('smoke (1.8.0): backup codes — import (drop, PDF, paste, edit), the secti
     } finally {
       marc.w.stop();
     }
+  });
+});
+
+test('smoke (1.8.1): a key of a vault this tab cannot place — readable, nothing is saved with it; the personal vault keeps its key', async () => {
+  await withHost({}, async (host) => {
+    const { doc } = await openPortal(host, ANNA);
+    const detail = doc.getElementById('vp-detail');
+    const anna = { ...ANNA, portal: true, loggedIn: true };
+    const { VC } = loadUi();
+    const sync = async () => (await host.request({ method: 'GET', path: 'sync', query: { since: 0 }, user: anna })).json;
+    navTo(doc, 'Tresore & Teilen');
+    type(detail.querySelector('input'), 'Familie');
+    byText(doc, 'button', 'Anlegen').click();
+    await until('vault', () => text(detail).includes('Mitglieder · 1'));
+    const s0 = await sync();
+    const fam = s0.vaults.find((v) => v.kind === 'shared');
+    const own = s0.vaults.find((v) => v.kind === 'personal');
+    navTo(doc, 'Familie');
+    await newEntry(doc, 'Notiz', { Titel: 'Alt', Notiz: 'eins' });
+    const other = VC.newVaultKey();
+    const sealedKey = VC.sealKey(other, s0.account.publicKey);
+    const refused = async (titel, toast) => {
+      doc.getElementById('vp-new').click();
+      doc.querySelectorAll('.vp-type').find((b) => b.lastChild.textContent === 'Notiz').click();
+      type(detail.querySelectorAll('.vp-field').find((x) => x.firstChild && x.firstChild.textContent === 'Titel').querySelectorAll('input')[0], titel);
+      byText(doc, 'button', 'Speichern').click();
+      await until('refused ' + titel, () => (text(doc.getElementById('vp-toast')) + text(detail)).includes(toast));
+      assert.ok(!(await sync()).items.some((i) => { try { VC.decryptItem(other, i); return true; } catch { return false; } }), 'nothing with the other key');
+      byText(doc, 'button', 'Abbrechen').click();
+    };
+    // a key change by an app that does not say which key it follows
+    const r = await host.request({ method: 'POST', path: `vaults/${fam.id}/rekey/start`, user: anna, body: { keyRev: 2, keys: [{ userId: 2, sealedKey }] } });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    await refused('Neu 1', 'bekommt gerade einen neuen Schlüssel');
+    // … and for the personal vault and a finished change: another key in the list
+    await host.gc.db.run('UPDATE vaults SET key_rev = 2 WHERE id = ?', [own.id]);
+    await host.gc.db.run('UPDATE members SET sealed_key = ? WHERE vault_id = ?', [sealedKey, own.id]);
+    assert.equal((await sync()).vaults.find((v) => v.id === own.id).keyRev, 2);
+    navTo(doc, 'Persönlich');
+    await refused('Neu 2', 'den diese Seite nicht zuordnen kann');
   });
 });
