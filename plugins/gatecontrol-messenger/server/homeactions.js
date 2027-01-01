@@ -96,7 +96,8 @@ async function listFor(gc, userId, now = Date.now(), { interactive = true } = {}
 const findIn = (list, plugin, id) => list.find((a) => a.id === id && (!plugin || a.plugin === plugin)) || null;
 
 /**
- * Run one action as `userId` → { ok, message, state, error, interactive } (never throws).
+ * Run one action as `userId` → { ok, message, state, error, interactive, pending? } (never throws).
+ * pending: true (1.28.4, GateControl ≥ 1.391.0, only then there): it is under way, not done — no text may say it is.
  * `interactive` (a person pressed the button: run cards, approvals, plugin card buttons): asked for with
  * { interactive: true } — GateControl ≥ 1.180 with permissions.actions { interactive: true } shows the target
  * plugin a person's tap instead of an automation (the door plugin opens only for that). A core that refuses
@@ -122,7 +123,7 @@ async function run(gc, userId, plugin, id, { interactive = false, state = null }
     if (!r || typeof r !== 'object') return { ok: false, message: null, state: null, error: 'failed', interactive };
     const msg = typeof r.message === 'string' ? r.message : (r.result && typeof r.result.message === 'string' ? r.result.message : null);
     const st = r.state || (r.result && r.result.state) || null;
-    return { ok: r.ok === true, message: msg ? msg.slice(0, 120) : null, state: st, error: r.ok === true ? null : String(r.error || r.code || 'failed').slice(0, 40), interactive };
+    return { ok: r.ok === true, message: msg ? msg.slice(0, 120) : null, state: st, error: r.ok === true ? null : String(r.error || r.code || 'failed').slice(0, 40), interactive, ...(r.ok === true && r.pending === true ? { pending: true } : {}) };
   } catch (e) {
     return { ok: false, message: null, state: null, error: e && e.code === 'ERR_RATE_LIMIT' ? 'rate_limited' : 'failed', interactive };
   }
@@ -341,7 +342,7 @@ async function decorate(ctx, rows) {
       approverIds: row.mode === 'request' ? approvers : undefined, grant: row.mode === 'grant' ? { toUserId: row.grant_to, until: iso(row.grant_until), offAtEnd: row.off_at_end > 0 } : undefined,
       // 1.5.0: a request's end and its approver group ('parents' | 'rights' | 'list'; null before 1.5.0)
       expiresAt: row.mode === 'request' ? iso(requestEnd(row)) : undefined, approvers: row.mode === 'request' ? a.approvers || null : undefined,
-      state, result: result ? { ok: !!result.ok, message: result.message || null } : null, by: row.by_id || null, at: row.by_id ? iso(row.updated_at) : null,
+      state, result: result ? { ok: !!result.ok, message: result.message || null, ...(result.pending ? { pending: true } : {}) } : null, by: row.by_id || null, at: row.by_id ? iso(row.updated_at) : null,
       can: {
         run: can && open && ((row.mode === 'run' && !!findIn(mine, row.plugin, row.action_id)) || (row.mode === 'grant' && row.grant_to === ctx.viewer)),
         approve: can && open && row.mode === 'request' && approvers.includes(ctx.viewer),
@@ -395,12 +396,15 @@ async function prepare(ctx, x, idRaw, body, op) {
   return { msg, row, meta, plugin: row.plugin, actionId: row.action_id, label, executor: ctx.viewer };
 }
 
+/** What is kept of a run's result. */
+const kept = (r) => ({ ok: !!r.ok, message: r.message || null, state: r.state || null, ...(r.pending ? { pending: true } : {}) });
+
 /** Write the outcome (inside a transaction): the row, the system message, the events, a push to the requester. */
 async function record(ctx, x, p, op, result) {
   const done = op === 'approve' && result && result.ok;
   const state = op === 'deny' ? 'denied' : (done ? 'done' : p.row.state);
   await store.run(ctx.gc, 'UPDATE action_msgs SET state = ?, by_id = ?, result_enc = ?, updated_at = ? WHERE msg_id = ?',
-    [state, ctx.viewer, result ? seal.sealJson({ ok: !!result.ok, message: result.message || null, state: result.state || null }) : null, ctx.now, p.msg.id]);
+    [state, ctx.viewer, result ? seal.sealJson(kept(result)) : null, ctx.now, p.msg.id]);
   await store.run(ctx.gc, 'UPDATE messages SET updated_at = ? WHERE id = ?', [ctx.now, p.msg.id]);
   const ids = x.members.map((m) => m.user_id);
   const label = p.label || p.actionId;
@@ -410,7 +414,7 @@ async function record(ctx, x, p, op, result) {
   live.queue(ctx.box, ids, 'action.update', { conversationId: x.conv.id, messageId: p.msg.id, updatedAt: iso(ctx.now) });
   if (sysId) live.queue(ctx.box, ids, 'message.new', { conversationId: x.conv.id, messageId: sysId, senderId: null, clientId: null, kind: 'system', createdAt: iso(ctx.now) });
   if (p.row.mode === 'request' && (op === 'deny' || done) && p.row.owner_id && p.row.owner_id !== ctx.viewer && ctx.users.has(p.row.owner_id)) {
-    ctx.box.pushes.push({ custom: { kind: op === 'deny' ? 'action_denied' : 'action_approved', conv: x.conv, members: x.members, users: [p.row.owner_id], senderId: ctx.viewer, messageId: sysId || p.msg.id, params: { label }, respectMute: true } });
+    ctx.box.pushes.push({ custom: { kind: op === 'deny' ? 'action_denied' : 'action_approved', ...(op !== 'deny' && result.pending ? { text: 'action_allowed' } : {}), conv: x.conv, members: x.members, users: [p.row.owner_id], senderId: ctx.viewer, messageId: sysId || p.msg.id, params: { label }, respectMute: true } });
   }
   if (result && !result.ok) await log.add(ctx.gc, 'action_failed', String(result.error || 'failed').slice(0, 40), ctx.now);
 }
@@ -437,7 +441,7 @@ async function expire(ctx) {
 
 /**
  * The end of a grant with offAtEnd (outside any transaction): the action with state 'off' as the granter (an
- * automation), then the system message grant_off { messageId, label, ok, byUserId, toUserId } → the run's result.
+ * automation), then the system message grant_off { messageId, label, ok, pending?, byUserId, toUserId } → the run's result.
  */
 async function switchOff(gc, row, box) {
   const config = require('./config');
@@ -452,9 +456,9 @@ async function switchOff(gc, row, box) {
     if (!c || !msg) return;
     const meta = messages.metaOf(msg) || {};
     const label = (meta.action && meta.action.label) || row.action_id;
-    await store.run(gc, 'UPDATE action_msgs SET result_enc = ?, updated_at = ? WHERE msg_id = ?', [seal.sealJson({ ok: !!result.ok, message: result.message || null, state: result.state || null }), now, row.msg_id]);
+    await store.run(gc, 'UPDATE action_msgs SET result_enc = ?, updated_at = ? WHERE msg_id = ?', [seal.sealJson(kept(result)), now, row.msg_id]);
     const ctx = { gc, now, viewer: null, box };
-    const sysId = await messages.system(ctx, c, 'grant_off', { messageId: row.msg_id, label, ok: !!result.ok, byUserId: row.owner_id, toUserId: row.grant_to });
+    const sysId = await messages.system(ctx, c, 'grant_off', { messageId: row.msg_id, label, ok: !!result.ok, ...(result.pending ? { pending: true } : {}), byUserId: row.owner_id, toUserId: row.grant_to });
     const members = await store.all(gc, 'SELECT user_id FROM members WHERE conv_id = ? AND left_at IS NULL', [c.id]);
     const ids = members.map((m) => m.user_id);
     live.queue(box, ids, 'message.new', { conversationId: c.id, messageId: sysId, senderId: null, clientId: null, kind: 'system', createdAt: iso(now) });
