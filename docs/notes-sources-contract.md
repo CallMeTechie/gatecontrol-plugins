@@ -116,7 +116,7 @@ A *bound notebook* is identified by the calling plugin plus a `key` (`[a-z][a-z0
 | `note_save` | a member | `{ key, id?, title?, text?, color?, pinned?, expiresAt?, due?, checklist?: [{ id?, text, done }] }` | `{ ok, note: Note }` — without `id` a new note; with `id` the given fields change (checklist: the whole list) |
 | `note_check` | a member | `{ key, noteId, itemId, done }` | `{ ok, note: { id, progress } }` |
 | `note_delete` | a member | `{ key, id }` | `{ ok }` |
-| `notes_import` | none | `{ key, notes: [{ ref, title?, text?, color?, pinned?, expiresAt?, due?, authorId?, createdAt?, checklist?: [{ text, done }] }] }` (≤ 100 per call) | `{ ok, imported, skipped, ids: { <ref>: noteId } }` — the one-time move of the existing board notes and checklists; `ref` (e.g. `board:12`, `checklist:4`) makes it idempotent |
+| `notes_import` | none | `{ key, notes: [{ ref, title?, text?, color?, pinned?, expiresAt?, due?, authorId?, createdAt?, checklist?: [{ text, done }] }] }` (≤ 100 per call) | `{ ok, imported, skipped, ids: { <ref>: noteId } }` — the one-time move of the existing board notes and checklists; `ref` (e.g. `board:12`, `checklist:4`) makes it idempotent. Notizen ≥ 1.9.2: a note deleted in the hub is made again; `known: [ref]` (≤ 100) asks for the ids of refs sent before that the owner deleted since |
 
 ```jsonc
 // Note

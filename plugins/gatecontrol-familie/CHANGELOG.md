@@ -10,6 +10,7 @@ drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 - Der Umzug geht in Aufrufen bis 256 KB. Vorher war ein Aufruf zu groß, GateControl lehnte ihn ab.
 - Eine Packliste, die nicht in eine Antwort passt, holt Familie in Teilen und übernimmt sie nur ganz.
 - Bricht der Umzug ab, gilt weiter Familie. Der nächste Versuch nimmt den Stand von dann: Geändertes, Gelöschtes und Neues.
+  Familie merkt sich vor jedem Aufruf, was sie sendet, auch eine verlorene Antwort schadet also nicht.
 - Mit Notizen vor 1.9.2 und einer zu langen Packliste zieht nichts um.
 - Tests gegen das echte Notizen-Plugin in `test/boardmany.test.js`.
 

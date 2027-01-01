@@ -26,7 +26,7 @@ async function linked(o, fn) {
     nz('config.js').reset();
     nz('people.js').reset();
     let hubHost = null;
-    const x = { onCall: null }; // onCall(call): before the hub hears it; throws → the hub was not reached
+    const x = { onCall: null, onAnswer: null }; // onCall(call): before the hub hears it; throws → not reached. onAnswer: after it; throws → the answer is lost
     const start = async () => {
       hubHost = await createHost(NZ_DIR, {
         gatecontrol: '1.216.0', users: USERS, license: { required: true, licensed: true, state: 'valid', expiresAt: null },
@@ -34,7 +34,7 @@ async function linked(o, fn) {
       });
       await hubHost.start();
       nz('shopping.js').state.noTimer = true;
-      entry.service = async (c) => { if (x.onCall) await x.onCall(c); return hubHost.callService(c.name, { caller: c.caller, user: c.user, payload: c.payload }); };
+      entry.service = async (c) => { if (x.onCall) await x.onCall(c); const r = await hubHost.callService(c.name, { caller: c.caller, user: c.user, payload: c.payload }); if (x.onAnswer) await x.onAnswer(c); return r; };
     };
     if (o.hub !== false) await start();
     const req = (host) => (user) => async (method, p, body, query) => {

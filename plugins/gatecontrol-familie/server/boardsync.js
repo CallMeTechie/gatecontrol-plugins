@@ -23,6 +23,7 @@ const { line } = require('./util');
 
 const HUB = 'gatecontrol-notizen';
 const SERVICES = ['notes_bind', 'notes_list', 'note_save', 'note_delete', 'notes_import'];
+const REFS = { note: 'board:', checklist: 'checklist:' };
 const KEYS = { note: 'pinnwand', checklist: 'packlisten' };
 const KIND_OF = { pinnwand: 'note', packlisten: 'checklist' };
 const STATE_KEY = 'notizen_board';
@@ -142,13 +143,14 @@ async function itemsOf(gc, listId) {
   return store.all(gc, 'SELECT * FROM checklist_items WHERE checklist_id = ? ORDER BY sort, id', [listId]);
 }
 
-const noteImport = (n) => ({ ref: `board:${n.id}`, text: n.text, color: n.color, pinned: !!n.pinned, expiresAt: n.expires_at || null, authorId: n.author_id || null, createdAt: n.created_at });
+const noteImport = (n) => ({ ref: REFS.note + n.id, text: n.text, color: n.color, pinned: !!n.pinned, expiresAt: n.expires_at || null, authorId: n.author_id || null, createdAt: n.created_at });
 
 /**
  * The move: bind, import every note and checklist, map them. Then mode 'hub' — until that Familie's board is the one that counts.
- * In calls the host takes. The mapping is kept as it goes: when the move breaks off, the next try sends everything again (the hub
- * knows what it has by its ref, and a fresh hub gets it all), and the run after it brings what was changed (updated_at > synced_at)
- * or deleted (reconcile) in between.
+ * In calls the host takes. What is sent is noted before (hub_notes without hub_id, synced_at: as it was sent), so it does not
+ * matter whether the answer came. The next try asks the hub anew for every number (a fresh hub counts from the start) and sends
+ * everything again: what is there is known by its ref. The run after it brings what was changed (updated_at > synced_at) or
+ * deleted (reconcile) in between.
  */
 async function migrate(gc, fam, cfg, now, ids) {
   const budget = { n: 0, max: IMPORT_CALLS };
@@ -156,18 +158,33 @@ async function migrate(gc, fam, cfg, now, ids) {
   const lists = await store.all(gc, 'SELECT * FROM checklists ORDER BY id');
   // an older hub would take a long list and never be able to give it back: nothing moves until it is updated
   if (!parts) for (const c of lists) if (Buffer.byteLength(JSON.stringify((await itemsOf(gc, c.id)).map((x) => ({ id: '000.000000', text: x.text, done: !!x.done }))), 'utf8') > LONG_LIST) throw new HubError('hub_too_old');
+  const TABLES = { note: 'board_notes', checklist: 'checklists' };
+  for (const [kind, table] of Object.entries(TABLES)) {
+    const there = `EXISTS (SELECT 1 FROM ${table} t WHERE t.id = hub_notes.local_id)`;
+    // an older hub cannot be asked for what is deleted here: the number it gave stays
+    await store.run(gc, `UPDATE hub_notes SET hub_id = NULL WHERE kind = ? AND (${there} OR ?)`, [kind, parts ? 1 : 0]);
+    if (!parts) continue;
+    const gone = await store.all(gc, `SELECT local_id FROM hub_notes WHERE kind = ? AND NOT ${there}`, [kind]);
+    for (let i = 0; i < gone.length; i += IMPORT_CHUNK) {
+      const refs = new Map(gone.slice(i, i + IMPORT_CHUNK).map((r) => [REFS[kind] + r.local_id, r.local_id]));
+      const res = await call(gc, budget, 'notes_import', null, { key: KEYS[kind], notes: [], known: [...refs.keys()] });
+      for (const [ref, id] of refs) if (res.ids && Number.isSafeInteger(res.ids[ref])) await store.run(gc, 'UPDATE hub_notes SET hub_id = ? WHERE kind = ? AND local_id = ?', [res.ids[ref], kind, id]);
+    }
+  }
   let moved = 0;
   let part = [];
   let size = 0;
   const send = async (kind) => {
     if (!part.length) return;
+    await store.tx(gc, async () => {
+      for (const { row } of part) await store.run(gc, 'INSERT INTO hub_notes (kind, local_id, hub_id, hub_at, synced_at) VALUES (?, ?, NULL, 0, ?) ON CONFLICT(kind, local_id) DO NOTHING', [kind, row.id, row.updated_at]);
+    });
     const res = await call(gc, budget, 'notes_import', null, { key: KEYS[kind], notes: part.map((x) => x.out) });
     await store.tx(gc, async () => {
       for (const { out, row } of part) {
         const hid = res.ids && res.ids[out.ref];
         if (!Number.isSafeInteger(hid)) continue;
-        await store.run(gc, `INSERT INTO hub_notes (kind, local_id, hub_id, hub_at, synced_at) VALUES (?, ?, ?, 0, ?)
-          ON CONFLICT(kind, local_id) DO UPDATE SET synced_at = CASE WHEN hub_id = excluded.hub_id THEN synced_at ELSE excluded.synced_at END, hub_id = excluded.hub_id`, [kind, row.id, hid, row.updated_at]);
+        await store.run(gc, 'UPDATE hub_notes SET hub_id = ? WHERE kind = ? AND local_id = ?', [hid, kind, row.id]);
         moved++;
       }
     });
@@ -184,7 +201,7 @@ async function migrate(gc, fam, cfg, now, ids) {
   await send('note');
   for (const c of lists) {
     const items = await itemsOf(gc, c.id);
-    await add('checklist', c, { ref: `checklist:${c.id}`, title: c.title, checklist: items.map((x) => ({ text: x.text, done: !!x.done })), authorId: c.created_by || null, createdAt: c.created_at });
+    await add('checklist', c, { ref: REFS.checklist + c.id, title: c.title, checklist: items.map((x) => ({ text: x.text, done: !!x.done })), authorId: c.created_by || null, createdAt: c.created_at });
   }
   await send('checklist');
   Object.assign(state.st, { mode: 'hub', members: membersKey(ids), since: {}, rest: {}, pulledAt: 0, fullAt: 0, pending: false, migratedAt: now });

@@ -213,17 +213,25 @@ async function del(gc, base, caller, user, p) {
   return { ok: true };
 }
 
-/** notes_import { key, notes: [{ ref, title?, text?, color?, pinned?, expiresAt?, due?, authorId?, createdAt?, checklist? }] } (no user) */
+/** notes_import { key, notes: [{ ref, title?, text?, color?, pinned?, expiresAt?, due?, authorId?, createdAt?, checklist? }], known?: [ref] } (no user) →
+ * { ids: { ref: id } }. A note deleted here is not „there already“: until the move is done the owner's board is the one that counts.
+ * known (1.9.2): refs the owner sent before and has deleted since → their ids as well, when they are here; nothing is made. */
 async function importNotes(gc, base, caller, p) {
   const nb = await bookOf(gc, caller, p.key);
   if (!Array.isArray(p.notes) || p.notes.length > 100) throw fail('invalid', { field: 'notes' });
+  const here = (ref) => store.one(gc, "SELECT id FROM notes INDEXED BY idx_notes_ext WHERE notebook_id = ? AND ext_kind = 'familie' AND ext_id = ? AND deleted_at IS NULL", [nb.id, ref]);
   const ids = {};
+  if (p.known !== undefined && (!Array.isArray(p.known) || p.known.length > 100)) throw fail('invalid', { field: 'known' });
+  for (const ref of p.known || []) {
+    const have = typeof ref === 'string' ? await here(ref) : null;
+    if (have) ids[ref] = have.id;
+  }
   let imported = 0;
   let skipped = 0;
   const members = (await store.all(gc, 'SELECT user_id FROM notebook_members WHERE notebook_id = ?', [nb.id])).map((r) => r.user_id);
   for (const n of p.notes) {
     if (!n || typeof n.ref !== 'string' || !/^[A-Za-z0-9:._-]{1,60}$/.test(n.ref)) { skipped++; continue; }
-    const have = await store.one(gc, "SELECT id FROM notes INDEXED BY idx_notes_ext WHERE notebook_id = ? AND ext_kind = 'familie' AND ext_id = ?", [nb.id, n.ref]);
+    const have = await here(n.ref);
     if (have) { ids[n.ref] = have.id; skipped++; continue; }
     let checklist;
     try { checklist = checklistArg(n.checklist) || []; } catch { skipped++; continue; }

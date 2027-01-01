@@ -168,3 +168,58 @@ test('the move breaks off and the hub is a fresh one by then: everything moves, 
   assert.deepEqual(await inFamilie(), was);
   assert.deepEqual(await inHub(), was);
 }));
+
+const lost = () => { throw Object.assign(new Error('answer lost'), { code: 'ERR_SERVICE_FAILED' }); };
+const trash = async (x) => (await x.hubHost().gc.db.query('SELECT title FROM notes WHERE deleted_at IS NOT NULL ORDER BY id')).rows.map((r) => r.title);
+
+test('the move: an answer is lost, and Familie deletes, changes or keeps what the hub has already: Familie is what counts', () => moving(4, async ({ x, sync, inFamilie, inHub }) => {
+  x.onAnswer = (c) => { if (c.name === 'notes_import' && c.payload.key === 'packlisten') { x.onAnswer = null; lost(); } };
+  assert.ok((await sync()).error);
+  const me = x.fam(ANNA);
+  const b = (await me('GET', '/board')).json;
+  assert.deepEqual([b.home.home, (await inHub()).length], ['familie', 4]);
+  const of = (t) => b.checklists.find((c) => c.title === t);
+  x.clock.add(MIN);
+  await me('DELETE', `/board/checklists/${of('Liste 1').id}`);
+  await me('PATCH', `/board/checklists/${of('Liste 2').id}/items/${of('Liste 2').items[0].id}`, { done: true });
+  const want = await inFamilie();
+  for (let i = 0; i < 3; i++) { x.clock.add(MIN); assert.equal((await sync({ pull: true })).error, undefined); }
+  assert.deepEqual((await inFamilie()).map((l) => l[0]), ['Liste 0', 'Liste 2', 'Liste 3']);
+  assert.deepEqual(await inFamilie(), want);
+  assert.deepEqual(await inHub(), want);
+  assert.deepEqual(await trash(x), ['Liste 1']);
+}));
+
+test('the move: nothing of a call arrived, and Familie deletes a list: the hub never hears of it', () => moving(3, async ({ x, sync, inFamilie, inHub }) => {
+  x.onCall = (c) => { if (c.name === 'notes_import' && c.payload.key === 'packlisten') { x.onCall = null; lost(); } };
+  assert.ok((await sync()).error);
+  const b = (await x.fam(ANNA)('GET', '/board')).json;
+  await x.fam(ANNA)('DELETE', `/board/checklists/${b.checklists.find((c) => c.title === 'Liste 1').id}`);
+  for (let i = 0; i < 2; i++) { x.clock.add(MIN); assert.equal((await sync({ pull: true })).error, undefined); }
+  assert.deepEqual([(await inFamilie()).map((l) => l[0]), (await inHub()).map((l) => l[0]), await trash(x)], [['Liste 0', 'Liste 2'], ['Liste 0', 'Liste 2'], []]);
+}));
+
+test('the move is not done, and somebody deletes in the hub what is there already: Familie keeps it, and it is in the hub again', () => moving(14, async ({ x, sync, inFamilie, inHub }) => {
+  const was = await inFamilie();
+  let calls = 0;
+  x.onCall = (c) => { if (c.name === 'notes_import' && ++calls === 3) lost(); };
+  assert.ok((await sync()).error);
+  const note = (await x.hubHost().gc.db.query("SELECT id FROM notes WHERE title = 'Liste 0'")).rows[0];
+  assert.equal((await x.hub(ANNA)('DELETE', `notes/${note.id}`)).status, 200);
+  for (let i = 0; i < 3; i++) { x.clock.add(MIN); assert.equal((await sync({ pull: true })).error, undefined); }
+  assert.deepEqual(await inFamilie(), was);
+  assert.deepEqual(await inHub(), was);
+}));
+
+test('the move breaks off, lists go in Familie, and the hub is a fresh one that counts anew: no list is taken for another', () => moving(24, async ({ x, sync, inFamilie, inHub }) => {
+  let calls = 0;
+  x.onCall = (c) => { if (c.name === 'notes_import' && ++calls === 3) lost(); };
+  assert.ok((await sync()).error);
+  const b = (await x.fam(ANNA)('GET', '/board')).json;
+  for (const t of ['Liste 0', 'Liste 3']) await x.fam(ANNA)('DELETE', `/board/checklists/${b.checklists.find((c) => c.title === t).id}`);
+  const want = await inFamilie();
+  await x.freshHub();
+  for (let i = 0; i < 3; i++) { x.clock.add(MIN); assert.equal((await sync({ pull: true })).error, undefined); }
+  assert.deepEqual(await inFamilie(), want);
+  assert.deepEqual(await inHub(), want);
+}));
