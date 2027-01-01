@@ -8,7 +8,8 @@
 //   attachments      'on_demand' | 'always' (up to 10 MB)          attachments cached on arrival or when opened
 //   quotaGB          1 … 100 (5)           per person: bodies + cached attachments
 //   ai               { bar, sort, autoFile, blockBusiness,        (true, true, true, false)
-//                      search }  „Mit KI“ in the search            (true)
+//                      search,  „Mit KI“ in the search             (true)
+//                      answer }  „Antwort aus den Treffern“, only with search (true)
 //   microsoft        { registration: 'default'|'custom', customClientId }
 //   calendar         { enabled (true), accounts (true: the accounts' calendars are synced), business: 'gatecontrol' |
 //                      'exchange' ('gatecontrol'), defaultReminder (15; 0 | 5 | 10 | 15 | 30 | 60 | 1440 | null),
@@ -43,7 +44,7 @@ const DEFAULTS = Object.freeze({
   retentionMonths: 12,
   attachments: 'on_demand',
   quotaGB: 5,
-  ai: { bar: true, sort: true, autoFile: true, blockBusiness: false, search: true },
+  ai: { bar: true, sort: true, autoFile: true, blockBusiness: false, search: true, answer: true },
   microsoft: { registration: 'default', customClientId: null },
   calendar: { enabled: true, accounts: true, business: 'gatecontrol', defaultReminder: 15, internalInvites: true, overlays: { familie: true, alltag: true, birthdays: true },
     freeBusy: true, sharing: true },
@@ -71,6 +72,8 @@ function normalize(raw) {
   if (r.ai && typeof r.ai === 'object') for (const k of Object.keys(d.ai)) if (typeof r.ai[k] === 'boolean') out.ai[k] = r.ai[k];
   // 1.22.0: an update never switches AI on for somebody who had switched it off in Mail (summary and sorting, both off)
   if (r.ai && typeof r.ai === 'object' && typeof r.ai.search !== 'boolean' && r.ai.bar === false && r.ai.sort === false) out.ai.search = false;
+  // 1.24.0: „Antwort aus den Treffern“ sends the text of mails, as the summary does — where that was off, it starts off too
+  if (r.ai && typeof r.ai === 'object' && typeof r.ai.answer !== 'boolean' && (r.ai.bar === false || out.ai.search === false)) out.ai.answer = false;
   if (r.microsoft && typeof r.microsoft === 'object') {
     out.microsoft.registration = r.microsoft.registration === 'custom' ? 'custom' : 'default';
     out.microsoft.customClientId = typeof r.microsoft.customClientId === 'string' && GUID_RE.test(r.microsoft.customClientId.trim()) ? r.microsoft.customClientId.trim().toLowerCase() : null;
