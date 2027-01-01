@@ -11,6 +11,8 @@ const accounts = require('./accounts');
 const profile = require('./profile');
 const messages = require('./messages');
 const live = require('./live');
+const aisearch = require('./aisearch');
+const aijobs = require('./aijobs');
 const compose = require('./compose');
 const ai = require('./ai');
 const drive = require('./drive');
@@ -96,6 +98,8 @@ async function features(gc, cfg, userId) {
   const out = ['mail'];
   // the live search while typing (GET search?stage=…, live.js)
   out.push('searchLive');
+  // „Mit KI“ in the search: a sentence → filters (POST search/understand, aisearch.js)
+  if (await aisearch.on(gc, cfg, userId)) out.push('aiSearch');
   if (cfg.ai.bar && await ai.ready(gc)) out.push('ai');
   if (config.msClientId(cfg)) out.push('microsoft');
   if (await drive.hasSeat(gc, userId)) out.push('drive');
@@ -139,8 +143,11 @@ async function me(gc, ctx) {
   const out = [];
   for (const a of list) out.push(await accountOut(gc, cfg, a));
   const clientId = config.msClientId(cfg);
+  const on = await features(gc, cfg, ctx.userId);
   return {
-    features: await features(gc, cfg, ctx.userId),
+    features: on,
+    // „Mit KI“ in the search: who gets what goes out, and the accounts whose mail may (aisearch.js)
+    ...(on.includes('aiSearch') ? { aiSearch: await aisearch.view(gc, cfg, ctx.userId) } : {}),
     // usedBytes: mail plus the bytes of events, contacts and their photos (1.2.0; only mail is cleared up)
     limits: { accountsMax: cfg.accountsMax, quotaBytes: config.quotaBytes(cfg), usedBytes: await mailstore.usage(gc, ctx.userId) + await pimstore.usage(gc, ctx.userId), retentionMonths: cfg.retentionMonths },
     microsoft: { clientId, authority: config.MS_AUTHORITY, scopes: config.msScopes(cfg), tasksScope: config.MS_TASKS_SCOPE, adminConsentUrl: config.adminConsentUrl(clientId) },
@@ -213,7 +220,10 @@ async function route(gc, ctx, req, seg) {
       if (n === 6 && s2 === 'attachments' && s4 === 'drive' && s5 === 'save' && m === 'POST') return drive.save(gc, ctx.userId, ctx.lang, s1, s3, b);
       if (n === 4 && s2 === 'drive' && s3 === 'save-all' && m === 'POST') return drive.saveAll(gc, ctx.userId, ctx.lang, s1);
       break;
-    case 'search': if (n === 1 && m === 'GET') return q.stage ? live.search(gc, ctx.userId, q) : messages.search(gc, ctx.userId, q); break;
+    case 'search': if (n === 1 && m === 'GET') return q.stage ? live.search(gc, ctx.userId, q) : messages.search(gc, ctx.userId, q);
+      if (n === 2 && s1 === 'understand' && m === 'POST') return aisearch.understand(gc, ctx, b);
+      if (n === 3 && s1 === 'ai' && m === 'GET') return aijobs.get(ctx.userId, s2);
+      break;
     case 'threads': if (n === 2 && m === 'GET') return messages.thread(gc, ctx.userId, s1); break;
     case 'img': if (n === 2 && m === 'GET') return messages.image(gc, ctx.userId, s1); break;
     case 'cid': if (n === 3 && m === 'GET') return messages.cid(gc, ctx.userId, s1, s2); break;
