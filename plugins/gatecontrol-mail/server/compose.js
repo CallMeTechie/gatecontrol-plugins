@@ -19,6 +19,7 @@ const { t } = require('./text');
 const secrets = require('./secrets');
 const storage = require('./storage');
 const scan = require('./scan');
+const originals = require('./originals');
 const { fail, posInt, people, parse, clip, line, esc, textHtml, htmlText } = require('./util');
 
 const MEDIA_RE = /^[0-9a-f]{32}$/;
@@ -90,7 +91,18 @@ async function ownAddresses(gc, userId) {
  */
 async function attRows(gc, draftId) {
   return store.all(gc, `SELECT x.*, t.scan_state AS src_state, t.scan_blocked AS src_blocked, t.scan_finding AS src_finding FROM draft_atts x
-    LEFT JOIN attachments t ON x.kind = 'message' AND t.id = x.src_att WHERE x.draft_id = ? ORDER BY x.id`, [draftId]);
+    LEFT JOIN attachments t ON x.kind = 'message' AND t.id = x.src_att AND t.message_id = x.src_message AND t.name = x.name
+      AND EXISTS (SELECT 1 FROM messages m JOIN drafts d ON d.id = x.draft_id WHERE m.id = t.message_id AND m.user_id = d.user_id)
+    WHERE x.draft_id = ? ORDER BY x.id`, [draftId]);
+}
+/** The first attachment of a mail that is not there any more (1.20.1, originals.js), or null. */
+async function missing(gc, d) {
+  for (const x of await store.all(gc, "SELECT * FROM draft_atts WHERE draft_id = ? AND kind = 'message' ORDER BY id", [d.id])) {
+    // (a mail that came back without its attachments yet: the send reads them)
+    let bare = false;
+    if (!(await originals.source(gc, d, x, () => { bare = true; })) && !bare) return x;
+  }
+  return null;
 }
 const attScan = (x) => (x.as_link ? null : scan.ofRow(x.kind === 'message' ? { scan_state: x.src_state, scan_blocked: x.src_blocked, scan_finding: x.src_finding } : x));
 /** A held-back attachment that cannot go (a check still running may end before the mail goes). */
@@ -123,6 +135,8 @@ async function warnings(gc, lang, d, a) {
   if (engine.isGraph(a) && atts.some((x) => !graphOk(gc, d, x))) out.push({ kind: 'too_large', text: t(lang, 'warn.graph_files') });
   // 1.8.0: an attachment GateControl's virus scan holds back — remove it before sending
   if ((await attRows(gc, d.id)).some(blockedAtt)) out.push({ kind: 'attachment_blocked', text: t(lang, 'warn.attachment_blocked') });
+  const gone = await missing(gc, d);
+  if (gone) out.push({ kind: 'attachment_gone', text: t(lang, 'warn.attachment_gone', { name: gone.name }) });
   return out;
 }
 
@@ -152,8 +166,8 @@ async function addAtt(gc, ctx, d, a, x) {
   }
   if (x.messageId != null) {
     const { m, t: att } = await messages.attachmentRow(gc, ctx.userId, x.messageId, x.attachmentId);
-    await store.run(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, src_message, src_att) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [d.id, 'message', att.name, att.mime, att.size, m.id, att.id]);
+    await store.run(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, src_message, src_att, src_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [d.id, 'message', att.name, att.mime, att.size, m.id, att.id, originals.noteOf(m, att)]);
     return;
   }
   if (x.driveNodeId != null) {
@@ -285,8 +299,8 @@ async function create(gc, ctx, b) {
   }
   const now = Date.now();
   const refs = original ? [...String(original.refs || '').split(/\s+/).filter(Boolean), original.message_id].filter(Boolean).slice(-20).join(' ') : null;
-  const r = await store.run(gc, 'INSERT INTO drafts (user_id, account_id, subject, html, reply_msg, mode, in_reply_to, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [ctx.userId, a.id, '', '', original ? original.id : null, mode, original && mode !== 'forward' ? original.message_id : null, mode !== 'forward' ? refs : null, now, now]);
+  const r = await store.run(gc, 'INSERT INTO drafts (user_id, account_id, subject, html, reply_msg, reply_ref, mode, in_reply_to, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [ctx.userId, a.id, '', '', original ? original.id : null, original ? originals.noteOf(original) : null, mode, original && mode !== 'forward' ? original.message_id : null, mode !== 'forward' ? refs : null, now, now]);
   const d = await store.one(gc, 'SELECT * FROM drafts WHERE id = ?', [Number(r.lastInsertRowid)]);
   try {
     return { draft: await view(gc, ctx.lang, await fill(gc, ctx, d, body, true)) };
@@ -341,6 +355,9 @@ async function send(gc, ctx, id, b) {
   if (engine.isGraph(a) && (await store.all(gc, 'SELECT * FROM draft_atts WHERE draft_id = ?', [d.id])).some((x) => !graphOk(gc, d, x))) throw fail('attachments_unsupported');
   // 1.8.0: an attachment GateControl's virus scan holds back does not go — 409 attachment_blocked { attachmentId, name, scan }
   await refuseBlocked(gc, d);
+  // 1.20.1: nor does a mail go without an attachment it had — 409 attachment_gone { attachmentId, name }
+  const gone = await missing(gc, d);
+  if (gone) throw fail('attachment_gone', { attachmentId: gone.id, name: gone.name });
   await store.run(gc, "DELETE FROM outbox WHERE draft_id = ? AND state = 'failed'", [d.id]);
   if (await store.one(gc, 'SELECT 1 AS x FROM outbox WHERE draft_id = ?', [d.id])) throw fail('not_waiting');
   const r = await store.run(gc, 'INSERT INTO outbox (draft_id, user_id, account_id, subject, send_at, undo_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -401,10 +418,11 @@ async function messageOf(gc, d, a, skip = () => false) {
   for (const x of atts.filter((y) => !y.as_link && !skip(y))) {
     let mediaId = x.media_id;
     if (x.kind === 'message') {
-      const m = await store.one(gc, 'SELECT * FROM messages WHERE id = ?', [x.src_message]);
-      const att = m ? await store.one(gc, 'SELECT * FROM attachments WHERE id = ?', [x.src_att]) : null;
-      if (!m || !att) continue;
-      const acc = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [m.account_id]);
+      const accountFor = (m) => store.one(gc, 'SELECT * FROM accounts WHERE id = ? AND user_id = ?', [m.account_id, d.user_id]);
+      const src = await originals.source(gc, d, x, async (m) => { await engine.loadBody(gc, await accountFor(m), m); });
+      const acc = src ? await accountFor(src.m) : null;
+      if (!acc) throw fail('attachment_gone', { attachmentId: x.id, name: x.name });
+      const { m, att } = src;
       let got;
       try { got = await engine.attachment(gc, acc, m, att); } catch (e) {
         if (e && e.code === 'attachment_removed') throw fail('attachment_blocked', { attachmentId: x.id, name: x.name });
@@ -453,17 +471,23 @@ async function sendOne(gc, id) {
   if (!claimed.changes) return false;
   const d = await store.one(gc, 'SELECT * FROM drafts WHERE id = ?', [o.draft_id]);
   const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [o.account_id]);
-  if (!d || !a) { await store.run(gc, 'DELETE FROM outbox WHERE id = ?', [id]); return false; }
+  if (!d || !a || d.user_id !== o.user_id || a.user_id !== o.user_id) { await store.run(gc, 'DELETE FROM outbox WHERE id = ?', [id]); return false; }
   try {
-    const original = d.reply_msg ? await store.one(gc, 'SELECT * FROM messages WHERE id = ?', [d.reply_msg]) : null;
+    const original = await originals.original(gc, d);
     if (engine.isGraph(a)) {
       // Graph's own forward carries the original's attachments: those stay out of the files, the others it drops (keep)
       const own = graph.ownReply(a, d.mode, original) && d.mode === 'forward';
-      const fromOriginal = (x) => own && x.kind === 'message' && x.src_message === d.reply_msg;
+      const rows = own ? await store.all(gc, "SELECT * FROM draft_atts WHERE draft_id = ? AND kind = 'message' ORDER BY id", [d.id]) : [];
+      const carried = new Set();
+      for (const x of rows) {
+        const src = await originals.source(gc, d, x, async (m) => { await engine.loadBody(gc, a, m); });
+        if (src && src.m.id === original.id) carried.add(x.id);
+      }
+      const fromOriginal = (x) => carried.has(x.id);
       // older hosts: no files at all (send refused them already, links go in the text)
       const msg = await messageOf(gc, d, a, (x) => fromOriginal(x) || !graph.canAttach(gc));
       await filesReadable(gc, msg.attachments);
-      const keep = own ? (await store.all(gc, 'SELECT * FROM draft_atts WHERE draft_id = ?', [d.id])).filter(fromOriginal).map((x) => ({ name: x.name, size: x.size })) : null;
+      const keep = own ? rows.filter(fromOriginal).map((x) => ({ name: x.name, size: x.size })) : null;
       await engine.withAccount(gc, a, () => graph.send(gc, a, {
         mode: d.mode, subject: d.subject, html: msg.html, to: parse(d.to_json, []), cc: parse(d.cc_json, []), bcc: parse(d.bcc_json, []), files: msg.attachments, keep,
       }, original));
@@ -513,7 +537,7 @@ async function sendOne(gc, id) {
     } else {
       const err = code === 'ERR_MAIL_REJECTED' ? 'rejected' : code;
       await store.run(gc, "UPDATE outbox SET state = 'failed', error = ? WHERE id = ?", [String(err).slice(0, 60), id]);
-      await push.sendFailed(gc, d.user_id, id, d.subject);
+      await push.sendFailed(gc, d.user_id, id, d.subject, code === 'attachment_gone' ? { name: (e.extra && e.extra.name) || '' } : null);
       await push.changed(gc, d.user_id, a.id, null);
     }
     gc.log.warn('send failed', id, code);

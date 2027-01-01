@@ -56,6 +56,7 @@ const STATUS = {
   scan_blocked: 423,
   attachment_removed: 410,
   attachment_blocked: 409,
+  attachment_gone: 409,
   infected: 422,
   // 1.9.0: resources (resources.js) — the resource is booked then, a rule is broken, another approver decided first,
   // the person may not book it

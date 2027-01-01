@@ -49,11 +49,11 @@ async function newMail(gc, a) {
   }
 }
 
-/** A mail of the outbox could not be sent. */
-async function sendFailed(gc, userId, outboxId, subject) {
+/** A mail of the outbox could not be sent. gone { name }: an attachment of it is not there any more. */
+async function sendFailed(gc, userId, outboxId, subject, gone = null) {
   const lang = await langOf(gc, userId);
   try {
-    await gc.notify({ topic: 'mail_failed', users: [userId], priority: 'high', title: t(lang, 'push.failed_title'), body: clip(subject || t(lang, 'push.no_subject'), 300), data: { mail: { outboxId } } });
+    await gc.notify({ topic: 'mail_failed', users: [userId], priority: 'high', title: t(lang, 'push.failed_title'), body: gone ? t(lang, 'push.failed_gone', { subject: clip(subject || t(lang, 'push.no_subject'), 150), name: clip(gone.name, 100) }) : clip(subject || t(lang, 'push.no_subject'), 300), data: { mail: { outboxId } } });
   } catch (e) { gc.log.warn('failed push failed', (e && (e.code || e.message)) || 'error'); }
 }
 

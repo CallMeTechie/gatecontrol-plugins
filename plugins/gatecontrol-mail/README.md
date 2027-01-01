@@ -245,7 +245,7 @@ removed? }` since 1.8.0 once the attachment's copy was checked (see "Virus scan"
 `Att` = `{ mediaId, name? }` (uploaded by the device, `PUT …/media`; the person's own, unused) | `{ messageId,
 attachmentId }` | `{ driveNodeId, as: 'copy'|'link', expiresDays?, password? }` | `{ id }` (an attachment of this draft).
 `draft` = `{ id, accountId, to, cc, bcc, subject, html, attachments: [{ id, name, size, mime, as, url?, scan? }], warnings: [{ kind:
-'password'|'too_large'|'no_subject'|'attachment_blocked', text }] }` (`scan` and `attachment_blocked` since 1.8.0, see
+'password'|'too_large'|'no_subject'|'attachment_blocked'|'attachment_gone', text }] }` (`attachment_gone`, since 1.20.1: the mail an attachment came from is gone; the send answers 409 `attachment_gone { attachmentId, name }`, the outbox `failed` with this `error`; `scan` and `attachment_blocked` since 1.8.0, see
 "Virus scan"). With `mode` the server fills in what is missing: recipients (reply:
 Reply-To or the sender; reply all: also To and Cc, never the person's own addresses), `Re:` / `Fwd:` and the quote; a
 forward without `attachments` takes the mail's attachments (a client that sends them as `{ messageId, attachmentId }`

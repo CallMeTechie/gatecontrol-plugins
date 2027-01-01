@@ -2,6 +2,17 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.20.1
+
+Weiterleiten sendet die Anhänge der eigenen Nachricht und sagt, wenn einer fehlt (`server/originals.js`, Migration 018).
+
+- Ein Entwurf merkt sich die Merkmale der Mail, auf die er sich bezieht, und der Anhänge daraus (`drafts.reply_ref`,
+  `draft_atts.src_ref`). Beim Senden müssen sie gleich sein. Eine verschobene Mail wird über ihre Message-ID wiedergefunden.
+- Ist ein Anhang nicht mehr da, geht die Mail nicht hinaus: `409 attachment_gone { attachmentId, name }` beim Senden, bei einer
+  geplanten Mail der Zustand `failed` mit der Mitteilung `mail_failed`, die den Anhang nennt. Der Entwurf bleibt und zeigt die
+  Warnung `attachment_gone`.
+- „Beantwortet“ steht nur an der Mail, die beantwortet wurde.
+
 ## 1.20.0
 
 Darstellung: ungelesene Mails in der Liste des Portal-Tabs deutlicher markieren (freigegebener Entwurf „Ungelesen
