@@ -159,7 +159,7 @@ test('portal: delete — asked when „Vor dem Löschen fragen“ is on („Nich
     // the trash: always asked, for good (the account's folders open below it in the menu)
     click(await until('the account', () => p.el('mp-nav').all().find((x) => x.localName === 'button' && x.className.includes('is-acc') && textOf(x).includes('Anna'))));
     click(await until('the trash in the menu', () => p.el('mp-nav').all().find((x) => x.localName === 'button' && textOf(x).includes('Papierkorb'))));
-    await until('the trash', () => p.rows().length === 3);
+    await until('the trash', () => p.rows().length === 3 && p.row(SUBJECTS[0]));
     click(p.box(SUBJECTS[0]));
     click(p.byLabel('Löschen', await until('bar', () => p.byLabel('Aktionen für die ausgewählten Mails'))));
     await until('asked', () => p.text('mp-dialog').includes('Mail endgültig löschen?'));
@@ -200,8 +200,8 @@ test('portal: move and copy through the folder picker (search, the folder used l
     const mv = p.last('messages/move').body;
     assert.equal(mv.ids.length, 2);
     assert.equal(mv.threads, true);
-    assert.equal(c.mail.box('anna@gmx.de', 'Rechnungen/2026').msgs.size, 2);
     await until('the snackbar', () => p.text('mp-snack').includes('2 Mails nach „2026“ verschoben'));
+    assert.equal(c.mail.box('anna@gmx.de', 'Rechnungen/2026').msgs.size, 2);
     // copy: the switch, the folder used last on top
     await until('3 left', () => p.rows().length === 3);
     click(p.box(SUBJECTS[2]));
@@ -217,7 +217,7 @@ test('portal: move and copy through the folder picker (search, the folder used l
     click(p.byText('button', 'Kopieren', dlg()));
     click(frow('Archiv'));
     click(await until('copy button', () => p.byText('button', 'Nach „Archiv“ kopieren')));
-    await until('copied', () => p.last('messages/copy'));
+    await until('copied', () => p.last('messages/copy') && p.text('mp-snack').includes('kopiert'));
     assert.equal(p.last('messages/copy').body.folderId > 0, true);
     assert.equal(c.mail.box('anna@gmx.de', 'Archiv').msgs.size, 1);
     assert.equal(c.mail.box('anna@gmx.de', 'INBOX').msgs.size, 3, 'a copy');
@@ -229,7 +229,7 @@ test('portal: move and copy through the folder picker (search, the folder used l
     await until('the picker', () => p.text('mp-dialog').includes('Mail verschieben'));
     click(frow('Rechnungen'));
     click(await until('button', () => p.byText('button', 'Nach „Rechnungen“ verschieben')));
-    await until('moved', () => p.calls.filter((x) => x.path === 'messages/move').length === 2);
+    await until('moved', () => p.calls.filter((x) => x.path === 'messages/move').length === 2 && p.text('mp-snack').includes('Rechnungen'));
     assert.deepEqual(p.last('messages/move').body.ids.length, 1);
     assert.equal(c.mail.box('anna@gmx.de', 'Rechnungen').msgs.size, 1);
     // all posteingänge with mail of two accounts: a note, no folders
@@ -309,3 +309,52 @@ test('portal 1.21.1: an account without a trash: the refusal in words', () => wi
     assert.equal(c.mail.box('anna@gmx.de', 'INBOX').msgs.size, 1);
   } finally { p.stop(); }
 }));
+
+test('portal 1.23.0: a long change as a job — „x von y“ meanwhile, the buttons wait; what did not work stays ticked and is said', async () => {
+  const jobs = require('../server/jobs');
+  const { FakeMail, hostError } = require('./helpers');
+  const world = new FakeMail();
+  const handler = world.handler.bind(world);
+  let go = null;
+  let bad = false;
+  world.handler = () => {
+    const h = handler();
+    const imap = h.imap;
+    h.imap = async (...a) => {
+      const s = await imap(...a);
+      const mv = s.move;
+      s.move = async (range, to) => { if (bad) throw hostError('ERR_MAIL_PROTOCOL', 'NO'); await new Promise((r) => { go = r; }); return mv(range, to); };
+      return s;
+    };
+    return h;
+  };
+  const was = { ...jobs.limits };
+  jobs.limits.quickMs = 20;
+  try {
+    await withMail({ world }, async (host, c) => {
+      await setup(c);
+      const p = portal(host, ANNA);
+      try {
+        await until('the list', () => p.rows().length === 5);
+        click(p.box(SUBJECTS[0]));
+        click(p.box(SUBJECTS[1]));
+        const bar = () => p.byLabel('Aktionen für die ausgewählten Mails');
+        click(p.byLabel('Archivieren', await until('bar', bar)));
+        await until('the progress', () => p.text('mp-snack').includes('0 von 2 Mails erledigt'));
+        assert.ok(p.byLabel('Löschen', bar()).disabled);
+        click(p.byLabel('Löschen', bar()));
+        assert.equal(p.calls.filter((x) => x.method === 'POST' && x.path.startsWith('messages/')).length, 1, 'one at a time');
+        go();
+        await until('done', () => p.text('mp-snack').includes('2 Mails archiviert') && p.text('mp-snack').includes('Rückgängig'));
+        await until('3 left', () => p.rows().length === 3);
+        // refused by the mail server
+        bad = true;
+        click(p.box(SUBJECTS[2]));
+        click(p.byLabel('Archivieren', await until('bar', bar)));
+        await until('said', () => p.el('mp-toast').className.includes('is-error') && !p.el('mp-toast').hidden);
+        await until('usable again', () => bar() && !p.byLabel('Löschen', bar()).disabled);
+        assert.equal(p.rows().length, 3);
+      } finally { p.stop(); }
+    });
+  } finally { Object.assign(jobs.limits, was); }
+});

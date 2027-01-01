@@ -1,4 +1,4 @@
-<!-- version: 1.22.0 -->
+<!-- version: 1.23.0 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,12 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.23.0
+
+- **Very many mails at once:** deleting, moving, archiving, spam, read and flag now also work with thousands of mails and with slow providers. In the browser you see how far it is (“120 of 600 mails done”).
+- **If something does not work,** those mails stay in the list and selected. “Undo” is for everything that was moved, also while the job still runs.
+- **Microsoft accounts** are much faster with this.
 
 ## New in 1.22.0
 

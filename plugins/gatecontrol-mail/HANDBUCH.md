@@ -1,4 +1,4 @@
-<!-- version: 1.22.0 -->
+<!-- version: 1.23.0 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,12 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.23.0
+
+- **Sehr viele Mails auf einmal:** Löschen, Verschieben, Archivieren, Spam, Gelesen und Markieren gehen jetzt auch mit Tausenden Mails und bei langsamen Anbietern. Im Browser siehst du, wie weit es ist („120 von 600 Mails erledigt“).
+- **Klappt etwas nicht,** bleiben diese Mails in der Liste und markiert. „Rückgängig“ gilt für alles, was verschoben wurde, auch solange der Auftrag noch läuft.
+- **Microsoft-Konten** sind dabei deutlich schneller.
 
 ## Neu in 1.22.0
 

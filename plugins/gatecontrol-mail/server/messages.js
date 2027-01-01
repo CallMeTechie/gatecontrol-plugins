@@ -14,6 +14,7 @@ const mailstore = require('./mailstore');
 const classify = require('./classify');
 const push = require('./push');
 const undo = require('./undo');
+const jobs = require('./jobs');
 const imap = require('./imap');
 const { t: words } = require('./text');
 const searchIndex = require('./search');
@@ -497,10 +498,12 @@ async function cid(gc, userId, messageId, attId) {
 // ─── changes ────────────────────────────────────
 
 // 1.13.0: what `all: true` (and `threads: true`) may take in one call (tests lower it)
-const bulk = { allMax: 2000 };
+// 1.23.0: 10000 (the work is a job) — GET messages/ids still names 2000 at most, and a call 500 ids (2000 with `job: true`)
+const bulk = { allMax: 10000 };
+const IDS_MAX = 2000;
 
-async function rowsOf(gc, userId, ids) {
-  if (!Array.isArray(ids) || !ids.length || ids.length > 500) throw fail('invalid', { field: 'ids' });
+async function rowsOf(gc, userId, ids, max = 500) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > max) throw fail('invalid', { field: 'ids' });
   const list = [...new Set(ids.map(posInt))];
   if (list.some((x) => !x)) throw fail('invalid', { field: 'ids' });
   const rows = [];
@@ -534,9 +537,13 @@ async function rangeIds(gc, userId, q, max) {
 
 /** GET messages/ids?box=&folder=&tab=&unread=&flagged=&attachments= → { ids, total, max, truncated } (1.13.0) */
 async function idsOf(gc, userId, q) {
-  const r = await rangeIds(gc, userId, q || {}, bulk.allMax);
-  return { ids: r.ids, total: r.total, max: bulk.allMax, truncated: r.total > r.ids.length };
+  const max = Math.min(bulk.allMax, IDS_MAX);
+  const r = await rangeIds(gc, userId, q || {}, max);
+  return { ids: r.ids, total: r.total, max, truncated: r.total > r.ids.length };
 }
+
+/** 1.23.0: in the error's words (the apps' text for too_large speaks of attachments). */
+const tooMany = (count) => fail('too_many', { max: bulk.allMax, count, hint: hintOf('error.too_many', { max: bulk.allMax }) });
 
 async function rowsById(gc, userId, ids) {
   const rows = [];
@@ -570,9 +577,9 @@ async function selection(gc, userId, b) {
     const r = await rangeIds(gc, userId, q, bulk.allMax + except.size + 1);
     const ids = r.ids.filter((id) => !except.has(id));
     const count = r.total - [...except].filter((id) => r.ids.includes(id)).length;
-    if (count > bulk.allMax || ids.length > bulk.allMax) throw fail('too_large', { max: bulk.allMax, count });
+    if (count > bulk.allMax || ids.length > bulk.allMax) throw tooMany(count);
     rows = await rowsById(gc, userId, ids);
-  } else rows = await rowsOf(gc, userId, x.ids);
+  } else rows = await rowsOf(gc, userId, x.ids, x.job === true ? IDS_MAX : 500);
   if (x.threads === true && rows.length) rows = await withThreads(gc, userId, rows);
   return rows;
 }
@@ -589,7 +596,7 @@ async function withThreads(gc, userId, rows) {
   for (const [folderId, threads] of byFolder) {
     for (const part of store.chunks([...threads], 80)) {
       for (const m of await store.all(gc, `SELECT * FROM messages WHERE user_id = ? AND folder_id = ? AND thread_id IN (${store.marks(part.length)})`, [userId, folderId, ...part])) out.set(m.id, m);
-      if (out.size > bulk.allMax) throw fail('too_large', { max: bulk.allMax, count: out.size });
+      if (out.size > bulk.allMax) throw tooMany(out.size);
     }
   }
   return [...out.values()];
@@ -610,11 +617,34 @@ async function summaries(gc, userId, ids) {
   return rows.map((r) => mailstore.summary(r));
 }
 
-/** The answer of a change: the live events, { ok, items, count, ids } and what `extra` adds (undo, purged). */
-async function answer(gc, userId, ids, touched, rows, extra) {
-  for (const [accountId, folderIds] of touched) for (const f of folderIds) await push.changed(gc, userId, accountId, f);
-  return { ok: true, items: await summaries(gc, userId, ids), count: rows.length, ids: rows.map((m) => m.id), ...(extra || {}) };
+/** 1.23.0: the answer of a change as far as its job is (jobs.js): { ok, items (≤ 300), count, ids } and what `extra` adds. */
+async function soFar(gc, userId, job, shown, extra) {
+  return { ok: true, items: await summaries(gc, userId, shown.slice(0, undo.ITEMS_MAX)), count: job.done.size, ids: [...job.done], ...(extra || {}) };
 }
+
+/** A change as a job: `work(job)`, answered by soFar with `shown(job)` (ids of the summaries) and extra(job). `b.job`: see jobs.js. */
+function change(gc, userId, b, kind, rows, work, shown, extra) {
+  const job = jobs.start(gc, userId, kind, rows.length, work);
+  for (const m of rows) job.touch(m.account_id, m.folder_id);
+  const answerOf = (j) => soFar(gc, userId, j, shown(j), extra ? extra(j) : null);
+  job.answerOf = answerOf;
+  return jobs.answer(job, answerOf, b.job === true);
+}
+
+/** GET messages/jobs/<id> → the answer of the change as far as it is, with `job`. */
+async function job(gc, userId, id) {
+  const j = jobs.own(userId, id);
+  return jobs.full(j, j.answerOf || (async () => ({ ok: true })), true);
+}
+
+/** The accounts of `rows` with their mails → [{ a, list }] */
+async function withAccounts(gc, rows) {
+  const out = [];
+  for (const [accountId, list] of byAccount(rows)) out.push({ a: await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [accountId]), list });
+  return out;
+}
+
+const jobArg = (b) => { if (b && b.job !== undefined && typeof b.job !== 'boolean') throw fail('invalid', { field: 'job' }); };
 
 const touch = (rows) => {
   const t = new Map();
@@ -622,18 +652,16 @@ const touch = (rows) => {
   return t;
 };
 
-/** POST messages/flags { ids | all…, unread?, flagged?, threads? } */
+/** POST messages/flags { ids | all…, unread?, flagged?, threads?, job? } */
 async function flags(gc, userId, b) {
   const want = {};
   if (b.unread !== undefined) { if (typeof b.unread !== 'boolean') throw fail('invalid', { field: 'unread' }); want.unread = b.unread; }
   if (b.flagged !== undefined) { if (typeof b.flagged !== 'boolean') throw fail('invalid', { field: 'flagged' }); want.flagged = b.flagged; }
   if (!Object.keys(want).length) throw fail('invalid', { field: 'unread' });
+  jobArg(b);
   const rows = await selection(gc, userId, b);
-  for (const [accountId, list] of byAccount(rows)) {
-    const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [accountId]);
-    await engine.setFlags(gc, a, list, want);
-  }
-  return answer(gc, userId, rows.map((m) => m.id), touch(rows), rows);
+  const list = await withAccounts(gc, rows);
+  return change(gc, userId, b, 'flags', rows, (j) => j.each(list, (a, part) => engine.setFlags(gc, a, part, want, { halt: j.halt })), (j) => [...j.done]);
 }
 
 async function folderOfRole(gc, accountId, roles) {
@@ -653,21 +681,32 @@ function undoEntries(a, list, to, done) {
   }));
 }
 
-/** Move rows (several accounts) — target(a) → folder row; none → no_folder. kind: the undo's (1.13.0). */
-async function moveTo(gc, userId, rows, target, kind) {
-  const moved = [];
-  const entries = [];
-  const t = touch(rows);
-  for (const [accountId, list] of byAccount(rows)) {
-    const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [accountId]);
-    const to = await target(a, list);
-    if (!to) throw fail('no_folder');
-    const done = await engine.move(gc, a, list, to);
-    moved.push(...done.filter((d) => d.kept).map((d) => d.id));
-    entries.push(...undoEntries(a, list, to, done));
-    t.get(accountId).add(to.id);
+/** One part of a move into folder row `to`: what an undo needs is kept right away. `moved` collects the ids of the rows that went along. */
+async function movePart(gc, j, log, moved, a, part, to, memo) {
+  if (!memo.before) memo.before = {};
+  const r = await engine.move(gc, a, part, to, { before: memo.before, halt: j.halt });
+  moved.push(...r.done.filter((d) => d.kept).map((d) => d.id));
+  await log.add(undoEntries(a, part, to, r.done));
+  return { done: r.done.map((d) => d.id), failed: r.failed, error: r.error };
+}
+
+/** Move rows (several accounts) — target(a) → folder row; none → no_folder before anything is done. kind: the undo's (1.13.0). */
+async function moveTo(gc, userId, b, rows, target, kind) {
+  jobArg(b);
+  const list = await withAccounts(gc, rows);
+  const to = new Map();
+  for (const x of list) {
+    const f = await target(x.a, x.list);
+    if (!f) throw fail('no_folder');
+    to.set(x.a.id, f);
   }
-  return answer(gc, userId, moved, t, rows, { undo: await undo.keep(gc, userId, kind, entries) });
+  const moved = [];
+  let log = null;
+  return change(gc, userId, b, kind, rows, async (j) => {
+    log = undo.open(gc, userId, kind, j);
+    for (const [id, f] of to) j.touch(id, f.id);
+    try { await j.each(list, (a, part, memo) => movePart(gc, j, log, moved, a, part, to.get(a.id), memo)); } finally { await log.close(); }
+  }, () => moved, () => ({ undo: log ? log.view() : null }));
 }
 
 /** The target folder of a move or copy: the person's, of the mails' one account (else invalid reason 'account'). */
@@ -683,7 +722,7 @@ async function move(gc, userId, b) {
   if (!posInt(b && b.folderId)) throw fail('not_found', { field: 'folderId' });
   const rows = await selection(gc, userId, b);
   const f = await targetOf(gc, userId, b, rows);
-  return moveTo(gc, userId, rows, async () => f, 'move');
+  return moveTo(gc, userId, b, rows, async () => f, 'move');
 }
 
 /**
@@ -694,31 +733,37 @@ async function copy(gc, userId, b) {
   if (!posInt(b && b.folderId)) throw fail('not_found', { field: 'folderId' });
   const rows = await selection(gc, userId, b);
   const f = await targetOf(gc, userId, b, rows);
-  const entries = [];
+  jobArg(b);
+  const list = await withAccounts(gc, rows);
   const created = [];
-  if (rows.length) {
-    const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [f.account_id]);
-    const done = await engine.copy(gc, a, rows, f);
-    await within(engine.syncOne(gc, a, f), WAIT_MS);
-    const byId = new Map(rows.map((m) => [m.id, m]));
-    for (const d of done) {
-      let copyRow = null;
-      if (d.uid) copyRow = await store.one(gc, 'SELECT id FROM messages WHERE folder_id = ? AND uid = ?', [f.id, d.uid]);
-      else if (d.remoteId) copyRow = await store.one(gc, 'SELECT id FROM messages WHERE folder_id = ? AND remote_id = ?', [f.id, d.remoteId]);
-      if (copyRow) created.push(copyRow.id);
-      const m = byId.get(d.id);
-      entries.push({ id: d.id, newId: copyRow ? copyRow.id : null, accountId: a.id, fromFolderId: m.folder_id, toFolderId: f.id, uid: d.uid || null, remoteId: d.remoteId || null, hint: d.hint || null, messageId: m.message_id || null });
+  let log = null;
+  return change(gc, userId, b, 'copy', rows, async (j) => {
+    log = undo.open(gc, userId, 'copy', j);
+    const all = [];
+    try {
+      await j.each(list, async (a, part) => {
+        const r = await engine.copy(gc, a, part, f, { halt: j.halt });
+        const byId = new Map(part.map((m) => [m.id, m]));
+        await log.add(r.done.map((d) => ({ id: d.id, newId: null, accountId: a.id, fromFolderId: byId.get(d.id).folder_id, toFolderId: f.id, uid: d.uid || null, remoteId: d.remoteId || null, hint: d.hint || null, messageId: byId.get(d.id).message_id || null })));
+        all.push(...r.done);
+        return { done: r.done.map((d) => d.id), failed: r.failed, error: r.error };
+      }, { once: true });
+    } finally { await log.close(); }
+    if (!all.length) return;
+    j.touch(f.account_id, f.id);
+    await within(engine.syncOne(gc, list[0].a, f), WAIT_MS);
+    for (const d of all.slice(0, undo.ITEMS_MAX)) {
+      const c = d.uid ? await store.one(gc, 'SELECT id FROM messages WHERE folder_id = ? AND uid = ?', [f.id, d.uid])
+        : (d.remoteId ? await store.one(gc, 'SELECT id FROM messages WHERE folder_id = ? AND remote_id = ?', [f.id, d.remoteId]) : null);
+      if (c) { created.push(c.id); log.found(d.id, c.id); }
     }
-  }
-  const t = touch(rows);
-  if (rows.length) t.get(f.account_id).add(f.id);
-  return answer(gc, userId, created, t, rows, { undo: await undo.keep(gc, userId, 'copy', entries) });
+  }, () => created, () => ({ undo: log ? log.view() : null }));
 }
 
 /** POST messages/archive { ids | all…, threads? } — Gmail: out of the posteingang into "All Mail". */
 async function archive(gc, userId, b) {
   const rows = await selection(gc, userId, b);
-  return moveTo(gc, userId, rows, (a) => folderOfRole(gc, a.id, ['archive', 'all']), 'archive');
+  return moveTo(gc, userId, b, rows, (a) => folderOfRole(gc, a.id, ['archive', 'all']), 'archive');
 }
 
 /** An error's words in both languages: apps that do not know its code show them. */
@@ -747,42 +792,41 @@ async function trashOf(gc, a) {
 async function remove(gc, userId, b) {
   const purge = b && b.purge;
   if (purge !== undefined && typeof purge !== 'boolean') throw fail('invalid', { field: 'purge' });
+  jobArg(b);
   const rows = await selection(gc, userId, b);
-  const t = touch(rows);
+  // the accounts and their trash first: without one nothing of the call is done
+  const list = await withAccounts(gc, rows);
+  const to = new Map();
+  for (const x of list) to.set(x.a.id, await trashOf(gc, x.a));
+  const there = (m) => m.folder_id === to.get(m.account_id).id;
+  const chosen = (m) => there(m) && (purge === true || (purge === undefined && b.all === true && posInt(b.folder) === m.folder_id));
+  const only = (fn) => list.map((x) => ({ a: x.a, list: x.list.filter(fn) })).filter((x) => x.list.length);
+  const kept = rows.filter((m) => there(m) && !chosen(m)).map((m) => m.id);
+  const gone = only(chosen);
+  const rest = purge === true ? [] : only((m) => !there(m));
+  // nothing but mail that is in the trash already, from an app that does not know the field: it says what to do
+  if (purge === undefined && kept.length && !gone.length && !rest.length) throw fail('in_trash', { hint: hintOf('error.in_trash') });
   const moved = [];
   const purged = [];
-  const kept = [];
-  const entries = [];
-  // the accounts and their trash first: without one nothing of the call is done
-  const work = [];
-  for (const [accountId, list] of byAccount(rows)) {
-    const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [accountId]);
-    work.push({ a, list, to: await trashOf(gc, a) });
-  }
-  for (const { a, list, to } of work) {
-    const inTrash = list.filter((m) => m.folder_id === to.id);
-    const rest = purge === true ? [] : list.filter((m) => m.folder_id !== to.id);
-    const chosen = purge === true || (purge === undefined && b.all === true && posInt(b.folder) === to.id);
-    const gone = new Set(chosen && inTrash.length ? await engine.destroy(gc, a, inTrash) : []);
-    purged.push(...gone);
-    kept.push(...inTrash.filter((m) => !gone.has(m.id)).map((m) => m.id));
-    if (rest.length) {
-      const done = await engine.move(gc, a, rest, to);
-      moved.push(...done.filter((d) => d.kept).map((d) => d.id));
-      entries.push(...undoEntries(a, rest, to, done));
-      t.get(a.id).add(to.id);
-    }
-  }
-  // nothing but mail that is in the trash already, from an app that does not know the field: it says what to do
-  if (purge === undefined && kept.length && !purged.length && !entries.length) throw fail('in_trash', { hint: hintOf('error.in_trash') });
-  const done = purge === true ? rows.filter((m) => purged.includes(m.id)) : rows;
-  return answer(gc, userId, [...moved, ...kept], t, done, { undo: await undo.keep(gc, userId, 'delete', entries), purged, kept });
+  let log = null;
+  const work = purge === true ? rows.filter(there) : rows;
+  return change(gc, userId, b, 'delete', work, async (j) => {
+    for (const id of kept) j.done.add(id);
+    await j.each(gone, async (a, part) => {
+      const r = await engine.destroy(gc, a, part, { halt: j.halt });
+      purged.push(...r.done);
+      return r;
+    });
+    log = undo.open(gc, userId, 'delete', j);
+    for (const x of rest) j.touch(x.a.id, to.get(x.a.id).id);
+    try { await j.each(rest, (a, part, memo) => movePart(gc, j, log, moved, a, part, to.get(a.id), memo)); } finally { await log.close(); }
+  }, () => [...moved, ...kept], () => ({ undo: log ? log.view() : null, purged, kept }));
 }
 
 /** POST messages/junk { ids | all…, threads? } */
 async function junk(gc, userId, b) {
   const rows = await selection(gc, userId, b);
-  return moveTo(gc, userId, rows, (a) => folderOfRole(gc, a.id, ['junk']), 'junk');
+  return moveTo(gc, userId, b, rows, (a) => folderOfRole(gc, a.id, ['junk']), 'junk');
 }
 
 /** POST messages/undo { token } (1.13.0) */
@@ -803,7 +847,9 @@ async function tab(gc, userId, b) {
     await store.run(gc, `UPDATE messages SET tab = ?, tab_by = 'learned', ai_pending = 0 WHERE user_id = ? AND from_email = ? AND (tab_by IS NULL OR tab_by <> 'user')
       AND folder_id IN (SELECT f.id FROM folders f JOIN accounts a ON a.id = f.account_id WHERE a.user_id = ? AND f.role = 'inbox')`, [tb, userId, from, userId]);
   }
-  return answer(gc, userId, rows.map((m) => m.id), touch(rows), rows);
+  for (const [accountId, folderIds] of touch(rows)) for (const f of folderIds) await push.changed(gc, userId, accountId, f);
+  const ids = rows.map((m) => m.id);
+  return { ok: true, items: await summaries(gc, userId, ids.slice(0, undo.ITEMS_MAX)), count: ids.length, ids };
 }
 
 /** Unread mail of the posteingänge: { all, byAccount: { id: n } } */
@@ -817,10 +863,10 @@ async function unread(gc, userId) {
   return { all, byAccount: by };
 }
 
-function reset() { secret = null; imgCache.clear(); }
+function reset() { secret = null; imgCache.clear(); jobs.reset(); }
 
 module.exports = {
   reset, folders, list, search, get, thread, allowImages, image, attachment, cid, flags, move, copy, archive, remove, junk, tab, unread, own, full, attachmentRow,
-  idsOf, undoChange, bulk,
+  idsOf, undoChange, bulk, job,
   folderOfRole, within, settled, timing,
 };

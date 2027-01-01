@@ -49,6 +49,7 @@ const SIDE_MAX = 8;
 const SIDE_PER_ACCOUNT = 2;
 const DIRECT_PER_ACCOUNT = 3;         // Graph allows 4 requests at once per mailbox — one stays for the sync
 const FIRST_STEP = 50;                // the first step of a first sync: the newest mail of the posteingang
+const HOLD_MS = 30000;                // a background step beside a person's long job, at most this often
 const PAGES = 10;                     // Graph delta pages per folder and run (a step each)
 const LIVE_MS = 5000;                 // the live event while a long sync goes on, at most this often per folder
 const INBOX_IMAP_MS = 5 * 60000;
@@ -101,7 +102,7 @@ function stateOf(id) {
   if (!s) {
     s = {
       prio: [], queue: [], busy: false, s: null, openPath: null, retryAt: 0, pause: 0, dirty: false, lastInbox: 0, lastAll: 0, lastReconcile: 0, timer: null,
-      side: 0, direct: 0, directWait: [], inbox: null, again: false, newest: new Set(), liveAt: new Map(),
+      side: 0, jobs: 0, heldAt: 0, direct: 0, directWait: [], inbox: null, again: false, newest: new Set(), liveAt: new Map(),
       // 1.13.1: the turn of a background run that goes on (null: none), when it began, when the account had its last
       // turn, the round through the folders under way (the folder ids still to do) and when the folders were listed
       turn: null, turnSince: 0, turnAt: 0, slow: false, round: null, roundAt: 0, listedAt: 0, syncedAt: 0, all: null,
@@ -129,13 +130,39 @@ async function pump(x) {
   if (x.busy) return;
   x.busy = true;
   let job;
-  while ((job = x.prio.shift() || x.queue.shift())) {
+  while ((job = x.prio.shift() || (held(x) ? null : x.queue.shift()))) {
     try { job.resolve(await job.fn(x)); } catch (e) { job.reject(e); }
   }
   x.busy = false;
 }
 
 const waiting = (x) => x.prio.length + x.queue.length;
+
+/** A person's long job (jobs.js) works on the account: the waiting background steps stay behind it — one may go every HOLD_MS. */
+function held(x) {
+  if (!x.jobs || !x.queue.length) return false;
+  const now = Date.now();
+  if (now - x.heldAt < HOLD_MS) return true;
+  x.heldAt = now;
+  return false;
+}
+
+/** A long job of account `id` begins → the function that ends it. */
+function hold(id) {
+  const x = stateOf(id);
+  if (!x.jobs) x.heldAt = Date.now();
+  x.jobs++;
+  const timer = setInterval(() => pump(x), HOLD_MS);
+  if (timer.unref) timer.unref();
+  let over2 = false;
+  return () => {
+    if (over2) return;
+    over2 = true;
+    clearInterval(timer);
+    x.jobs--;
+    pump(x);
+  };
+}
 
 // 1.17.2: the clock of the time budgets (deadline) — a test puts its own in (the run's steps take its time, not the
 // machine's: the same result on a slow machine)
@@ -870,24 +897,50 @@ async function attachment(gc, a, m, t) {
 
 // ─── changes the person makes ───────────────────
 
-/** Flags of rows `list` (one account): { unread?, flagged?, answered? } — on the server, then here. */
-async function setFlags(gc, a, list, want) {
-  if (!list.length) return;
+/**
+ * What Graph answered (graph.js many) for `rows` → the failed ones [{ id, code }]; an error of the account or the connection is the
+ * code of all it left out. `onOk(row, result)` for the others.
+ */
+async function settle(rows, r, onOk) {
+  const failed = [];
+  for (let i = 0; i < rows.length; i++) {
+    const x = r.results[i];
+    if (x && x.ok) await onOk(rows[i], x); else failed.push({ id: rows[i].id, code: x ? x.code : (r.error && r.error.code) || 'stopped' });
+  }
+  return failed;
+}
+
+/**
+ * Flags of rows `list` (one account): { unread?, flagged?, answered? } — on the server, then here. → { done: [ids], failed: [{ id,
+ * code }], error } (error: of the account or the connection, the rest was not asked for).
+ */
+async function setFlags(gc, a, list, want, o = {}) {
+  const out = { done: [], failed: [], error: null };
+  if (!list.length) return out;
+  const sets = [];
+  const args = [];
+  if (want.unread != null) { sets.push('unread = ?'); args.push(want.unread ? 1 : 0); }
+  if (want.flagged != null) { sets.push('flagged = ?'); args.push(want.flagged ? 1 : 0); }
+  if (want.answered != null) { sets.push('answered = ?'); args.push(want.answered ? 1 : 0); }
   await change(gc, a, async (s, x) => {
     if (isGraph(a)) {
-      for (const m of list) {
-        const body = {};
-        if (want.unread != null) body.isRead = !want.unread;
-        if (want.flagged != null) body.flag = { flagStatus: want.flagged ? 'flagged' : 'notFlagged' };
-        if (Object.keys(body).length) await graph.patch(gc, a, m, body);
-      }
-    } else {
-      for (const [folderId, rows] of byFolder(list)) {
-        const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
-        if (!f) continue;
-        await openFolder(s, x, f);
-        const uids = rows.map((r) => r.uid).filter(Number.isSafeInteger);
-        if (!uids.length) continue;
+      const body = {};
+      if (want.unread != null) body.isRead = !want.unread;
+      if (want.flagged != null) body.flag = { flagStatus: want.flagged ? 'flagged' : 'notFlagged' };
+      if (!Object.keys(body).length) { out.done = list.map((m) => m.id); return; }
+      const r = await graph.patchMany(gc, a, list, body, o);
+      out.failed = await settle(list, r, (m) => out.done.push(m.id));
+      out.error = r.error;
+      return;
+    }
+    for (const [folderId, rows] of byFolder(list)) {
+      const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
+      if (!f) continue;
+      await openFolder(s, x, f);
+      // 1.23.0: as they lie now (another call may have moved one meanwhile)
+      const now = await still(gc, folderId, rows);
+      const uids = now.map((m) => m.uid).filter(Number.isSafeInteger);
+      if (uids.length) {
         const add = []; const rem = [];
         if (want.unread === true) rem.push('\\Seen'); else if (want.unread === false) add.push('\\Seen');
         if (want.flagged === true) add.push('\\Flagged'); else if (want.flagged === false) rem.push('\\Flagged');
@@ -895,14 +948,11 @@ async function setFlags(gc, a, list, want) {
         if (add.length) await s.flags(uids, { add });
         if (rem.length) await s.flags(uids, { remove: rem });
       }
+      out.done.push(...now.map((m) => m.id));
     }
   });
-  const sets = [];
-  const args = [];
-  if (want.unread != null) { sets.push('unread = ?'); args.push(want.unread ? 1 : 0); }
-  if (want.flagged != null) { sets.push('flagged = ?'); args.push(want.flagged ? 1 : 0); }
-  if (want.answered != null) { sets.push('answered = ?'); args.push(want.answered ? 1 : 0); }
-  for (const part of store.chunks(list.map((m) => m.id))) await store.run(gc, `UPDATE messages SET ${sets.join(', ')} WHERE id IN (${store.marks(part.length)})`, [...args, ...part]);
+  for (const part of store.chunks(out.done)) await store.run(gc, `UPDATE messages SET ${sets.join(', ')} WHERE id IN (${store.marks(part.length)})`, [...args, ...part]);
+  return out;
 }
 
 function byFolder(list) {
@@ -942,68 +992,107 @@ async function findAgain(s, mid, from) {
 
 /**
  * Move rows `list` (one account) to folder row `to`; on the server, then here (new uid / id where known).
- * → [{ id, fromFolderId, kept (the row went along), uid (IMAP: the new uid), remoteId (Graph: the new id), hint (IMAP
- * without a new uid: { uidNext, uidValidity, messageId } of the target before) }] — 1.13.0: what an undo needs.
+ * → { done: [{ id, fromFolderId, kept (the row went along), uid (IMAP: the new uid), remoteId (Graph: the new id), hint (IMAP
+ * without a new uid: { uidNext, uidValidity, messageId } of the target before) }] — 1.13.0: what an undo needs —, failed: [{ id, code }],
+ * error }. What is not in its folder any more is in neither. An IMAP command that fails throws (nothing of its folder is known then);
+ * `o.before` (kept by the caller for the next try): the target as it was before the first one.
  */
-async function move(gc, a, list, to) {
-  const moved = [];
+async function move(gc, a, list, to, o = {}) {
+  const out = { done: [], failed: [], error: null };
   await change(gc, a, async (s, x) => {
     for (const [folderId, rows] of byFolder(list)) {
       if (folderId === to.id) continue;
       const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
       if (!f) continue;
       if (isGraph(a)) {
-        for (const old of rows) {
-          const [m] = await still(gc, folderId, [old]);
-          if (!m) continue;
-          const nid = await graph.move(gc, a, m, to);
+        const now = await still(gc, folderId, rows);
+        const r = await graph.moveMany(gc, a, now, to, o);
+        out.failed.push(...await settle(now, r, async (m, y) => {
           let kept = true;
-          await store.run(gc, 'UPDATE messages SET folder_id = ?, remote_id = ? WHERE id = ?', [to.id, nid || m.remote_id, m.id]).catch(async () => { kept = false; await mailstore.remove(gc, [m.id]); });
-          moved.push({ id: m.id, fromFolderId: folderId, kept, uid: null, remoteId: nid || m.remote_id, hint: null });
-        }
+          await store.run(gc, 'UPDATE messages SET folder_id = ?, remote_id = ? WHERE id = ?', [to.id, y.id || m.remote_id, m.id]).catch(async () => { kept = false; await mailstore.remove(gc, [m.id]); });
+          out.done.push({ id: m.id, fromFolderId: folderId, kept, uid: null, remoteId: y.id || m.remote_id, hint: null });
+        }));
+        if (r.error) { out.error = r.error; return; }
         continue;
       }
       await openFolder(s, x, f);
-      const before = await nextUid(s, to);
-      const valid = (await still(gc, folderId, rows)).filter((r) => Number.isSafeInteger(r.uid));
+      const again = !!(o.before && folderId in o.before);
+      const before = again ? o.before[folderId] : await nextUid(s, to);
+      if (o.before) o.before[folderId] = before;
+      let valid = (await still(gc, folderId, rows)).filter((m) => Number.isSafeInteger(m.uid));
+      if (again && valid.length) valid = await afterBreak(gc, s, x, f, to, before, valid, out);
       if (!valid.length) continue;
-      const res = await s.move(valid.map((r) => r.uid), to.path);
+      const res = await s.move(valid.map((m) => m.uid), to.path);
       const map = (res && res.uidMap) || {};
+      const gone = [];
       for (const m of valid) {
         const nu = map[m.uid] != null ? Number(map[m.uid]) : null;
         let kept = !!nu;
-        if (nu) await store.run(gc, 'UPDATE messages SET folder_id = ?, uid = ? WHERE id = ?', [to.id, nu, m.id]).catch(async () => { kept = false; await mailstore.remove(gc, [m.id]); });
-        else await mailstore.remove(gc, [m.id]); // it comes back with the next sync of the target
-        moved.push({ id: m.id, fromFolderId: folderId, kept, uid: nu, remoteId: null, hint: nu ? null : { ...(before || {}), messageId: m.message_id || null } });
+        if (nu) await store.run(gc, 'UPDATE messages SET folder_id = ?, uid = ? WHERE id = ?', [to.id, nu, m.id]).catch(() => { kept = false; });
+        if (!kept) gone.push(m.id); // it comes back with the next sync of the target
+        // the server names the new uids and not this one: the mail was not there any more, nothing to take back
+        if (!nu && Object.keys(map).length) continue;
+        out.done.push({ id: m.id, fromFolderId: folderId, kept, uid: nu, remoteId: null, hint: nu ? null : { ...(before || {}), messageId: m.message_id || null } });
       }
+      await mailstore.remove(gc, gone);
     }
   });
-  return moved;
+  return out;
+}
+
+/**
+ * A move whose connection broke, before it is asked for again: a server without MOVE copies first and deletes then — in between, asking
+ * again would make a second copy. What left folder `f` was moved (→ out.done); what is in both, or cannot be told, stays as it is
+ * (→ out.failed). → the rows nothing has happened to, folder `f` open again.
+ */
+async function afterBreak(gc, s, x, f, to, before, rows, out) {
+  const now = await nextUid(s, to);
+  if (before && now && now.uidNext === before.uidNext && now.uidValidity === before.uidValidity) return rows; // nothing came there
+  const here = new Set(await s.search({ uid: rows.map((m) => m.uid).join(',') }) || []);
+  const sure = before && now && now.uidValidity === before.uidValidity;
+  const todo = [];
+  await openFolder(s, x, to);
+  for (const m of rows) {
+    const hits = sure && m.message_id ? await findAgain(s, m.message_id, before.uidNext) : null;
+    if (here.has(m.uid)) {
+      if (hits && !hits.length) todo.push(m); else out.failed.push({ id: m.id, code: 'unreachable' });
+      continue;
+    }
+    const uid = hits && hits.length === 1 ? hits[0] : null;
+    let kept = !!uid;
+    if (uid) await store.run(gc, 'UPDATE messages SET folder_id = ?, uid = ? WHERE id = ?', [to.id, uid, m.id]).catch(() => { kept = false; });
+    if (!kept) await mailstore.remove(gc, [m.id]);
+    out.done.push({ id: m.id, fromFolderId: f.id, kept, uid, remoteId: null, hint: uid ? null : { ...(before || {}), messageId: m.message_id || null } });
+  }
+  await openFolder(s, x, f);
+  return todo;
 }
 
 /**
  * 1.13.0: copy rows `list` (one account) into folder row `to` on the server (the copies come here with the next sync of
- * `to`). → [{ id, uid (IMAP: the copy's uid), remoteId (Graph: the copy's id), hint (IMAP without COPYUID) }]
+ * `to`). → { done: [{ id, uid (IMAP: the copy's uid), remoteId (Graph: the copy's id), hint }], failed, error } as move
  */
-async function copy(gc, a, list, to) {
-  const out = [];
+async function copy(gc, a, list, to, o = {}) {
+  const out = { done: [], failed: [], error: null };
   await change(gc, a, async (s, x) => {
     for (const [folderId, rows] of byFolder(list)) {
       const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
       if (!f) continue;
       if (isGraph(a)) {
-        for (const m of rows) out.push({ id: m.id, uid: null, remoteId: await graph.copy(gc, a, m, to), hint: null });
+        const r = await graph.copyMany(gc, a, rows, to, o);
+        out.failed.push(...await settle(rows, r, (m, y) => out.done.push({ id: m.id, uid: null, remoteId: y.id, hint: null })));
+        if (r.error) { out.error = r.error; return; }
         continue;
       }
       await openFolder(s, x, f);
-      const valid = rows.filter((r) => Number.isSafeInteger(r.uid));
+      const valid = (await still(gc, folderId, rows)).filter((m) => Number.isSafeInteger(m.uid));
       if (!valid.length) continue;
       const before = await nextUid(s, to);
-      const res = await s.copy(valid.map((r) => r.uid), to.path);
+      const res = await s.copy(valid.map((m) => m.uid), to.path);
       const map = (res && res.uidMap) || {};
       for (const m of valid) {
         const nu = map[m.uid] != null ? Number(map[m.uid]) : null;
-        out.push({ id: m.id, uid: nu, remoteId: null, hint: { ...(before || {}), messageId: m.message_id || null } });
+        out.done.push({ id: m.id, uid: nu, remoteId: null, hint: { ...(before || {}), messageId: m.message_id || null } });
       }
     }
   });
@@ -1040,11 +1129,12 @@ async function locate(gc, a, s, x, at, entries) {
 /**
  * 1.13.0 (undo of a move, an archive, a delete or junk): the mails of `entries` ({ id, newId, fromFolderId, toFolderId,
  * uid, remoteId, hint }, one account) back from where they went to where they came from. → { restored: [local ids],
- * failed: n }. Rows here follow (new uid / id); mail that comes back without a new uid comes with the next sync.
+ * failed: n }. `again`: a try before this one broke off — what lies in its old folder too (a server without MOVE) is left. Rows here follow (new uid / id); mail that comes back without a new uid comes with the next sync.
  */
-async function moveBack(gc, a, entries) {
+async function moveBack(gc, a, entries, { again = false } = {}) {
   const restored = [];
   let done = 0;
+  let error = null;
   await change(gc, a, async (s, x) => {
     const groups = new Map();
     for (const e of entries) {
@@ -1056,20 +1146,40 @@ async function moveBack(gc, a, entries) {
       const at = await store.one(gc, 'SELECT * FROM folders WHERE id = ? AND account_id = ?', [list[0].toFolderId, a.id]);
       const back = await store.one(gc, 'SELECT * FROM folders WHERE id = ? AND account_id = ?', [list[0].fromFolderId, a.id]);
       if (!at || !back) continue;
-      const found = await locate(gc, a, s, x, at, list);
+      // what is back already (asked again after a failure) counts, and is not asked for
+      const back0 = new Map();
+      for (const part of store.chunks(list.map((e) => e.newId).filter(Boolean))) {
+        for (const r of await store.all(gc, `SELECT id FROM messages WHERE folder_id = ? AND id IN (${store.marks(part.length)})`, [back.id, ...part])) back0.set(r.id, true);
+      }
+      done += back0.size;
+      restored.push(...back0.keys());
+      let found = await locate(gc, a, s, x, at, list.filter((e) => !back0.has(e.newId)));
       if (isGraph(a)) {
-        for (const w of found) {
-          const nid = await graph.move(gc, a, { remote_id: w.remoteId }, back);
+        const asked = found.map((w) => ({ ...w, remote_id: w.remoteId, message_id: w.e.messageId || (w.row && w.row.message_id) || null }));
+        const r = await graph.moveMany(gc, a, asked, back);
+        await settle(asked, r, async (w, y) => {
           done++;
           if (w.row) {
-            await store.run(gc, 'UPDATE messages SET folder_id = ?, remote_id = ? WHERE id = ?', [back.id, nid || w.remoteId, w.row.id]).catch(async () => { await mailstore.remove(gc, [w.row.id]); });
+            await store.run(gc, 'UPDATE messages SET folder_id = ?, remote_id = ? WHERE id = ?', [back.id, y.id || w.remoteId, w.row.id]).catch(async () => { await mailstore.remove(gc, [w.row.id]); });
             restored.push(w.row.id);
           }
-        }
+        });
+        if (r.error) { error = r.error; return; }
         continue;
       }
       if (!found.length) continue;
       await openFolder(s, x, at);
+      // 1.23.0: only what the server still has there — a mail deleted for good meanwhile is not back
+      const there = new Set(await s.search({ uid: found.map((w) => w.uid).join(',') }) || []);
+      found = found.filter((w) => there.has(w.uid));
+      if (again && found.length) {
+        await openFolder(s, x, back);
+        const free = [];
+        for (const w of found) { const mid = w.e.messageId || (w.row && w.row.message_id); if (mid && !(await findAgain(s, mid, 1)).length) free.push(w); }
+        found = free;
+        await openFolder(s, x, at);
+      }
+      if (!found.length) continue;
       const res = await s.move(found.map((w) => w.uid), back.path);
       const map = (res && res.uidMap) || {};
       for (const w of found) {
@@ -1083,7 +1193,7 @@ async function moveBack(gc, a, entries) {
       }
     }
   });
-  return { restored, done, failed: Math.max(0, entries.length - done) };
+  return { restored, done, failed: Math.max(0, entries.length - done), error };
 }
 
 /**
@@ -1119,6 +1229,7 @@ async function certainCopies(gc, a, s, x, at, entries) {
 /** 1.13.0 (undo of a copy): the copies of `entries` ({ id, newId, toFolderId, uid, remoteId, hint }) deleted for good. */
 async function dropCopies(gc, a, entries) {
   let done = 0;
+  let error = null;
   const gone = [];
   await change(gc, a, async (s, x) => {
     const groups = new Map();
@@ -1128,8 +1239,11 @@ async function dropCopies(gc, a, entries) {
       if (!at) continue;
       const found = isGraph(a) ? await locate(gc, a, s, x, at, list) : await certainCopies(gc, a, s, x, at, list);
       if (isGraph(a)) {
-        for (const w of found) { await graph.destroy(gc, a, { remote_id: w.remoteId }); done++; if (w.row) gone.push(w.row.id); }
-        const rids = found.filter((w) => !w.row).map((w) => w.remoteId);
+        const asked = found.map((w) => ({ ...w, remote_id: w.remoteId }));
+        const rids = [];
+        const r = await graph.destroyMany(gc, a, asked);
+        await settle(asked, r, (w) => { done++; if (w.row) gone.push(w.row.id); else rids.push(w.remoteId); });
+        error = r.error;
         for (const part of store.chunks(rids)) {
           for (const r of await store.all(gc, `SELECT id FROM messages WHERE folder_id = ? AND remote_id IN (${store.marks(part.length)})`, [at.id, ...part])) gone.push(r.id);
         }
@@ -1148,26 +1262,27 @@ async function dropCopies(gc, a, entries) {
     }
   });
   await mailstore.remove(gc, [...new Set(gone)]);
-  return { done, failed: Math.max(0, entries.length - done) };
+  return { done, failed: Math.max(0, entries.length - done), error };
 }
 
 /**
- * Delete rows `list` for good — only what lies in the account's trash folder at that moment (1.20.4). → the ids that went
+ * Delete rows `list` for good — only what lies in the account's trash folder at that moment (1.20.4). → { done: [ids], failed, error } as move
  */
-async function destroy(gc, a, list) {
-  const gone = [];
+async function destroy(gc, a, list, o = {}) {
+  const out = { done: [], failed: [], error: null };
   await change(gc, a, async (s, x) => {
     for (const [folderId, rows] of byFolder(list)) {
       const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
-      if (!f || f.role !== 'trash') continue;
+      if (!f) continue;
+      if (f.role !== 'trash') { out.failed.push(...rows.map((m) => ({ id: m.id, code: 'no_trash' }))); continue; }
       if (isGraph(a)) {
-        for (const old of rows) {
-          const [m] = await still(gc, folderId, [old]);
-          if (!m) continue;
-          await graph.destroy(gc, a, m);
-          await mailstore.remove(gc, [m.id]);
-          gone.push(m.id);
-        }
+        const now = await still(gc, folderId, rows);
+        const r = await graph.destroyMany(gc, a, now, o);
+        const gone = [];
+        out.failed.push(...await settle(now, r, (m) => gone.push(m.id)));
+        await mailstore.remove(gc, gone);
+        out.done.push(...gone);
+        if (r.error) { out.error = r.error; return; }
         continue;
       }
       await openFolder(s, x, f);
@@ -1177,10 +1292,10 @@ async function destroy(gc, a, list) {
       await s.flags(uids, { add: ['\\Deleted'] });
       await s.expunge(uids);
       await mailstore.remove(gc, now.map((m) => m.id));
-      gone.push(...now.map((m) => m.id));
+      out.done.push(...now.map((m) => m.id));
     }
   });
-  return gone;
+  return out;
 }
 
 /** 1.20.4: the folders of account `a` read from the server again (a trash that was not known). */
@@ -1401,7 +1516,7 @@ function adopt(gc, a, s0) {
 }
 
 module.exports = {
-  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, parsedNow, storeParsed, loadBody, attachment, filesLater, setFlags, move, destroy, relist, appendSent, remoteSearch,
+  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, parsedNow, storeParsed, loadBody, attachment, filesLater, setFlags, move, destroy, relist, hold, hardError, appendSent, remoteSearch,
   retention, tick, start, stop, forget, probe, adopt, setState, isGraph, mailError, smtpError, stateOf, backfill, MONTH, copy, moveBack, dropCopies,
   limits, deadline, folderSynced, responseCodeOf, AUTH_CONFIRM_MS, AUTH_RECHECK_MS, AUTH_RETRY_MS,
 };

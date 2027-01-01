@@ -10,6 +10,7 @@ const providers = require('./providers');
 const accounts = require('./accounts');
 const profile = require('./profile');
 const messages = require('./messages');
+const jobs = require('./jobs');
 const live = require('./live');
 const aisearch = require('./aisearch');
 const aijobs = require('./aijobs');
@@ -120,6 +121,8 @@ async function features(gc, cfg, userId) {
   out.push('copy', 'swipeV2', 'undo', 'bulkAll', 'threadScope');
   // since 1.20.4: messages/delete takes `purge` (true: chosen in the trash, for good; false: never)
   out.push('purge');
+  // since 1.23.0: `job: true` with the changes of many mails (≤ 2000 ids), GET messages/jobs/<id>
+  out.push('jobs');
   // since 1.9.0: free/busy and the planner, sharing GateControl calendars, resources; bookingRequests: the person decides
   // on the requests of a resource
   if (cfg.calendar.enabled && cfg.calendar.freeBusy) out.push('freeBusy');
@@ -202,6 +205,10 @@ async function route(gc, ctx, req, seg) {
     case 'folders': if (n === 1 && m === 'GET') return messages.folders(gc, ctx.userId); break;
     case 'messages':
       if (n === 1 && m === 'GET') return messages.list(gc, ctx.userId, q);
+      // since 1.23.0: a long change goes on as a job (jobs.js)
+      if (s1 === 'jobs' && n === 2 && m === 'GET') return jobs.list(ctx.userId);
+      if (s1 === 'jobs' && n === 3 && m === 'GET') return messages.job(gc, ctx.userId, s2);
+      if (s1 === 'jobs' && n === 4 && s3 === 'stop' && m === 'POST') return jobs.halt(ctx.userId, s2);
       if (n === 2 && s1 === 'ids' && m === 'GET') return messages.idsOf(gc, ctx.userId, q);
       if (n === 2 && m === 'POST') {
         if (s1 === 'flags') return messages.flags(gc, ctx.userId, b);
