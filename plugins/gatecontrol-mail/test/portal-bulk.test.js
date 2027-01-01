@@ -229,7 +229,7 @@ test('portal: move and copy through the folder picker (search, the folder used l
     await until('the picker', () => p.text('mp-dialog').includes('Mail verschieben'));
     click(frow('Rechnungen'));
     click(await until('button', () => p.byText('button', 'Nach „Rechnungen“ verschieben')));
-    await until('moved', () => p.calls.filter((x) => x.path === 'messages/move').length === 2);
+    await until('moved', () => p.calls.filter((x) => x.path === 'messages/move').length === 2 && p.text('mp-snack').includes('Rechnungen'));
     assert.deepEqual(p.last('messages/move').body.ids.length, 1);
     assert.equal(c.mail.box('anna@gmx.de', 'Rechnungen').msgs.size, 1);
     // all posteingänge with mail of two accounts: a note, no folders
