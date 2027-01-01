@@ -91,7 +91,7 @@ async function link(gc, ref, userId, fam, now = Date.now()) {
     await store.run(gc, 'UPDATE rule_places SET name = ?, lat = ?, lon = ?, radius = ?, profile_by = ?, profile_missing = 0, updated_at = ? WHERE id = ?', [name, p.lat, p.lon, radius, userId, now, row.id]);
     return row.id;
   }
-  const res = await store.run(gc, 'INSERT INTO rule_places (name, lat, lon, radius, created_by, created_at, updated_at, profile_ref, profile_by, profile_missing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
+  const res = await store.add(gc, 'INSERT INTO rule_places (name, lat, lon, radius, created_by, created_at, updated_at, profile_ref, profile_by, profile_missing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
     [name, p.lat, p.lon, radius, userId, now, now, ref, userId]);
   return Number(res.lastInsertRowid);
 }
@@ -162,7 +162,7 @@ async function create(gc, ctx, body) {
   const f = fields(body, null);
   if ((await store.one(gc, 'SELECT COUNT(*) AS n FROM rule_places WHERE profile_ref IS NULL')).n >= MAX_PLACES) throw fail('too_many');
   await checkName(gc, f.name, 0);
-  const res = await store.run(gc, 'INSERT INTO rule_places (name, lat, lon, radius, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  const res = await store.add(gc, 'INSERT INTO rule_places (name, lat, lon, radius, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     [f.name, f.lat, f.lon, f.radius, ctx.ownerId, ctx.now, ctx.now]);
   return one(gc, res.lastInsertRowid);
 }

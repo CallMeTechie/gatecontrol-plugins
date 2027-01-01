@@ -1,5 +1,9 @@
-<!-- version: 1.33.3 -->
+<!-- version: 1.33.4 -->
 # Familie
+
+## Neu in 1.33.4
+
+- **Orte für Regeln:** Löschst du einen Ort und legst einen neuen an, hält kein Handy den neuen mehr für den alten, auch wenn es die Änderung noch nicht kennt. Du musst nichts einstellen.
 
 ## Neu in 1.33.3
 

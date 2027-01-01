@@ -42,7 +42,22 @@ function run(gc, sql, params) {
   return gc.db.run(sql, params || []);
 }
 
+const START = Date.UTC(2020, 0, 1);
+const CLOCK_MAX = 2000000000; // no clock makes a number of more than 31 bits
+
+/**
+ * INSERT INTO <table> (…) VALUES (…) with the row's number: above every one there is, every one that was removed (migration 020) and the
+ * seconds since 2020 — after a backup was put in the database does not know what it had given out since.
+ */
+function add(gc, sql, params) {
+  const m = /^INSERT INTO (\w+) \(([\s\S]*?)\)(\s*VALUES \()([\s\S]*)$/.exec(sql);
+  if (!m) throw new Error('insert without a table');
+  const clock = Math.min(CLOCK_MAX, Math.max(1, Math.floor((Date.now() - START) / 1000) || 1));
+  const next = `(SELECT MAX(COALESCE((SELECT MAX(id) FROM ${m[1]}), 0) + 1, COALESCE((SELECT n FROM numbers WHERE name = '${m[1]}'), 0) + 1, ${clock}))`;
+  return run(gc, `INSERT INTO ${m[1]} (id, ${m[2]})${m[3]}${next}, ${m[4]}`, params);
+}
+
 /** "?,?,?" for n parameters. */
 const marks = (n) => new Array(n).fill('?').join(',');
 
-module.exports = { tx, all, one, run, marks };
+module.exports = { tx, all, one, run, add, marks };

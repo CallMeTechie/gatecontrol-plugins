@@ -3,6 +3,12 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.33.4
+
+- **Orte für Regeln und Erinnerungen** bekommen Nummern, die es noch nie gab, auch nach dem Einspielen einer Sicherung (Migration 020,
+  `store.add`). Meldet ein Handy noch einen Ort, den es nicht mehr gibt, antwortet Familie `404`, und es läuft keine Regel. Neue Nummern
+  sind neunstellig, vorhandene bleiben.
+
 ## 1.33.3
 
 **Umzug von Pinnwand und Packlisten nach „Notizen & Aufgaben“ mit vielen oder sehr langen Packlisten** (Notizen ≥ 1.9.2).

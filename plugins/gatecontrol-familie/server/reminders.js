@@ -177,7 +177,7 @@ async function remember(gc, cfg, now, ruleId, key, users) {
   try {
     await store.tx(gc, async () => {
       for (const u of users) {
-        await store.run(gc, `INSERT INTO rule_reminders (rule_id, fire_key, user_id, day, state, sends, snooze_until, created_at, updated_at)
+        await store.add(gc, `INSERT INTO rule_reminders (rule_id, fire_key, user_id, day, state, sends, snooze_until, created_at, updated_at)
           VALUES (?, ?, ?, ?, 'open', 1, NULL, ?, ?) ON CONFLICT(rule_id, fire_key, user_id) DO UPDATE SET state = 'open', sends = sends + 1, snooze_until = NULL, updated_at = excluded.updated_at`,
         [ruleId, key, u, day, now, now]);
       }
