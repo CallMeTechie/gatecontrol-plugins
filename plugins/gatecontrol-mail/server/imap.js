@@ -360,7 +360,7 @@ async function message(s, f, m, maxBytes) {
   return s.message(m.uid, { attachments: 'meta', ...(maxBytes ? { maxBytes } : {}) });
 }
 
-/** The files of mail row `m` as its structure names them: [{ name, mime, size (about: from the encoded one) }] — no part is loaded */
+/** The files of mail row `m` as its structure names them: [{ name, mime, size (as encoded), base64 }] — no part is loaded */
 async function filesOf(s, f, m) {
   await openSame(s, f, true);
   const [x] = (await s.fetch([m.uid], { bodyStructure: true })) || [];
@@ -368,7 +368,7 @@ async function filesOf(s, f, m) {
   const walk = (n) => {
     if (!n || typeof n !== 'object') return;
     const name = (n.dispositionParameters && n.dispositionParameters.filename) || (n.parameters && n.parameters.name);
-    if (name) out.push({ name, mime: n.type, size: Math.round((Number(n.size) || 0) * (/^base64$/i.test(n.encoding || '') ? 0.73 : 1)) });
+    if (name) out.push({ name, mime: n.type, size: Number(n.size) || 0, base64: /^base64$/i.test(n.encoding || '') });
     for (const c of n.childNodes || []) walk(c);
   };
   walk(x && x.bodyStructure);

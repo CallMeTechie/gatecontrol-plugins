@@ -1,10 +1,10 @@
 'use strict';
 
 // Once after the update to 1.20.3, where more than one person uses Mail: the texts that were stored right after their mail came are read
-// from the mail server again and compared, a few a minute, newest first, 30 days back. A mail with files is told by their names and sizes
-// (they were stored together with its text): none of it is loaded. Where one differs, text and attachments are replaced and what
-// was made of them (the AI's result, its to-dos, pictures allowed once, the invitation) is made anew. Until then the text here stays and
-// is found by the search. Nothing on the mail server changes. How far it is, is kept per account: a restart goes on there.
+// from the mail server again and compared, a few a minute, newest first, 30 days back, for 14 days at most. A large mail is told by the
+// names and sizes of its files (they were stored together with its text): none of it is loaded. Where anything differs, text and
+// attachments are replaced and the AI's result is made anew; what the person did with the mail goes only when the text was another
+// mail's (tidy.js forget). Until then the text here stays and is found by the search. Nothing on the mail server changes. How far it is, is kept per account: a restart goes on there.
 
 const store = require('./store');
 const engine = require('./engine');
@@ -22,6 +22,10 @@ const LOOK = 50;               // rows looked at in one statement …
 const LOOKS = 10;              // … and such statements in a run
 const AGAIN_MS = 30 * 60000;   // the server did not answer: the account waits
 const TRIES = 5;               // then the mail is left as it is
+const END_MS = 14 * 86400000;  // whatever is left then stays as it is
+const LARGE = 1024 * 1024;     // a mail above this is told by its files
+const SHORT = 20;              // words: below, a text is the same or it is not
+const SAME_MAIL = 0.9;         // with fewer words in common it was another mail
 
 const later = new Map();       // account id → not before (this process)
 
@@ -38,25 +42,45 @@ async function next(gc, id, at, before) {
   return { m, at: last ? { date: last.date, id: last.id } : null };
 }
 
-/** Is what the server has (`p`) what is stored for mail `m`? */
-async function same(gc, m, p) {
-  const b = await store.one(gc, 'SELECT text FROM bodies WHERE message_id = ?', [m.id]);
-  if (!b) return true; // it went meanwhile (the quota): read on opening
-  const html = p.html ? (await gc.mail.sanitize(p.html, { images: 'placeholder' })).html : '';
-  if (plain(b.text) !== plain(p.text != null && String(p.text).trim() ? p.text : htmlText(html))) return false;
-  return files(await store.all(gc, 'SELECT name, mime, size FROM attachments WHERE message_id = ?', [m.id])) === files((p.attachments || []).slice(0, 100).map(mailstore.attachmentOf));
+/** How much two texts have in common: 0 … 1, by their words. Short ones: all or nothing. */
+function alike(a, b) {
+  if (a === b) return 1;
+  const [x, y] = [a.split(' '), b.split(' ')];
+  const most = Math.max(x.length, y.length);
+  if (most < SHORT) return 0;
+  const left = new Map();
+  for (const w of x) left.set(w, (left.get(w) || 0) + 1);
+  let n = 0;
+  for (const w of y) { const k = left.get(w) || 0; if (k) { left.set(w, k - 1); n++; } }
+  return n / most;
 }
 
-/** Has mail `m` (IMAP) files on its server, and are they the ones stored here? Only the structure of the mail is asked for. */
+/** What the server has (`p`) against what is stored for mail `m` → null: the same | { other: it is the text of another mail } */
+async function differs(gc, m, p) {
+  const b = await store.one(gc, 'SELECT text FROM bodies WHERE message_id = ?', [m.id]);
+  if (!b) return null; // it went meanwhile (the quota): read on opening
+  const html = p.html ? (await gc.mail.sanitize(p.html, { images: 'placeholder' })).html : '';
+  const like = alike(plain(b.text), plain(p.text != null && String(p.text).trim() ? p.text : htmlText(html)));
+  const had = await store.all(gc, 'SELECT name, mime, size FROM attachments WHERE message_id = ?', [m.id]);
+  if (like === 1 && files(had) === files((p.attachments || []).slice(0, 100).map(mailstore.attachmentOf))) return null;
+  return { other: like < SAME_MAIL };
+}
+
+/** So many octets have `n` bytes as base64 in lines of 76 (the last line with or without its end). */
+const encoded = (n) => { const c = Math.ceil(n / 3) * 4; return c + 2 * Math.ceil(c / 76); };
+/**
+ * Has the large mail `m` (IMAP) files, and are they to the byte the ones stored here? Only its structure is asked for. Smaller mails are
+ * read: two invoices of the same sender differ in little.
+ */
 async function sameFiles(gc, s, x, m) {
-  const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [m.folder_id]);
+  const f = (Number(m.size) || 0) > LARGE ? await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [m.folder_id]) : null;
   if (!f) return false;
   x.openPath = null;
   const there = await imap.filesOf(s, f, m);
   const have = await store.all(gc, 'SELECT name, mime, size FROM attachments WHERE message_id = ?', [m.id]);
   return there.length > 0 && there.every((t) => {
     const y = mailstore.attachmentOf(t);
-    const i = have.findIndex((h) => h.name === y.name && h.mime === y.mime && Math.abs(h.size - y.size) <= 64 + y.size * 0.05);
+    const i = have.findIndex((h) => h.name === y.name && h.mime === y.mime && t.base64 && Math.abs(encoded(h.size) - y.size) <= 2);
     return i >= 0 && have.splice(i, 1).length === 1;
   });
 }
@@ -74,8 +98,9 @@ function check(gc, a, m) {
       await store.run(gc, 'DELETE FROM ai_results WHERE message_id = ?', [m.id]);
       return 'gone';
     }
-    if (await same(gc, m, p)) return 'same';
-    await tidy.forget(gc, m);
+    const d = await differs(gc, m, p);
+    if (!d) return 'same';
+    await tidy.forget(gc, m, d);
     await engine.storeParsed(gc, a, m, p, s, x, false);
     await push.changed(gc, m.user_id, a.id, m.folder_id, { messageId: m.id });
     return 'replaced';
@@ -98,6 +123,7 @@ async function tick(gc, now, left = () => 1, skipUsers = new Set()) {
   const first = await gc.storage.get(tidy.KEY);
   if (!first || !first.done) return false;
   if (!st) st = await begin(gc, now);
+  if (now - st.before > END_MS) st.done = true;
   let checked = 0;
   for (let looks = 0; !st.done && looks < LOOKS && checked < PER_RUN && left() > 0; looks++) {
     const ids = Object.keys(st.accounts).map(Number);

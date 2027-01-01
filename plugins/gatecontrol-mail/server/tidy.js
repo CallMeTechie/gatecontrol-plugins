@@ -67,16 +67,22 @@ async function tick(gc, left = () => 1) {
   return true;
 }
 
-/** Mail row `m` is about to get another text: what was made of the one before goes, its attachments too (not those put into Drive). */
-async function forget(gc, m) {
+/**
+ * Mail row `m` is about to get its text from the mail server again. What the AI made of the one before goes, and the files of its
+ * attachments (read again on opening). other: the text was the one of another mail — then the ticks, what was taken over, what went into
+ * Drive, its pictures and its invitation were not about this mail either.
+ */
+async function forget(gc, m, { other }) {
   for (const t of await store.all(gc, 'SELECT * FROM attachments WHERE message_id = ?', [m.id])) {
-    if (!t.saved_node) { await mailstore.dropAttachment(gc, t); continue; }
+    if (other) { await mailstore.dropAttachment(gc, t); continue; }
     if (t.media_id) { try { await gc.media.delete(t.media_id); } catch { /* gone */ } }
-    await store.run(gc, 'UPDATE attachments SET media_id = NULL, media_bytes = NULL, checksum = NULL WHERE id = ?', [t.id]);
+    await store.run(gc, 'UPDATE attachments SET media_id = NULL, media_bytes = NULL, checksum = NULL, drive_media = NULL, drive_media_at = NULL WHERE id = ?', [t.id]);
   }
-  for (const table of ['ai_results', 'image_once', 'filing', 'todo_done', 'todo_taken']) await store.run(gc, `DELETE FROM ${table} WHERE message_id = ?`, [m.id]);
+  for (const table of ['ai_results', ...(other ? ['image_once', 'filing', 'todo_done', 'todo_taken'] : [])]) await store.run(gc, `DELETE FROM ${table} WHERE message_id = ?`, [m.id]);
+  await store.run(gc, "UPDATE messages SET snippet = CASE WHEN remote_id IS NULL THEN '' ELSE snippet END WHERE id = ?", [m.id]);
+  if (!other) return;
   const was = await store.run(gc, 'UPDATE invitations SET message_id = NULL WHERE message_id = ?', [m.id]);
-  await store.run(gc, `UPDATE messages SET filed = 0, snippet = CASE WHEN remote_id IS NULL THEN '' ELSE snippet END${was.changes ? ', invite = NULL' : ''} WHERE id = ?`, [m.id]);
+  await store.run(gc, `UPDATE messages SET filed = 0${was.changes ? ', invite = NULL' : ''} WHERE id = ?`, [m.id]);
 }
 
 module.exports = { forget, tick, KEY };
