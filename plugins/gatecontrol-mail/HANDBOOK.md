@@ -1,4 +1,4 @@
-<!-- version: 1.20.4 -->
+<!-- version: 1.20.5 -->
 # Mail
 
 ## What the plugin does
@@ -110,6 +110,11 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.20.5
+
+- **Copy in “Sent”:** the folder used so far stays the one, also when it lies further down or two would fit. If an account has none, Mail tells you after sending that the copy is missing.
+- **Trash not clear:** Mail names the folders it could be.
 
 ## New in 1.20.4
 
