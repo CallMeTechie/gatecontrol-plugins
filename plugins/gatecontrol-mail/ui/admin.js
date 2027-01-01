@@ -177,7 +177,7 @@
     var aiRow = function (k, title, desc) { return row(title, desc, sw(s.ai[k], function (on) { var o = {}; o[k] = on; put({ ai: o }); })); };
     page.appendChild(h('div', { class: 'ma-card' }, [h('h2', { text: T('a.ai_title') }),
       V.ai.ready ? null : h('p', { class: 'ma-d', text: T('a.ai_not_ready') }),
-      aiRow('bar', T('a.ai_bar'), null), aiRow('search', T('a.ai_search'), T('a.ai_search_d')), aiRow('sort', T('a.ai_sort'), null), aiRow('autoFile', T('a.ai_autofile'), T('a.ai_autofile_d')), aiRow('blockBusiness', T('a.ai_block'), T('a.ai_block_d'))]));
+      aiRow('bar', T('a.ai_bar'), null), aiRow('search', T('a.ai_search'), T('a.ai_search_d')), aiRow('answer', T('a.ai_answer'), T('a.ai_answer_d')), aiRow('sort', T('a.ai_sort'), null), aiRow('autoFile', T('a.ai_autofile'), T('a.ai_autofile_d')), aiRow('blockBusiness', T('a.ai_block'), T('a.ai_block_d'))]));
     // Microsoft
     var ms = V.microsoft;
     var custom = h('input', { class: 'dp-input', type: 'text', value: s.microsoft.customClientId || '', placeholder: '00000000-0000-0000-0000-000000000000', style: 'max-width:340px' });

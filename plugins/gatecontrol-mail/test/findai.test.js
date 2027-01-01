@@ -47,4 +47,6 @@ test('wer den Satz bekam: „zu Hause“ nur, wenn es für alle stimmt', () => {
   assert.deepEqual(A.who(null), { kind: 'unknown' });
   assert.deepEqual(A.who([{ name: null, local: true }]), { kind: 'home' });
   assert.deepEqual(A.who([{ name: null, local: true }, { name: 'Beispiel KI', local: false }]), { kind: 'named', names: [null, 'Beispiel KI'] });
+  assert.deepEqual(A.who([{ name: null, local: true }, { name: null, local: false }]), { kind: 'named', names: [null, ''] }, 'ein Fremder ohne Namen wird nie verschwiegen');
+  assert.deepEqual(A.who([{ name: null, local: false }]), { kind: 'unknown' });
 });

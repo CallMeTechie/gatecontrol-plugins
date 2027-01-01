@@ -1,4 +1,4 @@
-<!-- version: 1.23.0 -->
+<!-- version: 1.24.0 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,15 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.24.0
+
+- **“Answer from the results”:** Ask a question about the mails found, for example “When does my contract end?”. The AI answers and names the mail and the place in it for every statement. The apps show the button after their next update, the portal does not have it yet.
+- **You decide what goes out:** Before anything is sent you see which mails go to whom and can untick them. Five at most, advertising is unticked already. The sender's name, subject, date and text go along. Recipients and attachments stay here.
+- **If the AI runs in your home**, nothing leaves it, and the app says so.
+- **No answer without proof:** Every sentence needs a word-for-word quote from the mail it names, or it is left out. Links, phone and account numbers are removed, you find them in the mail itself. The AI can still be wrong, so check what matters.
+- **Limits:** ten questions per person and hour, and the monthly limit. Mails of accounts excluded from AI cannot be chosen.
+- **For administrators:** The switch “Answer from the results” of its own is under Settings › Plugins › Mail › “AI”. If the summaries or “AI in the search” were off before the update, it starts off.
 
 ## New in 1.23.0
 

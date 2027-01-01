@@ -12,7 +12,7 @@ const PUBLISHER_ID = 'b2f917a9-e0eb-45b9-9e5f-14c283aa51e9';
 
 test('plugin.json: GateControl 1.219.0, mail with dav, images, Drive, Familie and Alltag services, the app tab', () => {
   const m = JSON.parse(fs.readFileSync(path.join(DIR, 'plugin.json'), 'utf8'));
-  assert.equal(m.version, '1.23.0');
+  assert.equal(m.version, '1.24.0');
   // 1.6.0: calendar_list and calendar_add for Drive; 1.7.0: tofile_count (test/services.test.js)
   for (const s of ['new_draft', 'calendar_list', 'calendar_add', 'tofile_count']) assert.ok(m.services.provides[s].label.de && m.services.provides[s].label.en, s);
   assert.equal(m.services.provides.tofile_count.maxPerHour, 3600);
@@ -266,7 +266,7 @@ test('admin settings: checked values, usage per person (numbers only), Microsoft
   await c.tick();
   const r = (await c.admin('GET', 'admin/settings')).json;
   assert.deepEqual(r.settings, { allowed: { all: true, principals: [] }, accountsMax: 5, retentionMonths: 12, attachments: 'on_demand', quotaGB: 5,
-    ai: { bar: true, sort: true, autoFile: true, blockBusiness: false, search: true }, microsoft: { registration: 'default', customClientId: null },
+    ai: { bar: true, sort: true, autoFile: true, blockBusiness: false, search: true, answer: true }, microsoft: { registration: 'default', customClientId: null },
     // 1.2.0: calendars and contacts (C9)
     calendar: { enabled: true, accounts: true, business: 'gatecontrol', defaultReminder: 15, internalInvites: true, overlays: { familie: true, alltag: true, birthdays: true },
       // 1.9.0: free/busy and sharing
