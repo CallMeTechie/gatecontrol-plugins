@@ -119,6 +119,10 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 - **Findet sich vom geratenen Absender nichts**, sucht die App ohne ihn weiter und sagt es dazu.
 - **Für Administratoren:** Der Schalter „KI bei der Suche“ steht unter Einstellungen › Plugins › Mail › „KI“. Er ist eingeschaltet, außer „Kurz gesagt“ und das Sortieren mit KI waren vor dem Update beide aus. Es gelten auch das Monatslimit und die Konten, die von der KI ausgenommen sind. Je Person sind es höchstens 20 Sätze in der Stunde.
 
+## Neu in 1.21.1
+
+- **Konto ohne eindeutigen Papierkorb:** Im Browser steht beim Löschen jetzt, was zu tun ist.
+
 ## Neu in 1.21.0
 
 - **Suchen beim Tippen:** Im Portal erscheinen die Treffer schon, während du schreibst, ohne Enter. Die Apps können das nach ihrem nächsten Update.

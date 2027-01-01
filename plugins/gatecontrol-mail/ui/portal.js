@@ -214,8 +214,12 @@
   function errText(e) {
     var code = (e && e.code) || 'failed';
     var k = 'err.' + code;
-    var base = CTX.texts && CTX.texts[k] ? T(k) : T('p.err_generic', { code: code });
-    return e && e.extra && e.extra.hint ? base + ' ' + e.extra.hint : base;
+    var known = !!(CTX.texts && CTX.texts[k]);
+    var hint = e && e.extra && e.extra.hint;
+    // 1.21.1: a hint in both languages says it all (no_trash, in_trash)
+    if (hint && typeof hint === 'object') { hint = (CTX.lang === 'en' ? hint.en : hint.de) || hint.de; if (!known) return hint; }
+    var base = known ? T(k) : T('p.err_generic', { code: code });
+    return hint ? base + ' ' + hint : base;
   }
   function fail(e) { toast(errText(e), 'error'); }
   function has(f) { return S.features.indexOf(f) >= 0; }

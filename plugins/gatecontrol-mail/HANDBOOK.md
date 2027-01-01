@@ -119,6 +119,10 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 - **If nothing is found from the guessed sender**, the app searches on without it and says so.
 - **For administrators:** The switch “AI in the search” is under Settings › Plugins › Mail › “AI”. It is on, unless the summaries and the sorting with AI were both off before the update. The monthly limit and accounts excluded from AI apply as well. A person can ask 20 sentences an hour at most.
 
+## New in 1.21.1
+
+- **Account without a clear trash:** in the browser, deleting now says what to do.
+
 ## New in 1.21.0
 
 - **Search while typing:** In the portal the results appear while you write, without Enter. The apps can do this after their next update.

@@ -13,6 +13,11 @@ Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im P
 - Schalter `ai.search` für den Administrator, ab Werk an. Waren `ai.bar` und `ai.sort` vor dem Update beide aus, beginnt er auf „aus“. Je Person läuft eine KI-Anfrage zur Zeit, höchstens 20 Sätze je Stunde, auch bei gleichzeitigen Anfragen.
 - Die Oberfläche sagt jetzt „Mailanbieter“, wo der Anbieter des Postfachs gemeint ist.
 
+## 1.21.1
+
+Die Weboberfläche zeigt den Hinweis, wenn ein Konto keinen oder keinen eindeutigen Papierkorb hat (`errText` in `ui/portal.js` nimmt
+Hinweise als `{ de, en }` in der Sprache der Oberfläche).
+
 ## 1.21.0
 
 Live-Suche: Treffer schon beim Tippen (`server/live.js`, `server/words.js`, `ui/find.js`).
