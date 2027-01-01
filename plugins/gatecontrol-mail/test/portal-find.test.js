@@ -54,7 +54,7 @@ test('tippen sucht, ohne Enter: das Feld bleibt dasselbe, Treffer mit Fundstelle
     await until('the later stages', () => text().includes('Überweisung alt'));
     assert.deepEqual([...new Set(calls.map((q) => q.stage))], ['quick', 'text', 'far']);
     const all = text();
-    assert.ok(all.indexOf('<img src=x>') < all.indexOf('Im Text der Mail') && all.indexOf('Im Text der Mail') < all.indexOf('Hallo') && all.indexOf('Hallo') < all.indexOf('Beim Anbieter gefunden'), all);
+    assert.ok(all.indexOf('<img src=x>') < all.indexOf('Im Text der Mail') && all.indexOf('Im Text der Mail') < all.indexOf('Hallo') && all.indexOf('Hallo') < all.indexOf('Beim Mailanbieter gefunden'), all);
     assert.ok(all.includes('deine UBERWEISUNG kam an'), 'the place in the text');
     const hits = list().all().filter((x) => x.localName === 'mark').map(textOf);
     assert.ok(hits.includes('Überw') && hits.includes('UBERW'));
