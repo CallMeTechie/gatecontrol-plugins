@@ -1,4 +1,4 @@
-<!-- version: 1.22.0 -->
+<!-- version: 1.23.0 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,14 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.23.0
+
+- **„Antwort aus den Treffern“:** Stell eine Frage zu den gefundenen Mails, zum Beispiel „Wann läuft mein Vertrag aus?“. Die KI antwortet und nennt zu jeder Aussage die Mail und die Stelle darin. Die Apps zeigen den Knopf nach ihrem nächsten Update, im Portal gibt es ihn noch nicht.
+- **Du entscheidest, was hinausgeht:** Vorher siehst du, welche Mails an wen gehen, und kannst sie abwählen. Höchstens fünf sind es, Werbung ist schon abgewählt. Absendername, Betreff, Datum und Text gehen mit. Empfänger und Anhänge bleiben hier.
+- **Läuft die KI bei dir zu Hause**, verlässt nichts das Haus, und die App sagt das auch.
+- **Ohne Beleg keine Antwort:** Jeder Satz braucht ein wörtliches Zitat aus der genannten Mail, sonst fällt er weg. Internetadressen, Ruf- und Kontonummern werden entfernt, die findest du in der Mail selbst. Die KI kann sich trotzdem irren, prüfe wichtige Angaben.
+- **Grenzen:** zehn Fragen je Person und Stunde, dazu das Monatslimit. Mails aus Konten, die von der KI ausgenommen sind, lassen sich nicht auswählen.
 
 ## Neu in 1.22.0
 

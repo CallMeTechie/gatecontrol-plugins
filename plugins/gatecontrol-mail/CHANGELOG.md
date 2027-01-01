@@ -2,6 +2,15 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.23.0
+
+„Antwort aus den Treffern“ (`server/aianswer.js`).
+
+- `POST search/answer { question, ids (≤ 5), to, today }` gibt Sätze mit Quelle und Zitat zurück. Der Server lädt die Mails selbst, nur eigene und nur aus erlaubten Konten, und prüft das direkt vor dem Senden noch einmal.
+- `to` ist der Empfänger, den die App gezeigt hat. Hat er sich geändert, geht nichts hinaus (409 `recipients_changed`).
+- Mailtext ist fremder Text: keine Werkzeuge, festes Antwortformat, je Mail eine JSON-Zeile. Ein Satz ohne wörtliches Zitat aus der genannten Mail fällt weg. Adressen, Ruf- und Kontonummern werden entfernt.
+- Höchstens zehn Fragen je Person und Stunde, eine zur Zeit, auch bei gleichzeitigen Anfragen. Frage und Antwort werden weder gespeichert noch protokolliert.
+
 ## 1.22.0
 
 „Mit KI“ in der Suche: Aus einem Satz werden Suchfilter (`server/aisearch.js`, `server/aijobs.js`, `ui/findai.js`).
