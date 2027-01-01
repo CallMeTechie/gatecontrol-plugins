@@ -1,5 +1,9 @@
-<!-- version: 1.33.1 -->
+<!-- version: 1.33.2 -->
 # Familie
+
+## Neu in 1.33.2
+
+- **Pinnwand und Packlisten:** Was jemand in „Notizen & Aufgaben“ genau während des Abgleichs änderte oder löschte, konnte in Familie bis zum nächsten Tag fehlen. Jetzt kommt es beim nächsten Abgleich mit. Du musst nichts einstellen.
 
 ## Neu in 1.33.1
 

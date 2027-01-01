@@ -32,6 +32,7 @@ const AVAILABLE_TTL_MS = 60000;
 const IMPORT_CHUNK = 100;
 const CALLS_MAX = 60;
 const PAGES_MAX = 30;
+const OVERLAP_MS = 10000;
 const NOTE_MAX = 500;
 const TITLE_MAX = 60;
 const ITEM_MAX = 80;
@@ -336,7 +337,6 @@ async function pull(gc, fam, cfg, now, budget, full) {
     const kind = KIND_OF[key];
     const since = full ? null : (st.since[key] || null);
     let cursor = null;
-    let max = st.since[key] || 0;
     const seen = new Set();
     for (let page = 0; page < PAGES_MAX; page++) {
       const res = await call(gc, budget, 'notes_list', who, { key, ...(since ? { since } : {}), ...(cursor ? { cursor } : {}) });
@@ -344,7 +344,8 @@ async function pull(gc, fam, cfg, now, budget, full) {
         for (const note of Array.isArray(res.notes) ? res.notes : []) {
           if (!note || !Number.isSafeInteger(note.id)) continue;
           seen.add(note.id);
-          if (Number.isSafeInteger(note.updatedAt) && note.updatedAt > max) max = note.updatedAt;
+          // deleted in Familie while the hub answered: the hub hears it with the next run, and here it does not come back
+          if (await store.one(gc, 'SELECT 1 AS x FROM hub_gone WHERE kind = ? AND hub_id = ?', [kind, note.id])) continue;
           if (kind === 'note') await applyNote(gc, fam, note); else await applyChecklist(gc, fam, cfg, note);
           n++;
         }
@@ -357,7 +358,9 @@ async function pull(gc, fam, cfg, now, budget, full) {
       const mapped = await store.all(gc, 'SELECT hub_id FROM hub_notes WHERE kind = ? AND hub_id IS NOT NULL', [kind]);
       await store.tx(gc, async () => { for (const m of mapped) if (!seen.has(m.hub_id)) { await applyRemoved(gc, kind, m.hub_id); n++; } });
     }
-    st.since[key] = max;
+    // from when this pull was asked, a little back (the hub runs on the same server, with the same clock): a change carries
+    // the time it began and may be stored after a later one. Not from the newest change seen. Not everything read: once more
+    if (!cursor) st.since[key] = Math.max(0, now - OVERLAP_MS);
   }
   st.pulledAt = now;
   if (full) st.fullAt = now;
