@@ -529,3 +529,24 @@ test('an unconfirmed lock nobody heard of does not hold back the next notificati
   await host.tick();
   assert.deepEqual(told().map((n) => n.users), [[ADA.id]]);
 }));
+
+test('an unconfirmed lock too old to be told (GateControl was off) does not hold back the next notification', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told, restart }) => {
+  car.lock(true);
+  clock.add(20 * MIN);
+  await sync();
+  await ruleRun(host, id, RUN(1));
+  clock.add(incidents.STALE_MS + 60 * MIN);
+  await restart();
+  await host.tick();
+  assert.deepEqual(told(), [], 'nobody needs it any more');
+  await ruleRun(host, id, RUN(2));
+  clock.add(11 * MIN);
+  await host.tick();
+  assert.deepEqual(told().map((n) => [n.title, n.users]), [['Befehl ans Auto nicht bestätigt', [ADA.id, BOB.id]]]);
+  // this one was told: now the pause counts
+  clock.add(10 * MIN);
+  await ruleRun(host, id, RUN(3));
+  clock.add(11 * MIN);
+  await host.tick();
+  assert.equal(told().length, 1);
+}));

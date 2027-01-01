@@ -2,6 +2,11 @@
 
 Škoda-Fahrzeuge (MySkoda) als GateControl-Plugin – bisher fest in GateControl eingebaut.
 
+## 1.8.2
+
+- **„Verriegeln“ nicht bestätigt:** Ein Lauf einer Regel, von dem niemand erfahren hat (kein Besitzer, oder GateControl war so lange aus, dass
+  die Mitteilung veraltet war), hält die nächste Mitteilung nicht mehr 12 Stunden lang zurück.
+
 ## 1.8.1
 
 - **Nicht bestätigtes „Verriegeln“ wird immer gemeldet,** auch wenn das Auto laut letzter Meldung schon verriegelt war: Es kann seitdem von

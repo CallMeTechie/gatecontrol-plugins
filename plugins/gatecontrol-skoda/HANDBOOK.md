@@ -1,4 +1,4 @@
-<!-- version: 1.8.1 -->
+<!-- version: 1.8.2 -->
 # Vehicles
 
 ## What the plugin does
@@ -79,6 +79,10 @@ Without a parking position the plugin detects no trip. When Škoda reports the p
 
 **The map only shows a dashed line.**
 The mileage does not fit the calculated route (detour, stops), or the routing service found no route.
+
+## New in 1.8.2
+
+- **“Lock” not confirmed:** the pause of 12 hours now only starts with a notification that was really sent. Before, one could be missing, e.g. when GateControl had been off for a while.
 
 ## New in 1.8.1
 
