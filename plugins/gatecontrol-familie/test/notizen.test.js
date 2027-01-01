@@ -207,6 +207,54 @@ test('both ways: a change in Familie goes after its commit, one in the hub comes
   assert.deepEqual((await as(LENA)('GET', '/board')).json.checklists, []);
 }));
 
+test('a change in the hub that began before others and was stored after them comes with the next pull, a deletion too', () => run({}, async (host, { as, clock }, hub) => {
+  const { c } = await board(as);
+  await host.tick();
+  const [pin, pack] = [hub.notebook(FAM, 'pinnwand'), hub.notebook(FAM, 'packlisten')];
+  const note = (id, text, at) => pin.notes.set(id, { id, title: '', text, color: 'blue', pinned: false, expiresAt: null, due: null, checklist: null, progress: null, updatedAt: at, updatedBy: ANNA.id, createdBy: ANNA.id, createdAt: at });
+  const texts = async () => (await as(LENA)('GET', '/board')).json.notes.map((x) => x.text);
+  clock.add(5 * MIN);
+  const began = Date.now();
+  clock.add(3000);
+  note(901, 'schnell', Date.now());
+  await syncBoard(host, { pull: true });
+  assert.ok((await texts()).includes('schnell'));
+  clock.add(1000);
+  note(902, 'langsam gespeichert', began);
+  const hc = (await rows(host, "SELECT hub_id FROM hub_notes WHERE kind = 'checklist' AND local_id = ?", [c.id]))[0].hub_id;
+  pack.notes.delete(hc);
+  pack.removed.push({ id: hc, at: began });
+  clock.add(1000);
+  await syncBoard(host, { pull: true });
+  assert.ok((await texts()).includes('langsam gespeichert'));
+  assert.deepEqual((await as(LENA)('GET', '/board')).json.checklists, []);
+  // once each, and quiet afterwards
+  await syncBoard(host, { pull: true });
+  assert.equal((await texts()).filter((x) => x === 'langsam gespeichert').length, 1);
+  clock.add(MIN);
+  await syncBoard(host, { pull: true });
+  clock.add(MIN);
+  assert.equal((await syncBoard(host, { pull: true })).pulled, 0, 'nothing comes again and again');
+}));
+
+test('a note deleted in Familie while the hub answers does not come back', async () => {
+  let gone = null;
+  const hub = fakeHub({ notes: true, answer: async (c) => { if (c.name === 'notes_list' && gone) { const f = gone; gone = null; await f(); } return undefined; } });
+  await run({ hub }, async (host, { as, clock }) => {
+    const { n2 } = await board(as);
+    await host.tick();
+    clock.add(MIN);
+    const id = (await rows(host, "SELECT hub_id FROM hub_notes WHERE kind = 'note' AND local_id = ?", [n2.id]))[0].hub_id;
+    hub.edit(FAM, 'pinnwand', id, { text: 'Fußball findet statt' }, ANNA.id);
+    gone = async () => { await boardsync.deleting(host.gc, 'note', n2.id, TIM.id); await host.gc.db.run('DELETE FROM board_notes WHERE id = ?', [n2.id]); };
+    await syncBoard(host, { pull: true });
+    assert.equal((await as(LENA)('GET', '/board')).json.notes.length, 1);
+    await syncBoard(host, { pull: true });
+    assert.equal((await as(LENA)('GET', '/board')).json.notes.length, 1);
+    assert.equal(hub.notebook(FAM, 'pinnwand').notes.has(id), false, 'gone in the hub too');
+  });
+});
+
 test('the hub away for a while: Familie works on, the changes go when it is back; the rollback when its notebook is gone', async () => {
   let down = false;
   const hub = fakeHub({ notes: true, answer: (c) => { if (down && c.name !== 'todo_changed') throw Object.assign(new Error('gone'), { code: 'ERR_SERVICE_UNAVAILABLE' }); return undefined; } });

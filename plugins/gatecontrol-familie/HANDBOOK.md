@@ -1,5 +1,9 @@
-<!-- version: 1.33.1 -->
+<!-- version: 1.33.2 -->
 # Family
+
+## New in 1.33.2
+
+- **Pinboard and packing lists:** what somebody changed or deleted in “Notes & Tasks” right during a sync could be missing in Family until the next day. Now it comes with the next sync. There is nothing to set.
 
 ## New in 1.33.1
 

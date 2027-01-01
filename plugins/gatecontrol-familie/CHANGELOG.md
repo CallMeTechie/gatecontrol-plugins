@@ -3,6 +3,18 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.33.2
+
+**Pinnwand und Packlisten in „Notizen & Aufgaben“:** Eine Änderung, die vor anderen begann und erst nach ihnen gespeichert
+war, fehlte in Familie bis zum täglichen vollen Abgleich. Ebenso eine Löschung.
+
+- `server/boardsync.js`: Familie fragt ab der Zeit ihrer letzten Anfrage, mit 10 Sekunden Überlappung, nicht mehr ab der
+  jüngsten gesehenen Änderung.
+- Ist es mehr, als ein Lauf liest (30 Seiten), lesen die nächsten Läufe dort weiter. Neues und Löschungen kommen trotzdem
+  sofort.
+- Was in Familie gelöscht wird, während Notizen antwortet, kommt nicht zurück.
+- Tests in `test/notizen.test.js` und, gegen das echte Notizen-Plugin, in `test/boardmany.test.js`.
+
 ## 1.33.1
 
 **Einkaufsliste:** Eine Änderung, die vor einem Abgleich begann und erst danach gespeichert war, fehlte auf den anderen

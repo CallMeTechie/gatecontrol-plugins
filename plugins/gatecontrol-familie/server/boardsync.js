@@ -32,6 +32,7 @@ const AVAILABLE_TTL_MS = 60000;
 const IMPORT_CHUNK = 100;
 const CALLS_MAX = 60;
 const PAGES_MAX = 30;
+const OVERLAP_MS = 10000;
 const NOTE_MAX = 500;
 const TITLE_MAX = 60;
 const ITEM_MAX = 80;
@@ -45,13 +46,13 @@ function reset() {
   Object.assign(state, { st: null, hub: null, hubAt: 0, running: null, timer: null, warned: new Set() });
 }
 
-const fresh = () => ({ mode: 'local', members: '', since: {}, pulledAt: 0, fullAt: 0, pending: false, migratedAt: null });
+const fresh = () => ({ mode: 'local', members: '', since: {}, rest: {}, pulledAt: 0, fullAt: 0, pending: false, migratedAt: null });
 
 async function load(gc) {
   if (state.st) return state.st;
   let v = null;
   try { v = await gc.storage.get(STATE_KEY); } catch { v = null; }
-  state.st = v && typeof v === 'object' && (v.mode === 'hub' || v.mode === 'local') ? { ...fresh(), ...v, since: { ...(v.since || {}) } } : fresh();
+  state.st = v && typeof v === 'object' && (v.mode === 'hub' || v.mode === 'local') ? { ...fresh(), ...v, since: { ...(v.since || {}) }, rest: { ...(v.rest || {}) } } : fresh();
   return state.st;
 }
 
@@ -147,7 +148,7 @@ async function migrate(gc, fam, cfg, now, budget, ids) {
         ON CONFLICT(kind, local_id) DO UPDATE SET hub_id = excluded.hub_id, synced_at = excluded.synced_at`, [kind, localId, hubId, at]);
     }
   });
-  Object.assign(state.st, { mode: 'hub', members: membersKey(ids), since: {}, pulledAt: 0, fullAt: 0, pending: false, migratedAt: now });
+  Object.assign(state.st, { mode: 'hub', members: membersKey(ids), since: {}, rest: {}, pulledAt: 0, fullAt: 0, pending: false, migratedAt: now });
   await save(gc);
   gc.log.info('board moved to Notizen & Aufgaben', maps.length);
 }
@@ -326,42 +327,61 @@ async function applyRemoved(gc, kind, hubId) {
   await store.run(gc, 'DELETE FROM hub_notes WHERE kind = ? AND local_id = ?', [kind, map.local_id]);
 }
 
-/** notes_list of both notebooks: since the last time, or everything (full: hub ids not listed are gone there). */
+/**
+ * notes_list of both notebooks: since the last time, or everything (full: hub ids not listed are gone there). The hub answers the
+ * newest first; what a run does not get to (PAGES_MAX, CALLS_MAX) is noted in st.rest { [key]: { since, cursor } } and read by the
+ * next runs, after what is new by then.
+ */
 async function pull(gc, fam, cfg, now, budget, full) {
   const st = state.st;
   const who = actor(fam);
   if (!who) return 0;
   let n = 0;
+  let again = false; // something is left: the next run goes on
   for (const key of ['pinnwand', 'packlisten']) {
     const kind = KIND_OF[key];
-    const since = full ? null : (st.since[key] || null);
-    let cursor = null;
-    let max = st.since[key] || 0;
     const seen = new Set();
-    for (let page = 0; page < PAGES_MAX; page++) {
-      const res = await call(gc, budget, 'notes_list', who, { key, ...(since ? { since } : {}), ...(cursor ? { cursor } : {}) });
-      await store.tx(gc, async () => {
-        for (const note of Array.isArray(res.notes) ? res.notes : []) {
-          if (!note || !Number.isSafeInteger(note.id)) continue;
-          seen.add(note.id);
-          if (Number.isSafeInteger(note.updatedAt) && note.updatedAt > max) max = note.updatedAt;
-          if (kind === 'note') await applyNote(gc, fam, note); else await applyChecklist(gc, fam, cfg, note);
-          n++;
-        }
-        for (const id of Array.isArray(res.removed) ? res.removed : []) if (Number.isSafeInteger(id)) { await applyRemoved(gc, kind, id); n++; }
-      });
-      cursor = typeof res.cursor === 'string' && res.cursor ? res.cursor : null;
-      if (!cursor) break;
-    }
-    if (full && !cursor) {
+    let pages = 0;
+    /** Reads on from `cursor` → the cursor where it had to stop; null: everything read */
+    const read = async (since, cursor) => {
+      while (pages < PAGES_MAX && budget.n < CALLS_MAX) {
+        pages++;
+        const res = await call(gc, budget, 'notes_list', who, { key, ...(since ? { since } : {}), ...(cursor ? { cursor } : {}) });
+        await store.tx(gc, async () => {
+          for (const note of Array.isArray(res.notes) ? res.notes : []) {
+            if (!note || !Number.isSafeInteger(note.id)) continue;
+            seen.add(note.id);
+            // deleted in Familie while the hub answered: the hub hears it with the next run, and here it does not come back
+            if (await store.one(gc, 'SELECT 1 AS x FROM hub_gone WHERE kind = ? AND hub_id = ?', [kind, note.id])) continue;
+            if (kind === 'note') await applyNote(gc, fam, note); else await applyChecklist(gc, fam, cfg, note);
+            n++;
+          }
+          for (const id of Array.isArray(res.removed) ? res.removed : []) if (Number.isSafeInteger(id)) { await applyRemoved(gc, kind, id); n++; }
+        });
+        cursor = typeof res.cursor === 'string' && res.cursor ? res.cursor : null;
+        if (!cursor) return null;
+      }
+      return cursor;
+    };
+    const since = full ? null : (st.since[key] || null);
+    const left = full ? null : (st.rest[key] || null);
+    const stop = await read(since, null);
+    if (!pages) { again = true; continue; } // no call left: as it was, with the next run
+    let rest = null;
+    if (stop) rest = { since: left ? left.since : since, cursor: stop }; // down to where the older rest ends
+    else if (left) { const at = await read(left.since, left.cursor); if (at) rest = { since: left.since, cursor: at }; }
+    if (full && !rest) {
       const mapped = await store.all(gc, 'SELECT hub_id FROM hub_notes WHERE kind = ? AND hub_id IS NOT NULL', [kind]);
       await store.tx(gc, async () => { for (const m of mapped) if (!seen.has(m.hub_id)) { await applyRemoved(gc, kind, m.hub_id); n++; } });
     }
-    st.since[key] = max;
+    // from when this pull was asked, a little back (the hub runs on the same server, with the same clock): a change carries
+    // the time it began and may be stored after a later one. Not from the newest change seen
+    st.since[key] = Math.max(0, now - OVERLAP_MS);
+    if (rest) { st.rest[key] = rest; again = true; } else delete st.rest[key];
   }
   st.pulledAt = now;
   if (full) st.fullAt = now;
-  st.pending = false;
+  st.pending = again;
   await save(gc);
   return n;
 }
