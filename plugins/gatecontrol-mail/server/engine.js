@@ -1201,10 +1201,12 @@ async function appendSent(gc, a, rawMediaId) {
 /**
  * Search the account's server beyond the retention → created / found rows. q.text: one piece of text; q.words (the live search,
  * live.js): all of these words, each a list of its spellings; q.stale(): nobody waits any more — no further folder is opened.
+ * q.found: a list the rows go into one by one (the caller may stop waiting and keep what is there).
  */
 async function remoteSearch(gc, a, q) {
-  const found = [];
+  const found = q.found || [];
   await withAccount(gc, a, async (s, x) => {
+    if (q.stale && q.stale()) return;
     const folders = await foldersOf(gc, a);
     if (isGraph(a)) {
       for (const g of await graph.search(gc, a, q.words ? q.words.map((w) => w[0]).join(' ') : q.text)) {
@@ -1224,6 +1226,7 @@ async function remoteSearch(gc, a, q) {
       x.openPath = null;
       const known = new Set((await store.all(gc, `SELECT uid FROM messages WHERE folder_id = ? AND uid IN (${store.marks(Math.min(uids.length, 90) || 1)})`, [f.id, ...(uids.slice(0, 90).length ? uids.slice(0, 90) : [0])])).map((r) => r.uid));
       const want = uids.filter((u) => !known.has(u)).slice(0, 25);
+      if (q.stale && q.stale()) return;
       if (want.length) {
         await s.open(f.path, { readOnly: true });
         for (const e of await imap.fetchUids(s, want)) {

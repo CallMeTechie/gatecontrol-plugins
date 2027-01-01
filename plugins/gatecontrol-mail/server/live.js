@@ -271,15 +271,19 @@ async function remote(gc, userId, acc, q, groups, o) {
   // a mail server knows „ü“ and „u“ as two letters: the word as typed and a few other spellings
   const list = groups.filter((g) => !g.who).map((g) => [...new Set([g.word, ...g.forms.map((f) => words.phrasesOf(f)[0]), ...words.phrasesOf(g.forms[0])])].slice(0, SPELLINGS));
   let how = 'done';
-  const ids = new Set();
+  const found = [];
   let timer;
+  // the time is over or the person typed on: no further folder, no further question — the account's line is free for the rest
+  let over = false;
+  const stale = () => over || o.stale();
   const work = Promise.all(acc.map(async (a) => {
-    try { for (const id of await engine.remoteSearch(gc, a, { words: list, after: q.after, before: q.before, stale: o.stale })) ids.add(id); } catch { how = 'partial'; }
+    try { await engine.remoteSearch(gc, a, { words: list, after: q.after, before: q.before, stale, found }); } catch { how = 'partial'; }
   })).then(() => true);
   const through = await Promise.race([work, new Promise((res) => { timer = setTimeout(res, limits.farMs, false); })]).finally(() => clearTimeout(timer));
-  if (!through) how = 'partial';
+  if (!through) { over = true; how = 'partial'; }
   if (o.stale()) throw fail('superseded');
-  return { ids: [...ids], how };
+  // what is there by now is shown, the time being over or not
+  return { ids: [...new Set(found)], how };
 }
 
 /** The mails `ids` that pass the filters, newest first. */
