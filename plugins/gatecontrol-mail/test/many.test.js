@@ -206,6 +206,9 @@ test('single failures stay where they are and are named; a lost answer: looked u
 
 /** Anna's GMX account with `convs` conversations of `per` mails; ops: { move(n) } before each MOVE. */
 async function gmx(fn, { convs, per = 1, ops = {} }) {
+  // parts of 100 whatever the time (test/sync.test.js has the pace)
+  const was = { ...jobs.limits };
+  Object.assign(jobs.limits, { first: 100, least: 100, most: 100 });
   const world = new FakeMail();
   const handler = world.handler.bind(world);
   const calls = [];
@@ -228,7 +231,7 @@ async function gmx(fn, { convs, per = 1, ops = {} }) {
     for (let i = 0; i < 30 && (await c.db('SELECT COUNT(*) AS n FROM messages'))[0].n < convs * per; i++) await c.tick();
     const { ids } = (await c.as(ANNA)('GET', 'messages/ids', null, { box: String(acc.id) })).json;
     c.gc = host.gc;
-    await fn(c, { acc, ids, calls, host, size: (p) => world.box(USER, p).msgs.size, world });
+    try { await fn(c, { acc, ids, calls, host, size: (p) => world.box(USER, p).msgs.size, world }); } finally { Object.assign(jobs.limits, { first: was.first, least: was.least, most: was.most }); }
   });
 }
 

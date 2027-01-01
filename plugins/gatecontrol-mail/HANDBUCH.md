@@ -1,4 +1,4 @@
-<!-- version: 1.24.0 -->
+<!-- version: 1.24.1 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,12 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.24.1
+
+- **Ordner bleiben nicht mehr stehen:** Haben sich in einem Ordner auf einen Schlag mehr als 500 Mails geändert, zum Beispiel im Papierkorb nach dem Löschen sehr vieler Mails, hat Mail ihn bei manchen Anbietern nicht mehr abgeglichen. Das holt Mail jetzt von selbst nach.
+- **Langsame Anbieter:** Mail verschiebt und löscht in kleineren Gruppen und wartet länger auf die Antwort.
+- **Lehnt der Anbieter das Verschieben ab,** etwa weil das Postfach voll ist, bleiben die Mails in der Liste, und Mail sagt es.
 
 ## Neu in 1.24.0
 
