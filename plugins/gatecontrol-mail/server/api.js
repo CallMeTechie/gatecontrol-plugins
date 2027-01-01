@@ -12,7 +12,6 @@ const profile = require('./profile');
 const messages = require('./messages');
 const live = require('./live');
 const aisearch = require('./aisearch');
-const aianswer = require('./aianswer');
 const aijobs = require('./aijobs');
 const compose = require('./compose');
 const ai = require('./ai');
@@ -147,7 +146,7 @@ async function me(gc, ctx) {
   const on = await features(gc, cfg, ctx.userId);
   return {
     features: on,
-    // „Mit KI“ in the search: who gets what goes out, and the accounts whose mail may (aisearch.js, aianswer.js)
+    // „Mit KI“ in the search: who gets what goes out, and the accounts whose mail may (aisearch.js)
     ...(on.includes('aiSearch') ? { aiSearch: await aisearch.view(gc, cfg, ctx.userId) } : {}),
     // usedBytes: mail plus the bytes of events, contacts and their photos (1.2.0; only mail is cleared up)
     limits: { accountsMax: cfg.accountsMax, quotaBytes: config.quotaBytes(cfg), usedBytes: await mailstore.usage(gc, ctx.userId) + await pimstore.usage(gc, ctx.userId), retentionMonths: cfg.retentionMonths },
@@ -223,7 +222,6 @@ async function route(gc, ctx, req, seg) {
       break;
     case 'search': if (n === 1 && m === 'GET') return q.stage ? live.search(gc, ctx.userId, q) : messages.search(gc, ctx.userId, q);
       if (n === 2 && s1 === 'understand' && m === 'POST') return aisearch.understand(gc, ctx, b);
-      if (n === 2 && s1 === 'answer' && m === 'POST') return aianswer.answer(gc, ctx, b);
       if (n === 3 && s1 === 'ai' && m === 'GET') return aijobs.get(ctx.userId, s2);
       break;
     case 'threads': if (n === 2 && m === 'GET') return messages.thread(gc, ctx.userId, s1); break;

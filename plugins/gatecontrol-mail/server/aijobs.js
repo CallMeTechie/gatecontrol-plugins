@@ -1,6 +1,6 @@
 'use strict';
 
-// The questions to the AI of the search (aisearch.js, aianswer.js): one at a time per person, and an answer that takes longer
+// The questions to the AI of the search (aisearch.js): one at a time per person, and an answer that takes longer
 // than a request may wait (GateControl ends one after 30 s; a model at home needs minutes) is fetched later:
 //   POST … → the answer, or { pending: <id> }; GET search/ai/<id> → the same again. A job is its person's alone, kept in memory
 //   for KEEP_MS after it is through — neither the question nor the answer is stored or logged.

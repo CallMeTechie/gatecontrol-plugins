@@ -118,9 +118,9 @@ function todayOf(v) {
   return own && Math.abs(Date.parse(`${own}T12:00:00Z`) - Date.now()) < 2 * DAY ? own : new Date().toISOString().slice(0, 10);
 }
 
-/** For GET me: { recipients, accounts: [ids whose mail may go to the AI], answerMax } — what an app shows before anything goes out. */
+/** For GET me: { recipients, accounts: [ids whose mail may go to the AI] } — what an app shows before anything goes out. */
 async function view(gc, cfg, userId) {
-  return { recipients: await recipients(gc), accounts: (await accountsFor(gc, cfg, userId)).map((a) => a.id), answerMax: 5 };
+  return { recipients: await recipients(gc), accounts: (await accountsFor(gc, cfg, userId)).map((a) => a.id) };
 }
 
 /** POST search/understand { q, today? } → { filters, recipients } | { pending } (aijobs.js) | 409 nothing_understood when no filter comes out of it */

@@ -42,8 +42,6 @@ const STATUS = {
   superseded: 409,
   // aisearch.js: no filter came out of the sentence
   nothing_understood: 409,
-  // aianswer.js: the AI provider is another one than the person was shown — nothing was sent
-  recipients_changed: 409,
   // calendars and contacts (1.2.0)
   feature_off: 403,
   read_only: 409,
