@@ -1,4 +1,4 @@
-<!-- version: 1.20.2 -->
+<!-- version: 1.20.3 -->
 # Mail
 
 ## Was das Plugin kann
@@ -110,6 +110,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.20.3
+
+- **Nachprüfung im Hintergrund:** Nutzen mehrere Personen Mail, vergleicht Mail gespeicherte Texte einmal in Ruhe mit dem Mailserver und lädt neu, was nicht übereinstimmt. Du kannst währenddessen normal weiterarbeiten. In deinem Postfach ändert sich nichts.
 
 ## Neu in 1.20.2
 

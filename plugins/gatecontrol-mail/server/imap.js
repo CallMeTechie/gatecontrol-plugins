@@ -360,6 +360,21 @@ async function message(s, f, m, maxBytes) {
   return s.message(m.uid, { attachments: 'meta', ...(maxBytes ? { maxBytes } : {}) });
 }
 
+/** The files of mail row `m` as its structure names them: [{ name, mime, size (as encoded), base64 }] — no part is loaded */
+async function filesOf(s, f, m) {
+  await openSame(s, f, true);
+  const [x] = (await s.fetch([m.uid], { bodyStructure: true })) || [];
+  const out = [];
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    const name = (n.dispositionParameters && n.dispositionParameters.filename) || (n.parameters && n.parameters.name);
+    if (name) out.push({ name, mime: n.type, size: Number(n.size) || 0, base64: /^base64$/i.test(n.encoding || '') });
+    for (const c of n.childNodes || []) walk(c);
+  };
+  walk(x && x.bodyStructure);
+  return out;
+}
+
 async function download(s, f, m, att, maxBytes) {
   await openSame(s, f, true);
   return s.download(m.uid, att.part_id, { name: att.name, maxBytes });
@@ -374,4 +389,4 @@ async function search(s, f, q) {
 /** 1.13.1: the last sync of folder `id` this process did not write (0: none). */
 const syncedAt = (id) => synced.get(id) || 0;
 
-module.exports = { openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS };
+module.exports = { filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS };

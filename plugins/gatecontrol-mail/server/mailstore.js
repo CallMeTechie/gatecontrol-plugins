@@ -133,6 +133,13 @@ async function setBody(gc, m, b, now) {
   return bytes;
 }
 
+/** Name, type and size of an attachment of a parsed mail, as they are stored. */
+const attachmentOf = (x) => ({
+  name: clip(line(x.filename || x.name || '') || 'Anhang', 200),
+  mime: String(x.contentType || x.mime || 'application/octet-stream').toLowerCase().split(';')[0].trim().slice(0, 120) || 'application/octet-stream',
+  size: Number(x.size) || 0,
+});
+
 /**
  * The attachments of mail row `m` (from the parsed mail) — rows kept by part (their cached copy and where they went in
  * Drive stay). list: [{ partId?, remoteId?, filename, contentType, size, contentId, inline, checksum, mediaId? }]
@@ -147,8 +154,7 @@ async function setAttachments(gc, m, list, now) {
     const k = keyOf(x);
     seen.add(k);
     const old = have.find((r) => keyOf(r) === k);
-    const name = clip(line(x.filename || x.name || '') || 'Anhang', 200);
-    const mime = String(x.contentType || x.mime || 'application/octet-stream').toLowerCase().split(';')[0].trim().slice(0, 120) || 'application/octet-stream';
+    const { name, mime } = attachmentOf(x);
     const cid = x.contentId ? String(x.contentId).replace(/^<|>$/g, '').slice(0, 250) : null;
     // 1.8.0: GateControl's virus scan deleted the attachment at once (`mediaError` ERR_MEDIA_INFECTED): "Anhang entfernt"
     const gone = x.mediaError === 'ERR_MEDIA_INFECTED';
@@ -274,4 +280,4 @@ function folderHint(gc, accountId, kept, over, deep) {
   if (note) { last.set(accountId, note); gc.log.info('folders left out', accountId, note); } else last.delete(accountId);
 }
 
-module.exports = { here, setAttachment, keyFor, FOLDERS_MAX, folderHint, upsert, contact, setBody, setAttachments, dropAttachment, remove, usage, evict, summary, normId, addrList, threadOf };
+module.exports = { attachmentOf, here, setAttachment, keyFor, FOLDERS_MAX, folderHint, upsert, contact, setBody, setAttachments, dropAttachment, remove, usage, evict, summary, normId, addrList, threadOf };
