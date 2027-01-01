@@ -1,4 +1,4 @@
-<!-- version: 1.21.0 -->
+<!-- version: 1.22.0 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,13 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.22.0
+
+- **„Mit KI“ suchen:** Beschreibe in einem Satz, was du suchst, zum Beispiel „Rechnung vom Stromanbieter aus dem Sommer mit Anhang“. Die KI macht daraus Suchfilter, die du ändern oder entfernen kannst. Die Apps zeigen den Knopf nach ihrem nächsten Update, im Portal gibt es ihn noch nicht.
+- **An die KI geht nur der Satz**, dazu das heutige Datum und die Sprache. Keine Mail, keine Adresse, kein Kontoname. Sie wird nur gefragt, wenn du auf den Knopf drückst.
+- **Findet sich vom geratenen Absender nichts**, sucht die App ohne ihn weiter und sagt es dazu.
+- **Für Administratoren:** Der Schalter „KI bei der Suche“ steht unter Einstellungen › Plugins › Mail › „KI“ und ist eingeschaltet. Es gelten auch das Monatslimit und die Konten, die von der KI ausgenommen sind. Je Person sind es höchstens 20 Sätze in der Stunde.
 
 ## Neu in 1.21.0
 

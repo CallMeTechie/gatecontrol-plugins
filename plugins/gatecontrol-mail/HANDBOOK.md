@@ -1,4 +1,4 @@
-<!-- version: 1.21.0 -->
+<!-- version: 1.22.0 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,13 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.22.0
+
+- **Search “With AI”:** Describe in one sentence what you are looking for, for example “bill from the electricity company in summer with attachment”. The AI turns it into search filters you can change or remove. The apps show the button after their next update, the portal does not have it yet.
+- **Only the sentence goes to the AI**, with today's date and the language. No mail, no address, no account name. It is asked only when you press the button.
+- **If nothing is found from the guessed sender**, the app searches on without it and says so.
+- **For administrators:** The switch “AI in the search” is under Settings › Plugins › Mail › “AI” and is on. The monthly limit and accounts excluded from AI apply as well. A person can ask 20 sentences an hour at most.
 
 ## New in 1.21.0
 

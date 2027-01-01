@@ -2,6 +2,17 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.22.0
+
+„Mit KI“ in der Suche: Aus einem Satz werden Suchfilter (`server/aisearch.js`, `server/aijobs.js`, `ui/findai.js`).
+
+- `POST search/understand { q, today }` gibt Filter zurück. An die KI gehen genau der Satz, das Datum und die Sprache, das hält ein Test fest. Die Antwort wird geprüft, Unbrauchbares fällt weg.
+- `GET search?stage=…&f=<JSON>` sucht mit Auswahl: eines von mehreren Wörtern genügt, Absenderwörter gelten für Absender und Betreff.
+- Dauert die Antwort länger als 20 Sekunden (KI zu Hause), kommt `{ pending }`, abgeholt wird sie mit `GET search/ai/<id>`.
+- Funktion `aiSearch` und `me.aiSearch`: wer den Satz bekommt (`recipients`, sobald GateControl es nennt) und welche Konten erlaubt sind.
+- Schalter `ai.search` für den Administrator. Je Person läuft eine KI-Anfrage zur Zeit, höchstens 20 Sätze je Stunde, auch bei gleichzeitigen Anfragen.
+- Die Oberfläche sagt jetzt „Mailanbieter“, wo der Anbieter des Postfachs gemeint ist.
+
 ## 1.21.0
 
 Live-Suche: Treffer schon beim Tippen (`server/live.js`, `server/words.js`, `ui/find.js`).
