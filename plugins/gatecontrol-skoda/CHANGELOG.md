@@ -2,6 +2,14 @@
 
 Škoda-Fahrzeuge (MySkoda) als GateControl-Plugin – bisher fest in GateControl eingebaut.
 
+## 1.8.1
+
+- **Nicht bestätigtes „Verriegeln“ wird immer gemeldet,** auch wenn das Auto laut letzter Meldung schon verriegelt war: Es kann seitdem von
+  Hand geöffnet worden sein. Die Mitteilung sagt „nicht bestätigt“ und bittet nachzusehen. Bei allen anderen Befehlen bleibt es ohne Mitteilung.
+- Verriegelt eine Regel ein laut letzter Meldung verriegeltes Auto immer wieder, kommt diese Mitteilung höchstens alle 12 Stunden, früher nur,
+  wenn das Schloss dazwischen einen Befehl bestätigt hat. Ist das Auto laut letzter Meldung offen oder der Stand unbekannt, kommt sie wie
+  bisher bei jedem Lauf und ersetzt die vorige. Im Protokoll der Regel steht jeder Lauf.
+
 ## 1.8.0
 
 **Das Ergebnis eines Befehls steht auch im Protokoll der Regel** (GateControl ≥ 1.391.0 und Familie ≥ 1.33.0, sonst wie bisher).

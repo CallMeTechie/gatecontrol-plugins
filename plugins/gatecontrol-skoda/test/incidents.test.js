@@ -278,7 +278,7 @@ test('texts: every notification exists in German and English; without a name nev
     for (const [action, c] of Object.entries(control.COMMANDS)) {
       if (!c.expects) continue;
       const [kind, want] = c.expects;
-      for (const outcome of ['refused', 'server', 'busy', 'session', 'spin', 'state', 'unknown']) {
+      for (const outcome of ['refused', 'server', 'busy', 'session', 'spin', 'state', 'unknown', 'unconfirmed']) {
         const n = incidents.toNotification(gc, { type: 'command', vehicle_id: 1, action, kind, want, outcome }, v, [2], lang);
         assert.ok(!/note\.|\{\{/.test(n.title + n.body) && !(n.title + n.body).includes(VIN), `${lang} ${action} ${outcome}: ${n.body}`);
         assert.ok(n.title.length <= 120 && n.body.length <= 1000);
@@ -368,7 +368,7 @@ test('the car reported the wanted state before the command: not confirmed by it;
   assert.deepEqual(told().map((n) => [n.topic, n.users]), [['command_failed', [ADA.id, BOB.id]]]);
 }));
 
-test('nothing new until the end: unknown in the log; a notification only when the last known state is not the wanted one', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told }) => {
+test('nothing new until the end: unknown in the log; locking is told also when the car was locked already, with words of its own', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told }) => {
   const end = async (n) => {
     assert.equal((await ruleRun(host, id, RUN(n))).pending, true);
     clock.add(1 * MIN);
@@ -378,15 +378,18 @@ test('nothing new until the end: unknown in the log; a notification only when th
     await host.tick();
     await host.tick();
     assert.deepEqual([host.actionReports.length, host.actionReports[n - 1].result], [n, 'unknown']);
-    clock.add(10 * MIN);
+    clock.add(13 * 60 * MIN); // past AGAIN_MS
   };
   // it was locked already
   car.lock(true);
   clock.add(20 * MIN);
   await sync();
   await end(1);
-  assert.deepEqual(told(), []);
-  // wanted, but the report has no time
+  assert.equal(told().length, 1);
+  assert.deepEqual([told()[0].title, told()[0].users, told()[0].priority], ['Befehl ans Auto nicht bestätigt', [ADA.id, BOB.id], 'high']);
+  assert.equal(told()[0].body, 'Elroq: Das Auto hat „Verriegeln“ nicht bestätigt. Laut letzter Meldung ist es verriegelt, die ist aber älter als der Befehl. Bitte sieh nach, ob es wirklich zu ist.');
+  assert.doesNotMatch(told()[0].title + told()[0].body, /geklappt|fehlgeschlagen/);
+  // locked, but the report has no time
   delete fx.status.carCapturedTimestamp;
   const health = fx.health.capturedAt;
   try {
@@ -394,19 +397,84 @@ test('nothing new until the end: unknown in the log; a notification only when th
     fx.health.capturedAt = new Date(clock.now() + 2 * MIN).toISOString();
     await sync();
     await end(2);
-    assert.deepEqual(told(), []);
+    assert.equal(told().length, 2);
     // the lock unknown
     delete fx.status.overall.locked;
     await sync();
     await end(3);
-    assert.deepEqual(told().map((n) => n.title), ['Befehl ans Auto nicht bestätigt']);
+    assert.equal(told().length, 3);
+    assert.match(told()[2].body, /ist nicht bekannt/);
   } finally { fx.health.capturedAt = health; }
-  // open before and after
-  car.lock(false);
+}));
+
+test('everything but locking: quiet when the last known state was the wanted one; a vehicle that is gone as well', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, id, told, command, vehicleId }) => {
+  // reported unlocked and climate off long before
+  clock.add(20 * MIN);
+  for (const [n, run] of [[1, () => ruleRun(host, id, RUN(1), 'off')], [2, () => ruleRun(host, id.replace('lock', 'climate'), RUN(2), 'off')]]) {
+    await run();
+    clock.add(11 * MIN);
+    await host.tick();
+    assert.deepEqual([host.actionReports.length, host.actionReports[n - 1].result], [n, 'unknown']);
+  }
+  await command(ADA, 'unlock');
+  clock.add(11 * MIN);
+  await host.tick();
+  await ruleRun(host, id, RUN(3));
+  await host.gc.db.run('DELETE FROM vehicles WHERE id = ?', [vehicleId]);
+  clock.add(11 * MIN);
+  await host.tick();
+  assert.equal(host.actionReports[2].result, 'unknown');
+  assert.deepEqual(told(), []);
+}));
+
+test('a rule that locks again and again: one notification while the car was last known as locked, again after a confirmed lock or 12 hours; every time while it was open; a person each time', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told, command, restart }) => {
+  car.lock(true);
   clock.add(20 * MIN);
   await sync();
-  await end(4);
-  assert.equal(told().length, 2);
+  let n = 0;
+  const hex = () => String(n += 1).padStart(32, '0');
+  const unheard = async () => { await ruleRun(host, id, hex()); clock.add(11 * MIN); await host.tick(); await host.tick(); clock.add(10 * MIN); };
+  for (let i = 0; i < 6; i++) await unheard();
+  await restart();
+  await unheard();
+  assert.equal(told().length, 1);
+  assert.deepEqual(host.actionReports.map((x) => x.result), Array(7).fill('unknown'), 'the log has every run');
+  // a person's own command is theirs: told once each
+  for (let i = 1; i <= 2; i++) {
+    await command(BOB, 'lock');
+    clock.add(11 * MIN);
+    await host.tick();
+    await host.tick();
+    assert.equal(told().length, 1 + i);
+    assert.deepEqual(told().at(-1).users, [BOB.id]);
+    clock.add(10 * MIN);
+  }
+  await unheard();
+  assert.equal(told().length, 3);
+  // confirmed in between: news again
+  await ruleRun(host, id, hex());
+  clock.add(1 * MIN);
+  car.lock(true);
+  await sync();
+  assert.equal(host.actionReports.at(-1).result, 'ok');
+  clock.add(20 * MIN);
+  await unheard();
+  assert.equal(told().length, 4);
+  await unheard();
+  assert.equal(told().length, 4);
+  clock.add(12 * 60 * MIN);
+  await unheard();
+  assert.equal(told().length, 5, 'after 12 hours');
+  // last known as open: every run, each replaces the one before
+  car.lock(false);
+  await sync();
+  clock.add(20 * MIN);
+  for (let i = 1; i <= 3; i++) {
+    await unheard();
+    assert.equal(told().length, 5 + i);
+  }
+  for (const x of told().slice(5)) assert.match(x.body, /ist nicht bekannt/);
+  assert.equal(new Set(told().map((x) => x.collapseKey)).size, 1);
 }));
 
 test('the vehicle\'s clock a little behind still counts as after the command', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id }) => {
@@ -443,5 +511,5 @@ test('the wanted state reported long after the command: unknown, somebody may ha
   assert.deepEqual(host.actionReports, []);
   await host.tick();
   assert.deepEqual(host.actionReports.map((x) => x.result), ['unknown']);
-  assert.deepEqual(told(), []);
+  assert.deepEqual(told().map((n) => n.title), ['Befehl ans Auto nicht bestätigt']);
 }));

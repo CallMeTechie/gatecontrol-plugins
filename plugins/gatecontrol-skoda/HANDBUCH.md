@@ -1,4 +1,4 @@
-<!-- version: 1.8.0 -->
+<!-- version: 1.8.1 -->
 # Fahrzeuge
 
 ## Was das Plugin kann
@@ -37,7 +37,7 @@ Passwort, S-PIN und Sitzung werden verschlüsselt gespeichert und nur für die A
 Škoda nimmt einen Befehl sofort an. Ob das Auto ihn ausgeführt hat, zeigt erst der Zustand, den es danach meldet. Das Plugin sieht deshalb nach und schickt dir eine Mitteilung:
 
 - **„Befehl ans Auto hat nicht geklappt“:** Škoda hat den Befehl nachträglich abgelehnt, oder das Auto meldet danach noch den alten Zustand.
-- **„Befehl ans Auto nicht bestätigt“:** Nach zehn Minuten ist nicht klar, ob es geklappt hat. Sieh am Auto oder in der MySkoda-App nach. War das Auto laut letzter Meldung schon im gewünschten Zustand, kommt keine Mitteilung.
+- **„Befehl ans Auto nicht bestätigt“:** Nach zehn Minuten ist nicht klar, ob es geklappt hat. Sieh am Auto oder in der MySkoda-App nach. War das Auto laut letzter Meldung schon im gewünschten Zustand, kommt keine Mitteilung. Ausnahme ist „Verriegeln“: Das meldet das Plugin immer, denn jemand kann das Auto seitdem von Hand geöffnet haben.
 - **„Škoda hat die S-PIN abgelehnt“:** Ver- und Entriegeln ist gesperrt, bis die richtige S-PIN eingetragen ist. Das Plugin versucht es nicht noch einmal, denn mehrere falsche S-PINs sperren das Konto bei Škoda.
 - **„Škoda-Konto ist abgemeldet“:** Das Plugin kann das Auto nicht mehr abfragen oder steuern, bis sich das Konto neu anmeldet.
 
@@ -79,6 +79,10 @@ Ohne Parkposition erkennt das Plugin keine Fahrt. Meldet Škoda die Position, ab
 
 **Die Karte zeigt nur eine gestrichelte Linie.**
 Der Kilometerstand passt nicht zum berechneten Weg (Umweg, Zwischenstopps), oder der Routendienst hat keinen Weg gefunden.
+
+## Neu in 1.8.1
+
+- **„Verriegeln“ nicht bestätigt:** Du bekommst jetzt auch dann eine Mitteilung, wenn das Auto laut letzter Meldung schon verriegelt war. Sieh dann nach, ob es wirklich zu ist. Verriegelt eine Regel sehr oft, kommt diese Mitteilung höchstens alle 12 Stunden. War das Auto laut letzter Meldung offen, kommt sie weiterhin jedes Mal.
 
 ## Neu in 1.8.0
 

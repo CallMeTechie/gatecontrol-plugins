@@ -18,7 +18,10 @@
 //   - is the wanted one, reported within DECIDE_MS after the command   → confirmed, nothing is sent
 //   - is the other one, reported by the vehicle SETTLE_MS … DECIDE_MS after the command → 'state' (failed)
 //   - has not told either way after DECIDE_MS                        → 'unknown' ("not confirmed"); when the last known
-//     state is the wanted one all the same (the car was locked already) without a notification: nothing is wrong to look at
+//     state is the wanted one all the same (the climate was on already) 'quiet': no notification, nothing is wrong to look at
+//   - but locking (1.8.1): 'unconfirmed', told as well — somebody may have opened the car by hand since that last report.
+//     A rule that locks again and again tells this once in AGAIN_MS (or after a command the lock confirmed); a car last
+//     known as open stays 'unknown' and is told for every run
 // An older report says nothing about the command: the car may have been opened since. Nor does a later one: somebody may
 // have locked it by hand.
 // A command another plugin ran (a rule, GateControl ≥ 1.391.0: runId) is answered as `pending`, and how it ended is reported
@@ -39,6 +42,7 @@ const CHECK_MS = 4 * MIN;      // still open: read the state once more (service.
 const DECIDE_MS = 10 * MIN;    // later the state may have changed for another reason (climate ran out, somebody unlocked)
 const STALE_MS = 2 * 60 * MIN; // nobody needs it any more (GateControl was off, notifications refused)
 const KEEP_MS = 24 * 60 * MIN;
+const AGAIN_MS = 12 * 60 * MIN; // less than KEEP_MS; a rule of every evening is told every evening
 // Familie tells the owner of a rule itself when a step failed right away (its topic rule_failed)
 const TELLS_RULE_OWNER = 'gatecontrol-familie';
 
@@ -159,8 +163,12 @@ async function onSynced(gc, accountId, startedAt) {
     for (const row of open) {
       const v = await store.getVehicle(gc, row.vehicle_id);
       const j = v ? judge(row, v.state) : 'gone';
-      if (j === 'gone') await endSilently(gc, row);
-      else if (j === 'confirmed' && row.run_id) await run(gc, "UPDATE incidents SET outcome = 'confirmed', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
+      if (j === 'gone') { await endSilently(gc, row); continue; }
+      if (j === 'confirmed') {
+        // an unconfirmed one from now on is news again
+        await run(gc, "UPDATE incidents SET outcome = 'quiet' WHERE vehicle_id = ? AND kind = ? AND outcome = 'unconfirmed' AND told_at IS NOT NULL", [row.vehicle_id, row.kind]);
+      }
+      if (j === 'confirmed' && row.run_id) await run(gc, "UPDATE incidents SET outcome = 'confirmed', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
       else if (j === 'confirmed') await run(gc, 'DELETE FROM incidents WHERE id = ? AND outcome IS NULL', [row.id]);
       else if (j) await run(gc, 'UPDATE incidents SET outcome = ? WHERE id = ? AND outcome IS NULL', [j, row.id]);
       else if (!row.checked && startedAt - row.at >= CHECK_MS - MIN) await run(gc, 'UPDATE incidents SET checked = 1 WHERE id = ?', [row.id]);
@@ -169,20 +177,30 @@ async function onSynced(gc, accountId, startedAt) {
   await flush(gc);
 }
 
-/** How it ended is not known, and nobody has to look: no notification, 'unknown' for a rule that waits. */
+/** How it ended is not known, and nobody is told: 'unknown' only for a rule that waits. */
 function endSilently(gc, row) {
-  return run(gc, "UPDATE incidents SET outcome = 'unknown', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
+  return run(gc, "UPDATE incidents SET outcome = 'quiet', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
 }
 
-/** Is a command nobody confirmed worth a notification? Not when the vehicle's last known state is the wanted one all the same. */
-const worthTelling = (row, v) => reported(v.state, row.kind).state !== row.want;
+/** What a command nobody confirmed is called: 'unknown' | 'unconfirmed' (locking, the car was locked already) → told; 'quiet' → not. */
+function worthTelling(row, v) {
+  if (reported(v.state, row.kind).state !== row.want) return 'unknown';
+  return row.action === 'lock' ? 'unconfirmed' : 'quiet';
+}
+
+/** Did a rule's locking end 'unconfirmed' a short while ago? The owners know then. Open or unknown ('unknown') is told every time. */
+async function toldBefore(gc, row, outcome, now) {
+  if (!row.automation || outcome !== 'unconfirmed') return false;
+  return (await all(gc, "SELECT id FROM incidents WHERE type = 'command' AND automation = 1 AND vehicle_id = ? AND action = 'lock' AND outcome = ? AND at > ? LIMIT 1", [row.vehicle_id, outcome, now - AGAIN_MS])).length > 0;
+}
 
 /** DECIDE_MS are over: not confirmed. */
 async function decide(gc, now) {
   for (const row of await all(gc, "SELECT * FROM incidents WHERE type = 'command' AND outcome IS NULL AND at <= ?", [now - DECIDE_MS])) {
     const v = await store.getVehicle(gc, row.vehicle_id);
-    if (!v || !worthTelling(row, v)) await endSilently(gc, row);
-    else await run(gc, "UPDATE incidents SET outcome = 'unknown' WHERE id = ? AND outcome IS NULL", [row.id]);
+    const outcome = v ? worthTelling(row, v) : 'quiet';
+    if (outcome === 'quiet' || await toldBefore(gc, row, outcome, now)) await endSilently(gc, row);
+    else await run(gc, 'UPDATE incidents SET outcome = ? WHERE id = ? AND outcome IS NULL', [outcome, row.id]);
   }
 }
 
@@ -252,12 +270,12 @@ function toNotification(gc, row, vehicle, users, lang) {
   if (row.type === 'spin') {
     return { ...base, topic: 'spin_rejected', title: t(lang, 'note.spin_title'), body: t(lang, 'note.spin_body', p), priority, collapseKey: `spin:${row.account_id}`, ttl: 24 * 3600 };
   }
-  const unknown = row.outcome === 'unknown';
+  const unknown = row.outcome === 'unknown' || row.outcome === 'unconfirmed';
   const why = row.outcome === 'state' ? `note.why_state_${row.kind}_${row.want}` : `note.why_${row.outcome}`;
   return {
     ...base, topic: 'command_failed', priority, collapseKey: `command:${row.vehicle_id}:${row.kind}`, ttl: 6 * 3600,
     title: t(lang, unknown ? 'note.unknown_title' : 'note.failed_title'),
-    body: unknown ? t(lang, 'note.unknown_body', p) : `${t(lang, 'note.failed_body', p)} ${t(lang, why)}`,
+    body: unknown ? t(lang, `note.${row.outcome}_body`, p) : `${t(lang, 'note.failed_body', p)} ${t(lang, why)}`,
   };
 }
 
@@ -270,7 +288,7 @@ function reasonOf(row, lang) {
 /** Tell GateControl how the commands of other plugins ended. What cannot be reported now is tried again by the next tick. */
 async function reportRuns(gc, lang) {
   for (const row of await all(gc, 'SELECT * FROM incidents WHERE run_id IS NOT NULL AND outcome IS NOT NULL ORDER BY id')) {
-    const failed = !['confirmed', 'unknown', 'replaced'].includes(row.outcome);
+    const failed = !['confirmed', 'unknown', 'unconfirmed', 'quiet', 'replaced'].includes(row.outcome);
     try {
       if (gc.actions && typeof gc.actions.report === 'function' && Date.now() - row.at <= STALE_MS) {
         await gc.actions.report({
@@ -326,6 +344,6 @@ async function tick(gc) {
 }
 
 module.exports = {
-  SETTLE_MS, CLOCK_MS, CHECK_MS, DECIDE_MS, STALE_MS,
+  SETTLE_MS, CLOCK_MS, CHECK_MS, DECIDE_MS, STALE_MS, AGAIN_MS,
   begin, accepted, answered, failedLate, spinRejected, onSynced, accountsToCheck, checkAccounts, tick, flush, judge, outcomeOf, toNotification,
 };
