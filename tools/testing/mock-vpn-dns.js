@@ -195,7 +195,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
     service: cfg.service || 'filtering',
     internalDns: cfg.internalDns !== false,
     homes: [],             // what the home networks hold (level 4): [{ gateway, gateways, configured, enabled, profiles }]
-    grants: [], grantId: 0, dangerUnknown: false,
+    grants: [], grantId: 0, dangerUnknown: false, dangerous: [],
     internet: { pause: new Map(), extend: new Map() },   // "Internet pausieren" / "Zeit verlängern": userId → until (ms)
     foreignDnsError: cfg.foreignDnsError || null,
     foreignSince: Date.now(),
@@ -632,7 +632,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
   /** services/vpnDnsPages.js */
   function pagesApi() {
     const SUFFIX = ['com', 'de', 'co.uk', 'github.io', 'example', 'org', 'net'];
-    const dangerous = (d) => ['malware.example', 'phish.example'].some((x) => d === x || d.endsWith('.' + x));
+    const dangerous = (d) => ['malware.example', 'phish.example', ...state.dangerous].some((x) => d === x || d.endsWith('.' + x));
     const on = () => perms.vpnDnsPages === true && getSettings().pages.allow;
     const needPages = () => { if (perms.vpnDnsPages !== true) throw hostError('ERR_VPN_DNS_DENIED', 'this plugin has no vpnDnsPages permission'); };
     const needOn = () => { if (!on()) throw hostError('ERR_PAGES_OFF', 'switched off'); };

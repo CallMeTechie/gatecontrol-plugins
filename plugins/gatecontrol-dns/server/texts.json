@@ -664,7 +664,7 @@
     "pg.sent": "Deine Eltern haben deine Frage bekommen.",
     "pg.inbox": "{{name}} fragt nach einer Seite",
     "pg.open": "offen",
-    "pg.inbox_row": "um {{time}} Uhr, {{device}} · gesperrt durch: {{list}}",
+    "pg.inbox_row": "um {{time}} Uhr, {{device}}",
     "pg.deny": "Ablehnen",
     "pg.inbox_hint": "Zeiten und „Internet pausiert“ gelten weiter, auch für diese Seite. Du siehst nur diese eine Adresse, nicht was {{name}} sonst aufruft.",
     "pg.children": "Seiten für deine Kinder",
@@ -693,7 +693,11 @@
     "se.children": "Kinder dürfen den Schutz selbst unterbrechen",
     "se.children_hint": "Aus: Nur ihre Eltern dürfen das. Eingeschaltet könnten Kinder den ganzen Schutz und ihre Zeiten abschalten, statt zu fragen.",
     "pf.pages_switch": "Mitglieder dürfen einzelne Seiten für kurze Zeit erlauben",
-    "pf.pages_switch_hint": "Nur für die eigenen Geräte. Kinder fragen ihre Eltern."
+    "pf.pages_switch_hint": "Nur für die eigenen Geräte. Kinder fragen ihre Eltern.",
+    "pg.blocked_by": "gesperrt durch: {{list}}",
+    "notify.ask_body_plain": "{{domain}} · {{device}}",
+    "pg.inbox_danger": "Diese Seite ist als gefährlich gemeldet. Solche Seiten stehlen oft Passwörter oder Kontodaten. Deshalb lässt sie sich nicht erlauben.",
+    "pg.wait": "Ob die Seite gefährlich ist, lässt sich gerade nicht prüfen. Versuch es gleich noch einmal."
   },
   "en": {
     "common.loading": "Loading …",
@@ -1360,7 +1364,7 @@
     "pg.sent": "Your parents have received your question.",
     "pg.inbox": "{{name}} asks for a page",
     "pg.open": "open",
-    "pg.inbox_row": "at {{time}}, {{device}} · blocked by: {{list}}",
+    "pg.inbox_row": "at {{time}}, {{device}}",
     "pg.deny": "Refuse",
     "pg.inbox_hint": "Times and “internet paused” go on, for this page too. You only see this one address, not what else {{name}} opens.",
     "pg.children": "Pages for your children",
@@ -1389,6 +1393,10 @@
     "se.children": "Children may suspend the protection themselves",
     "se.children_hint": "Off: only their parents may. Switched on, children could switch off the whole protection and their times instead of asking.",
     "pf.pages_switch": "Members may allow single pages for a short time",
-    "pf.pages_switch_hint": "Only for their own devices. Children ask their parents."
+    "pf.pages_switch_hint": "Only for their own devices. Children ask their parents.",
+    "pg.blocked_by": "blocked by: {{list}}",
+    "notify.ask_body_plain": "{{domain}} · {{device}}",
+    "pg.inbox_danger": "This page is reported as dangerous. Such pages often steal passwords or account data. That is why it cannot be allowed.",
+    "pg.wait": "Whether the page is dangerous cannot be checked right now. Try again in a moment."
   }
 }

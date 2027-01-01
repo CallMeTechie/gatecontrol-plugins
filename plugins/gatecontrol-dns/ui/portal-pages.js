@@ -124,13 +124,19 @@
     if (pg.recent && ui.recent) {
       c.appendChild(ui.recent.length ? el('div', { class: 'rows' }, ui.recent.map(function (e) {
         var b;
-        if (e.asked === 'open') b = [tag(T('pg.state_open'), 'warn')];
+        if (!e.danger && isOpen(e.domain, ui.peerId)) b = [tag(T('pg.state_allowed'), 'good')];
+        else if (e.asked === 'open') b = [tag(T('pg.state_open'), 'warn')];
         else if (e.danger) b = [tag(T('pg.dangerous'), 'crit'), btn(T(e.can === 'danger' ? 'pg.anyway' : 'pg.why'), 'btn-sm', function () { open(e.domain, ui.peerId, e.can); })];
         else b = e.can === 'allow' || e.can === 'ask' ? [btn(T(e.can === 'ask' ? 'pg.ask' : 'pg.allow'), 'btn-sm', function () { open(e.domain, ui.peerId, e.can); })] : null;
         return row(e.domain, ago(e.agoSeconds) + ' · ' + listName(e.list), b);
       })) : hint(T('pg.none')));
     }
     c.appendChild(enter(function () { return ui.peerId; }, T(pg.recent ? 'pg.enter' : 'pg.enter_only')));
+  }
+
+  /** Is the page (or one above it) open on this device already? */
+  function isOpen(domain, peerId) {
+    return hooks.status().pages.running.some(function (g) { return g.peerId === peerId && (domain === g.domain || domain.slice(-g.domain.length - 1) === '.' + g.domain); });
   }
 
   function runningRow(g, showBy) {
@@ -170,10 +176,11 @@
       var f = defaultFor(pg);
       c.appendChild(el('section', { class: 'card' }, [
         head('bell', T('pg.inbox', { name: a.name }), tag(T('pg.open'), 'warn')),
-        el('div', { class: 'rows' }, [row(a.domain, T('pg.inbox_row', { time: D.clock(a.at), device: a.device ? a.device.name : '–', list: listName(a.list) }))]),
+        el('div', { class: 'rows' }, [row(a.domain, T('pg.inbox_row', { time: D.clock(a.at), device: a.device ? a.device.name : '–' }) + (a.list ? ' · ' + T('pg.blocked_by', { list: listName(a.list) }) : ''), a.danger ? [tag(T('pg.dangerous'), 'crit')] : null)]),
+        a.danger ? D.banner('crit', 'warn', T('pg.danger_title'), T('pg.inbox_danger')) : (a.can === 'allow' ? null : hint(T(a.can === 'wait' ? 'pg.wait' : 'error.page_always_blocked'))),
         el('div', { class: 'btns' }, [
-          select(longs(pg), f, T('pg.how_long'), function (v) { f = forValue(v); }),
-          btn(T('pg.allow'), 'btn-primary', function (ev) { act(ev.currentTarget, 'pages/answer', { id: a.id, allow: true, for: f }); }, 'check'),
+          a.can !== 'allow' ? null : select(longs(pg), f, T('pg.how_long'), function (v) { f = forValue(v); }),
+          a.can !== 'allow' ? null : btn(T('pg.allow'), 'btn-primary', function (ev) { act(ev.currentTarget, 'pages/answer', { id: a.id, allow: true, for: f }); }, 'check'),
           btn(T('pg.deny'), '', function (ev) { act(ev.currentTarget, 'pages/answer', { id: a.id, allow: false }); }),
         ]),
         hint(T('pg.inbox_hint', { name: a.name })),

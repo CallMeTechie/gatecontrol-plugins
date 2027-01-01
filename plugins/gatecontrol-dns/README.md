@@ -111,7 +111,9 @@ Plugin älter. Dann nichts anzeigen. Sonst:
 
 * `mode`: `"allow"` (selbst erlauben) | `"ask"` (Kind: fragen) | `null` mit `reason` `admins_only` | `profile` | `children` | `not_filtered` |
   `no_device`. `danger: true`: Admin, darf für das eigene Gerät auch eine als gefährlich gemeldete Seite öffnen (nach Warnung).
-* `asks`: eigene Fragen von heute, `inbox`: offene Fragen der Kinder (nur Eltern). Eine Frage: `{ id, domain, list, state: "open" | "allowed" |
+* `asks`: eigene Fragen von heute, `inbox`: offene Fragen der Kinder (nur Eltern), jede mit `can` (`allow` \| `no` \| `wait`) und `danger`. Nur bei
+  `can: "allow"` „Erlauben“ anbieten; `danger: true` deutlich als gefährlich zeigen, auch Admins erlauben sie nicht für andere. `list` kann `null` sein:
+  dann „gesperrt durch“ weglassen. Eine Frage: `{ id, domain, list, state: "open" | "allowed" |
   "denied" | "expired", at, expiresAt, device: { peerId, name } | null, userId, name, by: { userId, name } | null, until }`.
 
 | Aufruf | Antwort |

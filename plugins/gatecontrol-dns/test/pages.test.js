@@ -160,6 +160,24 @@ describe('a child asks', () => {
     assert.ok(Math.abs(Date.parse(s.host.vpnDns.grants[0].until ? new Date(s.host.vpnDns.grants[0].until).toISOString() : 0) - Date.now() - 3600000) < 5000);
   });
 
+  it('a page that became dangerous after the question: shown as such, nobody can allow it; an unknown list is not named', async () => {
+    s = await start({ vpnDns: { test: () => ({ action: 'allow', reason: 'default' }) } });
+    const id = (await ask()).ask.id;
+    assert.equal(sent('page_ask')[0].body, `${PAGE} · Leas Handy`);
+    const inbox = async (u) => (await s.portal(u, 'GET', 'status')).pages.inbox.map((a) => [a.can, a.danger, a.list]);
+    assert.deepEqual(await inbox(MARC), [['allow', false, null]]);
+    s.host.vpnDns.dangerUnknown = true;
+    assert.deepEqual(await inbox(MARC), [['wait', false, null]]);
+    s.host.vpnDns.dangerUnknown = false;
+    s.host.vpnDns.dangerous = [PAGE];
+    assert.deepEqual(await inbox(MARC), [['no', true, null]]);
+    assert.deepEqual(code(await s.portal(MARC, 'POST', 'pages/answer', { id, allow: true })), [403, 'page_dangerous']);
+    await press(MARC.id, sent('page_ask')[0], 'page_allow');
+    assert.ok(/gefährlich/.test(sent('page_answer')[0].body));
+    assert.deepEqual(s.grants(), []);
+    assert.equal((await s.portal(MARC, 'POST', 'pages/answer', { id, allow: false })).ask.state, 'denied');
+  });
+
   it('only a parent answers, also by a forged button; nothing by a wrong id', async () => {
     s = await start();
     const id = (await ask()).ask.id;

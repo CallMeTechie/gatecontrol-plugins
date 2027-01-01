@@ -143,7 +143,7 @@ async function asked(gc, t, a, { child, device, parents }) {
     await send(gc, {
       topic: 'page_ask', users, collapseKey: 'dns-ask-' + a.id, priority: 'high', ttl: Math.round((a.expiresAt - Date.now()) / 1000),
       title: t(lang, 'notify.ask_title', { name: child }),
-      body: t(lang, 'notify.ask_body', { domain: a.domain, device, list: a.list ? t(lang, 'list.' + a.list) : '–' }),
+      body: a.list ? t(lang, 'notify.ask_body', { domain: a.domain, device, list: t(lang, 'list.' + a.list) }) : t(lang, 'notify.ask_body_plain', { domain: a.domain, device }),
       data: {
         dns: { ask: a.id },
         actions: [{ type: 'callback', id: 'page_allow', label: t(lang, 'notify.ask_allow') }, { type: 'callback', id: 'page_deny', label: t(lang, 'notify.ask_deny') }, { id: 'open', type: 'open_app_route', target: 'plg-gatecontrol-dns', label: t(lang, 'notify.ask_open') }],

@@ -190,6 +190,13 @@ async function view(gc, c, user, settings) {
     danger: g.danger, by: g.by, byMe: !!(g.by && g.by.userId === user.id),
   }));
   const asks = (await readAsks(gc)).list;
+  /** An open question as the parents see it: the page may have become dangerous or always blocked since it was asked. */
+  const question = async (a) => {
+    let can = 'wait';
+    try { const p = await gc.vpnDns.checkPage(a.domain, { peerId: a.peerId }); can = p.danger === null ? 'wait' : (p.danger ? 'danger' : (p.denied && c.actor.role !== 'admin' ? 'no' : 'allow')); } catch { /* not to be told right now: nothing is offered */ }
+    // nobody opens a dangerous page for somebody else, not even an administrator
+    return { ...askView(a, c.devices), danger: can === 'danger', can: can === 'danger' ? 'no' : can };
+  };
   const children = new Map();
   for (const d of kids) {
     if (!children.has(d.user.id)) children.set(d.user.id, { userId: d.user.id, name: d.user.name, devices: [], running: [] });
@@ -200,7 +207,7 @@ async function view(gc, c, user, settings) {
     mode: m.mode, reason: m.reason, recent: on.recent && own.length > 0, choices: choices(c.actor, c.cfg), danger: c.actor.role === 'admin',
     running: running(new Set((c.own ? [c.own] : c.mine).map((d) => d.peerId))),
     asks: asks.filter((a) => a.userId === user.id).map((a) => askView(a, c.devices)),
-    inbox: asks.filter((a) => a.state === 'open' && children.has(a.userId)).map((a) => askView(a, c.devices)),
+    inbox: await Promise.all(asks.filter((a) => a.state === 'open' && children.has(a.userId)).map(question)),
     children: [...children.values()].sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
