@@ -232,3 +232,28 @@ test('the change log after a backup was put in: a device that was ahead of it is
     assert.deepEqual([(await ask(last + 20))[0], (await ask(now + 5))[0], (await ask(now))[0], (await ask(last))[0]], [true, true, undefined, undefined]);
   });
 });
+
+test('a backup was put in: another word for the apps each time, the same otherwise, in both answers', async () => {
+  await withHost({}, async (host, c) => {
+    const anna = c.as(ANNA);
+    await c.area(ANNA, 'mine');
+    const both = async () => { const [m, o] = [(await anna('GET', 'me')).json, (await anna('GET', 'offline')).json]; assert.ok('restored' in m && Array.isArray(o.items)); assert.equal(m.restored, o.restored); return m.restored; };
+    assert.equal(await both(), null);
+    const put = (lo, hi) => store.run(host.gc, 'INSERT INTO changes_gaps (lo, hi) VALUES (?, ?)', [lo, hi]);
+    await put(5, 1000000);
+    const [x, y] = await Promise.all([anna('GET', 'me'), anna('GET', 'me')]);
+    assert.equal(x.json.restored, y.json.restored, 'two at once');
+    const one = await both();
+    assert.match(one, /^[0-9a-f]{16}$/);
+    const mine = await c.area(ANNA, 'mine');
+    await c.put(ANNA, mine.rootId, 'a.txt', 'a');
+    assert.equal(await both(), one, 'nothing else changes it');
+    await put(1000001, 2000000);
+    const two = await both();
+    assert.notEqual(two, one);
+    // the same older backup once more: its gaps are the old ones and a new one
+    await store.run(host.gc, 'DELETE FROM changes_gaps WHERE hi = 2000000');
+    await put(1000001, 3000000);
+    assert.ok(![one, two, null].includes(await both()));
+  });
+});

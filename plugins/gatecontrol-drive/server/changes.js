@@ -5,6 +5,7 @@
 // After every request that changed something the readers of those areas get the live event 'changed'
 // { areas, seq } (gc.events) and fetch at once.
 
+const crypto = require('node:crypto');
 const store = require('./store');
 const areas = require('./areas');
 const nodes = require('./nodes');
@@ -50,6 +51,24 @@ async function since(ctx, q) {
   return { changes: out, next: page.length ? page[page.length - 1].seq : end, more: rows.length > limit, ...reset };
 }
 
+const SECRET = 'restored.secret';
+/**
+ * For apps that do not read the log: a word that is another one after every backup that was put in, and stays the same otherwise (null:
+ * never one). It says nothing else, above all not when: made of the gaps, with a secret of this Drive.
+ */
+async function restored(gc) {
+  const gaps = await store.all(gc, 'SELECT lo, hi FROM changes_gaps ORDER BY rowid');
+  if (!gaps.length) return null;
+  let secret = await gc.storage.get(SECRET);
+  if (typeof secret !== 'string') {
+    // two requests at once: the first one's counts for both
+    making ||= (async () => { const s = crypto.randomBytes(32).toString('hex'); await gc.storage.set(SECRET, s); return s; })().finally(() => { making = null; });
+    secret = await making;
+  }
+  return crypto.createHmac('sha256', secret).update(JSON.stringify(gaps)).digest('hex').slice(0, 16);
+}
+let making = null;
+
 /** The live event to the readers of the areas `ids` (best effort; never fails the request). */
 async function announce(gc, ids, settings) {
   if (!ids || !ids.size || typeof (gc.events && gc.events.emit) !== 'function') return;
@@ -75,4 +94,4 @@ async function announce(gc, ids, settings) {
   }
 }
 
-module.exports = { since, latest, announce };
+module.exports = { restored, since, latest, announce };

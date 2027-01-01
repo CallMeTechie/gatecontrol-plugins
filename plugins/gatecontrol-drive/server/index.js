@@ -251,6 +251,8 @@ async function me(ctx) {
     licence: { valid: ctx.licence.valid, tier: ctx.licence.tier },
     areas: await insights.decorate(ctx, list.map((v) => areaView(ctx, v))),
     latest: await changes.latest(ctx.gc),
+    // since 1.37.5: another value after every backup that was put in (changes.js)
+    restored: await changes.restored(ctx.gc),
     settings: {
       versionsDays: ctx.settings.versionsDays, versionsMax: ctx.settings.versionsMax, trashDays: ctx.settings.trashDays, parentsView: ctx.settings.parentsView, scanFormat: ctx.settings.scanFormat,
       // since 1.14.0: "Original-Scan behalten" — the default of the switch when a scan becomes a document
@@ -428,7 +430,7 @@ async function route(ctx, req, seg) {
   if (a === 'search' && seg.length === 1 && m === 'GET') return ok(await nodes.search(ctx, q.q, q.area ? String(q.area) : null, q.media));
   // the start of Drive (1.18.0)
   if (a === 'overview' && seg.length === 1 && m === 'GET') return ok(await overview.get(ctx));
-  if (a === 'offline' && seg.length === 1 && m === 'GET') return ok(await homecache.pins(ctx));
+  if (a === 'offline' && seg.length === 1 && m === 'GET') { const restored = await changes.restored(ctx.gc); return ok({ restored, ...(await homecache.pins(ctx)) }); } // read before the list
   if (a === 'nodes') {
     if (seg.length === 1 && m === 'POST') return ok({ node: await nodes.mkdir(ctx, body) });
     if (b === 'by-path' && seg.length === 2 && m === 'GET') return ok({ node: await nodes.byPath(ctx, q.area, q.path) });
