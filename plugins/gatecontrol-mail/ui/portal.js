@@ -931,7 +931,7 @@
     var allShown = S.items.length > 0 && S.items.every(function (m) { return isSel(m.id); });
     var bib = function (ic, label, kind, o) {
       var x = o || {};
-      return h('button', { type: 'button', class: 'mp-bib' + (x.danger ? ' is-danger' : ''), attrs: { 'aria-label': label, title: label }, on: { click: function () { bulkDo(kind); } } }, [icon(ic), x.text ? h('em', { text: label }) : null]);
+      return h('button', { type: 'button', class: 'mp-bib' + (x.danger ? ' is-danger' : ''), disabled: !!S.bulkBusy, attrs: { 'aria-label': label, title: label }, on: { click: function () { bulkDo(kind); } } }, [icon(ic), x.text ? h('em', { text: label }) : null]);
     };
     var items = selItems();
     var unreadAny = items.some(function (m) { return m.unread; });
