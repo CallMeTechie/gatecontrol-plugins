@@ -256,7 +256,8 @@ const trouble = new Map();           // `${folder}:${uid}` → { n, since }
 
 /** One more sync in which mail `uid` of folder `id` could not be read: enough to leave it out? gc.mail's own refusal (ERR_INVALID) at once. */
 function leaveOut(id, uid, e, now) {
-  if (e && e.code === 'ERR_INVALID') return true;
+  // … but „no mailbox open“ is about the session
+  if (e && e.code === 'ERR_INVALID' && !/mailbox/i.test(String(e.message))) return true;
   const k = `${id}:${uid}`;
   const t = trouble.get(k) || { n: 0, since: now };
   t.n++;
