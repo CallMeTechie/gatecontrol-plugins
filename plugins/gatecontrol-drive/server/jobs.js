@@ -106,6 +106,7 @@ async function tick(gc, now = Date.now(), o = {}) {
 /** The housekeeping (every 5 minutes). */
 async function housekeeping(gc, settings, now) {
   try { await numbers.tidy(gc, now); } catch (e) { gc.log.warn('numbers not tidied', (e && e.code) || 'error'); }
+  try { await links.endPending(gc, now); } catch (e) { gc.log.warn('ending links failed', (e && e.code) || 'error'); }
   const ctx = { viewer: null, deviceId: null, now, touched: new Set() };
   // marked nodes first (what goes into the trash now is purged after trash_days like any other)
   let marked = { trashed: 0, touched: new Set() };

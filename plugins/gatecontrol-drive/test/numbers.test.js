@@ -82,8 +82,9 @@ test('a team folder that is removed: its links end, its number is not given agai
     const second = await team(c, 'Zwei', MARC);
     assert.notEqual(second, first);
     // an area only GateControl knows (a backup was put in) is not taken
-    await host.gc.media.areas.ensure('t3', { label: 'von früher' });
-    assert.equal(await team(c, 'Vier'), 'team:4');
+    const n = Number(second.slice(5));
+    await host.gc.media.areas.ensure(`t${n + 1}`, { label: 'von früher' });
+    assert.equal(await team(c, 'Vier'), `team:${n + 2}`);
     // several at once: each its own
     const made = await Promise.all(['A', 'B', 'C'].map((label) => c.admin('POST', 'admin/teams', { label, members: [{ principal: `u:${ANNA.id}`, role: 'manage' }] })));
     assert.deepEqual(made.map((r) => r.status), [200, 200, 200]);
@@ -171,5 +172,33 @@ test('… also while links are switched off; when a link cannot be ended, the ne
     await store.run(gc, 'UPDATE links SET ended_at = NULL');
     const shut = Object.create(gc, { publicLinks: { value: { ...real, get: off, list: off } } });
     assert.equal((await numbers.tidy(shut, Date.now())).ended, 1);
+  });
+});
+
+test('a new team folder on a fresh server: its number is above those a storage target may have folders of', async () => {
+  await withHost(TEAM, async (host, c) => {
+    const n = Number((await team(c, 'Eins')).slice(5));
+    assert.ok(n >= seconds(T0) && n < 2 ** 31, String(n));
+    await store.run(host.gc, "UPDATE areas SET id = 'team:2000000005' WHERE kind = 'team'");
+    assert.equal(await numbers.nextTeam(host.gc), 2000000006, 'above the highest there is, whatever the clock says');
+  });
+});
+
+test('GateControl cannot end a link right now: it does not count as ended, and the background run ends it', async () => {
+  await withHost({}, async (host, c) => {
+    const anna = c.as(ANNA);
+    const mine = await c.area(ANNA, 'mine');
+    const [a, b] = [(await c.put(ANNA, mine.rootId, 'a.txt', 'a')).json.node, (await c.put(ANNA, mine.rootId, 'b.txt', 'b')).json.node];
+    const [la, lb] = [await share(anna, a.id), await share(anna, b.id)];
+    const silent = { ...host.gc, publicLinks: { ...host.gc.publicLinks, revoke: async () => { throw Object.assign(new Error('x'), { code: 'ERR_TIMEOUT' }); } } };
+    const now = async (l) => { const x = (await links(anna)).find((y) => y.token === l.token); return [x.state, x.endedWhy]; };
+    const { endFor, endPending } = require('../server/links');
+    assert.equal(await endFor(silent, { folders: [], all: [a.id] }, Date.now()), 0);
+    assert.equal(await endPending(silent, Date.now()), 0);
+    assert.deepEqual([await now(la), await now(lb)], [['active', null], ['active', null]]);
+    c.clock.add(6 * 60000);
+    await host.tick();
+    assert.deepEqual([await now(la), await now(lb)], [['ended', 'trashed'], ['active', null]]);
+    assert.equal(await endPending(host.gc, Date.now()), 0);
   });
 });

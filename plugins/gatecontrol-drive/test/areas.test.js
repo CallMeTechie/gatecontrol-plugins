@@ -115,8 +115,9 @@ test('team folders: people and groups with roles, business seats only', async ()
   await withHost({}, async (host, c) => {
     const t = await c.admin('POST', 'admin/teams', { label: 'Projekte', members: [{ principal: `g:${OFFICE}`, role: 'write' }, { principal: `u:${MARC.id}`, role: 'read' }] });
     assert.equal(t.status, 200);
-    assert.equal(t.json.team.id, 'team:1');
-    assert.ok(host.mediaAreas.has('t1'));
+    const { id } = t.json.team;
+    assert.match(id, /^team:\d{9,10}$/);
+    assert.ok(host.mediaAreas.has(`t${id.slice(5)}`));
     // Bob (business, in Büro) writes; Anna is in Büro but has a family seat: no team folders
     assert.deepEqual(kinds(await c.as(BOB)('GET', 'me')), ['mine:manage', 'team:write']);
     assert.deepEqual(kinds(await c.as(ANNA)('GET', 'me')), ['child:read', 'family:write', 'mine:manage']);
@@ -124,15 +125,15 @@ test('team folders: people and groups with roles, business seats only', async ()
     assert.equal(team.label, 'Projekte');
     assert.equal((await c.put(BOB, team.rootId, 'Plan.txt', 'v1')).status, 200);
     // the admin makes Bob read-only
-    const u = await c.admin('PUT', 'admin/teams/team:1', { members: [{ principal: `u:${BOB.id}`, role: 'read' }] });
+    const u = await c.admin('PUT', `admin/teams/${id}`, { members: [{ principal: `u:${BOB.id}`, role: 'read' }] });
     assert.equal(u.status, 200);
     const w = await c.put(BOB, team.rootId, 'Plan2.txt', 'v1');
     assert.equal(w.status, 403);
     // a folder with files is not removed; archived it is read only
-    const del = await c.admin('DELETE', 'admin/teams/team:1');
+    const del = await c.admin('DELETE', `admin/teams/${id}`);
     assert.equal(del.status, 409);
     assert.equal(del.json.code, 'not_empty');
-    await c.admin('PUT', 'admin/teams/team:1', { archived: true });
+    await c.admin('PUT', `admin/teams/${id}`, { archived: true });
     assert.deepEqual(kinds(await c.as(BOB)('GET', 'me')), ['mine:manage']);
     // an empty team folder goes
     const e = await c.admin('POST', 'admin/teams', { label: 'Leer', members: [] });

@@ -60,7 +60,7 @@ function view(row, link, node, nodeIds) {
     token: row.token, url: l.url || null, nodeId: numbers.shown(row.node_id), areaId: row.area_id, kind: row.kind, mode: row.mode,
     ...(nodeIds && nodeIds.length > 1 ? { nodeIds, count: nodeIds.length } : {}),
     title: l.title || null, name: node ? node.name : null, path: row.path,
-    state: row.ended_at != null && (!link || !l.active) ? 'ended' : (l.state || 'gone'), active: !!l.active, endedWhy: row.ended_why || null,
+    state: row.ended_at != null && (!link || !l.active) ? 'ended' : (l.state || 'gone'), active: !!l.active, endedWhy: row.ended_at == null ? null : row.ended_why || null,
     expiresAt: l.expiresAt == null ? null : iso(l.expiresAt), pin: !!l.pin, opens: l.opens || 0, downloads: l.downloads || 0,
     ...(row.kind === 'upload' ? { upload: l.upload || null } : {}),
     createdAt: iso(row.created_at), createdBy: row.created_by,
@@ -465,6 +465,25 @@ async function events(ctx, token, q) {
   return { events: Array.isArray(list) ? list : [] };
 }
 
+/** Link `token` ends because of `why`. GateControl refuses: it still works and is not ended; `why` alone is kept, for endPending. → ended? */
+async function ends(gc, pl, token, now, why) {
+  try { if (pl) await pl.revoke(token); } catch (e) {
+    gc.log.warn('link end failed', (e && e.code) || 'error');
+    await store.run(gc, 'UPDATE links SET ended_why = ? WHERE token = ? AND ended_at IS NULL AND ended_why IS NULL', [why, token]);
+    return false;
+  }
+  await store.run(gc, 'UPDATE links SET ended_at = ?, ended_why = ? WHERE token = ? AND ended_at IS NULL', [now, why, token]);
+  return true;
+}
+
+/** The background run: links that should have ended and could not, again. → how many ended */
+async function endPending(gc, now) {
+  const rows = await store.all(gc, 'SELECT token, ended_why FROM links WHERE ended_at IS NULL AND ended_why IS NOT NULL ORDER BY created_at LIMIT 200');
+  let n = 0;
+  for (const r of rows) if (await ends(gc, api(gc), r.token, now, r.ended_why)) n++;
+  return n;
+}
+
 /**
  * Drive ends links that would point at the wrong thing: `folders` (node ids of folders renamed / moved, with every
  * folder below) end their folder and upload links, `all` (node ids that went into the trash) every link.
@@ -487,9 +506,7 @@ async function endFor(gc, unlink, now) {
       const rows = await store.all(gc, `SELECT token FROM links WHERE ended_at IS NULL AND ${cond} AND (node_id IN (${m})
         OR token IN (SELECT token FROM link_nodes WHERE node_id IN (${m})))`, [...part, ...part]);
       for (const r of rows) {
-        try { if (pl) await pl.revoke(r.token); } catch (e) { gc.log.warn('link end failed', (e && e.code) || 'error'); }
-        await store.run(gc, 'UPDATE links SET ended_at = ?, ended_why = ? WHERE token = ?', [now, why, r.token]);
-        n++;
+        if (await ends(gc, pl, r.token, now, why)) n++;
       }
     }
   }
@@ -599,4 +616,4 @@ async function forget(gc) {
   return n;
 }
 
-module.exports = { create, list, revoke, events, endFor, letGo, endArea, endBefore, adoptUpload, catchUp, forget, zip, usable, paths, EXPIRES, MODES, FILES_MAX };
+module.exports = { create, list, revoke, events, endFor, endPending, letGo, endArea, endBefore, adoptUpload, catchUp, forget, zip, usable, paths, EXPIRES, MODES, FILES_MAX };
