@@ -119,6 +119,11 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 - **Several words** all have to occur, but not side by side. Umlauts do not matter: “muller” finds “Müller”. The place found is highlighted.
 - **Tip for administrators:** With the full-text search on (Settings › Plugins › Mail › “Search”) the texts of the mails are included from the start.
 
+## New in 1.20.5
+
+- **Copy in “Sent”:** the folder used so far stays the one, also when it lies further down or two would fit. If an account has none, Mail tells you after sending that the copy is missing.
+- **Trash not clear:** Mail names the folders it could be.
+
 ## New in 1.20.4
 
 - **Deleting reliably puts mail in the trash**, also many at once and with whole conversations. Only what you pick in the trash is deleted for good. Older apps leave mail in the trash: update the app then, or open Mail in the browser.
