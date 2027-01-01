@@ -125,7 +125,7 @@ test('linking across address books (a CardDAV one and the own): shown once, fiel
     await c.addGmx(ANNA);
     const anna = c.as(ANNA);
     await anna('GET', 'addressbooks');
-    for (let i = 0; i < 6; i++) { for (let k = 0; k < 5; k++) { const x = pim.lineOf(k); x.retryAt = 0; } await host.tick(); }
+    for (let i = 0; i < 6; i++) { for (const r of (await host.gc.db.query('SELECT id FROM accounts')).rows) { const x = pim.lineOf(r.id); x.retryAt = 0; } await host.tick(); }
     const own = (await anna('POST', 'cards', { name: { given: 'Wendy', family: 'Darling' }, emails: [{ value: 'wendy@example.com' }], birthday: '--05-01' })).json.card;
     const all = (await anna('GET', 'cards')).json.items;
     const remote = all.find((x) => x.id !== own.id);

@@ -230,7 +230,7 @@ async function tick(gc, now, left) {
         if (!auto || s.duplicate) continue;
         const sure = s.suggestion && (s.suggestion.reason === 'rule' || s.suggestion.reason === 'learned' || s.suggestion.confidence >= 0.9);
         if (sure) { await saveFor(gc, m.user_id, 'de', m, await store.one(gc, 'SELECT * FROM attachments WHERE id = ?', [tt.id])); calls++; }
-        else await store.run(gc, 'INSERT INTO filing (user_id, message_id, attachment_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(attachment_id) DO NOTHING', [m.user_id, m.id, tt.id, now]);
+        else await store.add(gc, 'INSERT INTO filing (user_id, message_id, attachment_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(attachment_id) DO NOTHING', [m.user_id, m.id, tt.id, now]);
       } catch (e) {
         if (e && e.code === 'rate_limited') { done = false; break; }
         if (e && (e.code === 'unreachable' || e.code === 'busy')) { done = false; break; }

@@ -1,4 +1,4 @@
-<!-- version: 1.20.1 -->
+<!-- version: 1.20.2 -->
 # Mail
 
 ## Was das Plugin kann
@@ -110,6 +110,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.20.2
+
+- **Aufgeräumt:** Mail räumt nach dem Update einmal im Hintergrund auf. Bei einzelnen Mails werden Text, Anhänge oder die KI-Zusammenfassung beim nächsten Öffnen neu geladen, das kann einen Moment dauern. In deinem Postfach ändert sich nichts.
 
 ## Neu in 1.20.1
 

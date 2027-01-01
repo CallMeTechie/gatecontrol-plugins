@@ -18,7 +18,7 @@ const at = (date, hh, mm = 0) => tz.toUtc({ ...tz.parseDate(date), hh, mm }, BER
 /** Background runs until the account's calendars and address books are through. */
 async function syncAll(c, host, n = 8) {
   for (let i = 0; i < n; i++) {
-    for (const x of [...Array(50).keys()].map((k) => pim.lineOf(k))) { x.retryAt = 0; x.pause = 0; for (const k of Object.keys(x.last)) if (k !== 'calList' && k !== 'bookList') x.last[k] = 0; }
+    for (const x of (await host.gc.db.query('SELECT id FROM accounts')).rows.map((r) => pim.lineOf(r.id))) { x.retryAt = 0; x.pause = 0; for (const k of Object.keys(x.last)) if (k !== 'calList' && k !== 'bookList') x.last[k] = 0; }
     await host.tick();
     await settle(20);
   }

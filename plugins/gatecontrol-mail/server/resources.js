@@ -269,7 +269,7 @@ async function adminRoute(gc, req, seg) {
     const x = checkInput(b, null);
     const now = Date.now();
     const kind = x.kind || 'room';
-    const r = await store.run(gc, `INSERT INTO resources (name, kind, location, seats, equipment, color, bookers_json, approval, approvers_json, max_minutes, horizon_days, hours_json,
+    const r = await store.add(gc, `INSERT INTO resources (name, kind, location, seats, equipment, color, bookers_json, approval, approvers_json, max_minutes, horizon_days, hours_json,
       time_zone, active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [x.name, kind, x.location || null, x.seats == null ? null : x.seats, x.equipment || null, x.color || COLORS[kind], JSON.stringify(x.bookers || { all: true, principals: [] }),
       x.approval || 'auto', JSON.stringify(x.approval === 'approval' ? x.approvers || [] : []), x.maxMinutes == null ? null : x.maxMinutes,
@@ -419,7 +419,7 @@ async function commit(gc, ctx, ev, p, o = {}) {
       id = it.have.id;
       await log(gc, it.r.id, id, ctx.userId, 'moved', { state: it.state, violations: it.violations });
     } else {
-      const r = await store.run(gc, `INSERT INTO bookings (resource_id, user_id, event_id, title, start, end, all_day, state, violations_json, note, created_at, updated_at)
+      const r = await store.add(gc, `INSERT INTO bookings (resource_id, user_id, event_id, title, start, end, all_day, state, violations_json, note, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [it.r.id, ev.user_id, ev.id, ev.title || '', it.start, it.end, it.allDay ? 1 : 0, it.state, JSON.stringify(it.violations),
         o.note ? clip(String(o.note), 500) : null, now, now]);
       id = Number(r.lastInsertRowid);

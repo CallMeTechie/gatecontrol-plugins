@@ -211,7 +211,9 @@ async function removeStep(gc) {
   const max = await store.one(gc, 'SELECT MAX(id) AS n FROM messages');
   const top = (max && max.n) || 0;
   if (cursor < top) {
-    const to = cursor + limits.resetRows;
+    // along the mails, not the numbers: there are wide gaps between them (1.20.2)
+    const end = await store.one(gc, 'SELECT id FROM messages WHERE id > ? ORDER BY id LIMIT 1 OFFSET ?', [cursor, limits.resetRows - 1]);
+    const to = end ? end.id : top;
     await store.run(gc, 'UPDATE messages SET fts = 0 WHERE id > ? AND id <= ? AND fts <> 0', [cursor, to]);
     cursor = to;
     if (cursor < top) return false;

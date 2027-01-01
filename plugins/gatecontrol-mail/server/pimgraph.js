@@ -135,7 +135,7 @@ async function syncCalendars(gc, a) {
       await store.run(gc, 'UPDATE calendars SET name = ?, color = ?, writable = ?, is_default = ?, kind = ?, sort = ?, owner_email = ? WHERE id = ?',
         [keep ? row.name : clip(line(x.name || ''), 80) || row.name, keep ? row.color : (color || row.color), x.canEdit === false ? 0 : 1, isDefault ? 1 : 0, kind, i, owner, row.id]);
     } else {
-      await store.run(gc, `INSERT INTO calendars (user_id, account_id, source, remote_id, name, color, kind, writable, is_default, sort, state, owner_email, created_at)
+      await store.add(gc, `INSERT INTO calendars (user_id, account_id, source, remote_id, name, color, kind, writable, is_default, sort, state, owner_email, created_at)
         VALUES (?, ?, 'graph', ?, ?, ?, ?, ?, ?, ?, 'syncing', ?, ?)`,
       [a.user_id, a.id, x.id, clip(line(x.name || ''), 80) || 'Kalender', color || await pimstore.nextColor(gc, a.user_id), kind, x.canEdit === false ? 0 : 1, isDefault ? 1 : 0, i, owner, now]).catch(() => null);
     }
@@ -157,7 +157,7 @@ async function storeInstance(gc, cal, x, ctx) {
   const cols = [f.title, f.location, f.online ? f.online.url : null, f.description || null, f.start, f.end, f.allDay ? 1 : 0, f.tz, f.status, f.busy, f.private ? 1 : 0,
     f.organizer ? JSON.stringify(f.organizer) : null, JSON.stringify(f.attendees), JSON.stringify(f.reminders), f.myResponse];
   if (!ev) {
-    const r = await store.run(gc, `INSERT INTO events (user_id, calendar_id, uid, remote_id, etag, change_key, title, location, online_url, description, start, end, all_day, tz, status,
+    const r = await store.add(gc, `INSERT INTO events (user_id, calendar_id, uid, remote_id, etag, change_key, title, location, online_url, description, start, end, all_day, tz, status,
       busy, private, organizer_json, attendees_json, reminders_json, my_response, rrule, bytes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [cal.user_id, cal.id, uid, key, x.seriesMasterId ? null : (x['@odata.etag'] || null), x.seriesMasterId ? null : (x.changeKey || null), ...cols, x.seriesMasterId ? 'graph' : null,
       Buffer.byteLength(JSON.stringify(f)), now, now]);
@@ -549,7 +549,7 @@ async function syncBooks(gc, a) {
     const row = have.find((b) => b.remote_id === f.id);
     if (row) await store.run(gc, 'UPDATE addressbooks SET is_default = ? WHERE id = ?', [f.isDefault ? 1 : 0, row.id]);
     else {
-      await store.run(gc, `INSERT INTO addressbooks (user_id, account_id, source, remote_id, name, writable, is_default, state, created_at) VALUES (?, ?, 'graph', ?, ?, 1, ?, 'syncing', ?)`,
+      await store.add(gc, `INSERT INTO addressbooks (user_id, account_id, source, remote_id, name, writable, is_default, state, created_at) VALUES (?, ?, 'graph', ?, ?, 1, ?, 'syncing', ?)`,
         [a.user_id, a.id, f.id, f.name, f.isDefault ? 1 : 0, now]).catch(() => null);
     }
   }

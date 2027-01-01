@@ -325,7 +325,7 @@ async function mergeCards(gc, userId, ids, o = {}) {
   await reconcile(gc, userId, masterId, { quiet: true });
   const cardsInfo = entries.map((e) => ({ id: e.row.id, name: (e.f.name || {}).display || '', addressbookId: e.row.addressbook_id, addressbook: (books.get(e.row.addressbook_id) || {}).name || '',
     source: (books.get(e.row.addressbook_id) || {}).source || 'local', removed: e.local && e.row.id !== masterId }));
-  const r = await store.run(gc, 'INSERT INTO card_merges (user_id, master_id, created, mode, reason, cards_json, removed_json, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  const r = await store.add(gc, 'INSERT INTO card_merges (user_id, master_id, created, mode, reason, cards_json, removed_json, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [userId, masterId, keep ? 0 : 1, o.mode || 'manual', o.reason || null, JSON.stringify(cardsInfo), JSON.stringify(removed), now]);
   if (!o.quiet) await pimstore.live(gc, userId, 'contacts', { kind: 'merged', masterId, contactIds: entries.map((e) => e.row.id).slice(0, 50), auto: o.mode === 'auto' || o.mode === 'migrated' });
   return { masterId, mergeId: Number(r.lastInsertRowid) };
@@ -412,7 +412,7 @@ async function reconcile(gc, userId, masterId, o = {}) {
   const now = Date.now();
   for (const c of before) if (!want.has(`${c.source_id}|${c.field}|${c.value_key}`)) await store.run(gc, 'DELETE FROM card_conflicts WHERE id = ?', [c.id]);
   for (const c of want.values()) {
-    await store.run(gc, `INSERT INTO card_conflicts (user_id, card_id, source_id, field, type, value_key, value_json, replaces_key, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    await store.add(gc, `INSERT INTO card_conflicts (user_id, card_id, source_id, field, type, value_key, value_json, replaces_key, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(card_id, source_id, field, value_key) DO UPDATE SET type = excluded.type, value_json = excluded.value_json, replaces_key = excluded.replaces_key`,
     [userId, m.id, c.source, c.field, c.type, c.k, JSON.stringify(c.value), c.replaces, now]);
   }

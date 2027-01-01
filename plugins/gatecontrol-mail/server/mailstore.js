@@ -74,7 +74,7 @@ async function upsert(gc, a, f, h, { arrival = false, now = Date.now() } = {}) {
   }
   const thread = await threadOf(gc, a.user_id, a.id, { ...h, inReplyTo, refs, messageId: msgId });
   const date = Number.isFinite(h.date) && h.date > 0 ? h.date : now;
-  const r = await store.run(gc, `INSERT INTO messages (user_id, account_id, folder_id, uid, remote_id, message_id, in_reply_to, refs, conv, thread_id, date,
+  const r = await store.add(gc, `INSERT INTO messages (user_id, account_id, folder_id, uid, remote_id, message_id, in_reply_to, refs, conv, thread_id, date,
       from_name, from_email, to_json, cc_json, bcc_json, reply_to_json, subject, snippet, unread, flagged, answered, has_att, size, tab, tab_by, list_id,
       bulk, unsub_json, ai_pending, notified, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [
@@ -158,7 +158,7 @@ async function setAttachments(gc, m, list, now) {
       if (gone && !old.media_id) await scan.removed(gc, old.id);
       continue;
     }
-    const ins = await store.run(gc, `INSERT INTO attachments (message_id, part_id, remote_id, name, mime, size, inline, cid, checksum, media_id, media_bytes, used_at)
+    const ins = await store.add(gc, `INSERT INTO attachments (message_id, part_id, remote_id, name, mime, size, inline, cid, checksum, media_id, media_bytes, used_at)
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${h.sql}`, [id, x.partId != null ? String(x.partId) : null, x.remoteId != null ? String(x.remoteId) : null, name, mime,
       Number(x.size) || 0, x.inline ? 1 : 0, cid, x.checksum || null, x.mediaId || null, x.mediaId ? Number(x.size) || 0 : null, x.mediaId ? now : null, ...h.params]);
     if (!ins.changes) {

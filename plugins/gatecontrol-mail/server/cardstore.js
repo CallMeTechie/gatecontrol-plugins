@@ -131,7 +131,7 @@ async function storeCard(gc, book, x) {
       version, now, have.id]);
     id = have.id;
   } else {
-    const r = await store.run(gc, `INSERT INTO cards (user_id, addressbook_id, uid, remote_id, href, etag, change_key, display, given, family, sort_key, company, title, birthday, fields_json,
+    const r = await store.add(gc, `INSERT INTO cards (user_id, addressbook_id, uid, remote_id, href, etag, change_key, display, given, family, sort_key, company, title, birthday, fields_json,
       vcard, bytes, pending, base_vcard, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [book.user_id, book.id, uid, x.remoteId || null, x.href || null, x.etag || null, x.changeKey || null, ...cols, x.pending || null, x.baseVcard || null, version, now, now]);
     id = Number(r.lastInsertRowid);

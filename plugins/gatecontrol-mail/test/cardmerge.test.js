@@ -19,7 +19,7 @@ const JPEG = Buffer.from('fake-jpeg-bytes').toString('base64');
 /** Everything due again now, then some runs (sync steps and the contacts' run). */
 async function syncs(host, n = 8) {
   for (let i = 0; i < n; i++) {
-    for (let k = 0; k < 10; k++) { const x = pim.lineOf(k); x.retryAt = 0; x.pause = 0; for (const key of Object.keys(x.last)) if (!/List$/.test(key)) x.last[key] = 0; }
+    for (const r of (await host.gc.db.query('SELECT id FROM accounts')).rows) { const x = pim.lineOf(r.id); x.retryAt = 0; x.pause = 0; for (const key of Object.keys(x.last)) if (!/List$/.test(key)) x.last[key] = 0; }
     cardmerge.reset();
     await host.tick();
     await settle(20);

@@ -25,6 +25,7 @@ const config = require('./config');
 const engine = require('./engine');
 const compose = require('./compose');
 const mailstore = require('./mailstore');
+const tidy = require('./tidy');
 const ai = require('./ai');
 const messages = require('./messages');
 const drive = require('./drive');
@@ -105,6 +106,8 @@ async function parts(gc, run) {
   try { off = await seats.idle(gc); } catch { off = null; }
   if (off && off.all) { await part('clean', () => clean(gc, Date.now()), 'clean failed'); return; }
   const skip = (off && off.users) || new Set();
+  // 1.20.2: once after the update — not more than ten seconds of a run
+  await part('tidy', () => tidy.tick(gc, () => Math.min(left(), 10000 - (Date.now() - now))), 'tidy failed');
   await part('outbox', () => compose.due(gc, now, skip), 'outbox failed');
   // the mail: two thirds of the run at most
   await part('mail', () => engine.tick(gc, now, Math.min(engine.limits.runMs, Math.max(0, left())), skip), 'sync run failed');

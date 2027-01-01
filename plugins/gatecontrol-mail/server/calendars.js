@@ -108,7 +108,7 @@ async function create(gc, ctx, b) {
   if (b.color !== undefined && !pimstore.colorArg(b.color)) throw fail('invalid', { field: 'color' });
   const color = pimstore.colorArg(b.color) || await pimstore.nextColor(gc, ctx.userId);
   const now = Date.now();
-  const r = await store.run(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at)
+  const r = await store.add(gc, `INSERT INTO calendars (user_id, account_id, source, name, color, kind, writable, is_default, sort, state, synced_at, created_at)
     VALUES (?, NULL, 'local', ?, ?, 'other', 1, 0, 10, 'ok', ?, ?)`, [ctx.userId, name, color, now, now]);
   const c = await store.one(gc, 'SELECT * FROM calendars WHERE id = ?', [Number(r.lastInsertRowid)]);
   await pimstore.live(gc, ctx.userId, 'calendar', { kind: 'calendars' });
@@ -185,7 +185,7 @@ async function createSubscription(gc, userId, accountId, url, o = {}) {
   const now = Date.now();
   const name = o.name ? nameArg(o.name) : pimdav.icsName(o.text, url);
   const color = pimstore.colorArg(o.color) || await pimstore.nextColor(gc, userId);
-  const r = await store.run(gc, `INSERT INTO calendars (user_id, account_id, source, remote_id, name, color, kind, writable, is_default, sort, state, created_at)
+  const r = await store.add(gc, `INSERT INTO calendars (user_id, account_id, source, remote_id, name, color, kind, writable, is_default, sort, state, created_at)
     VALUES (?, ?, 'ics', NULL, ?, ?, 'other', 0, 0, 20, 'syncing', ?)`, [userId, accountId, name, color, now]);
   const id = Number(r.lastInsertRowid);
   await pimdav.setIcsUrl(gc, id, url);

@@ -42,6 +42,22 @@ function run(gc, sql, params) {
   return gc.db.run(sql, params || []);
 }
 
+const START = Date.UTC(2020, 0, 1);
+const CLOCK_MAX = 2000000000; // no clock makes a number of more than 31 bits
+const clock = () => Math.min(CLOCK_MAX, Math.max(1, Math.floor((Date.now() - START) / 1000) || 1));
+
+/**
+ * INSERT INTO <table> (…) VALUES (…) | SELECT … with the row's number: above every one there is, every one that went (migration 019) and
+ * the seconds since 2020 — after a backup was put in the database does not know what it had given out since. Every row with a number of
+ * its own goes in here.
+ */
+function add(gc, sql, params) {
+  const m = /^INSERT INTO (\w+) \(([\s\S]*?)\)(\s*)(VALUES \(|SELECT )([\s\S]*)$/.exec(sql);
+  if (!m) throw new Error('insert without a table');
+  const next = `(SELECT MAX(COALESCE((SELECT MAX(id) FROM ${m[1]}), 0) + 1, COALESCE((SELECT n FROM numbers WHERE name = '${m[1]}'), 0) + 1, ${clock()}))`;
+  return run(gc, `INSERT INTO ${m[1]} (id, ${m[2]})${m[3]}${m[4]}${next}, ${m[5]}`, params);
+}
+
 /** "?,?,?" for n parameters. */
 const marks = (n) => new Array(n).fill('?').join(',');
 
@@ -54,4 +70,4 @@ function chunks(list, n = CHUNK) {
   return out;
 }
 
-module.exports = { tx, all, one, run, marks, chunks, CHUNK };
+module.exports = { tx, all, one, run, add, marks, chunks, CHUNK };

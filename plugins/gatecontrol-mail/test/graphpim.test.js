@@ -120,7 +120,7 @@ function graphWorld() {
 
 async function runs(host, n = 6) {
   // what is due again now (lists stay), then the runs go as they would — one step per account and run
-  for (let k = 0; k < 20; k++) { const x = pim.lineOf(k); x.retryAt = 0; x.pause = 0; for (const key of Object.keys(x.last)) if (!/List$/.test(key)) x.last[key] = 0; }
+  for (const r of (await host.gc.db.query('SELECT id FROM accounts')).rows) { const x = pim.lineOf(r.id); x.retryAt = 0; x.pause = 0; for (const key of Object.keys(x.last)) if (!/List$/.test(key)) x.last[key] = 0; }
   for (let i = 0; i < n; i++) {
     await host.tick();
     await settle(20);
