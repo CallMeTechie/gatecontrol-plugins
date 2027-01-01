@@ -1,4 +1,4 @@
-<!-- version: 1.20.5 -->
+<!-- version: 1.21.0 -->
 # Mail
 
 ## What the plugin does
@@ -60,6 +60,7 @@ Credentials are stored encrypted. The first sync fetches the newest mail first.
 - **Swipe / quick actions:** in the settings one of seven actions per direction: archive, delete, read/unread, flag, move, to spam or nothing. It applies to all your devices; older apps show the three new actions as “nothing”.
 - **Relevant / Other:** newsletters and automatic mail usually go to “Other”, mail from people you write to goes to “Relevant”. When you move a sender, Mail remembers it.
 - **Conversations and filters:** with “With attachment” (or in Relevant/Other) a conversation shows with its newest mail that matches the filter.
+- **Searching:** Results appear while you type (from two characters on). The words may come in any order and the last one need not be finished; ä/ae/a and ß/ss are the same. "In quotes" keeps a piece of text together. Shortly after the last letter (or with Enter) results from the texts of the mails and older mail from the provider are added below. The provider is asked for three words at most, the longest ones; another word may be missing there. Esc brings back the list from before.
 - **Reading:** pictures only after “Load pictures”. Attachments with **“Save in Drive”** (with a folder suggestion) or “Save all in Drive”.
 - **Writing:** “Send” goes out after 10 seconds – until then “Undo”. “Send later” schedules the mail. When the server is unreachable, Mail tries three times; then the notification “A mail could not be sent” follows.
 - **AI:** “In short” summarises, to-dos lists tasks, plus reply suggestions. Tap a to-do › **“Done”** ticks it off (struck through), “Open again” undoes it.
@@ -110,6 +111,13 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.21.0
+
+- **Search while typing:** In the portal the results appear while you write, without Enter. The apps can do this after their next update.
+- **Quick first, then thorough:** The search starts with subject, sender, recipients and snippet. Once you pause, the texts of the mails follow and then older mail at the provider. Those results have headings of their own, so nothing moves.
+- **Several words** all have to occur, but not side by side. Umlauts do not matter: “muller” finds “Müller”. The place found is highlighted.
+- **Tip for administrators:** With the full-text search on (Settings › Plugins › Mail › “Search”) the texts of the mails are included from the start.
 
 ## New in 1.20.5
 
