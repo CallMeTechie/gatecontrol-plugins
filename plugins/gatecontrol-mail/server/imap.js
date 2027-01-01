@@ -36,27 +36,40 @@ function roleOf(x) {
   const marked = (x.flags || []).map((f) => Object.keys(ROLE).find((k) => k.toLowerCase() === String(f).toLowerCase())).find(Boolean);
   if (marked) return { role: ROLE[marked], rank: 0 };
   const parent = parentPathOf(x);
-  if (parent && parent.toUpperCase() !== 'INBOX') return null;
+  const below = !!parent && parent.toUpperCase() !== 'INBOX';
   // „INBOX.Trash“ of a server that names no delimiter too; an ö may come as o and two dots
   const name = String(x.name || x.path || '').split(x.delimiter || '/').pop().replace(/^INBOX[./]/i, '').normalize('NFC').trim();
-  for (const [re, role] of NAME_ROLE) if (re.test(name)) return { role, rank: 1 };
+  // 1.20.5: „Gesendet“ further down counts too, last (a copy put there is never lost; without the folder it is missing)
+  const named = NAME_ROLE.find(([re]) => re.test(name));
+  if (below) return named && named[1] === 'sent' ? { role: 'sent', rank: 3 } : null;
+  if (named) return { role: named[1], rank: 1 };
   for (const [re, role] of MORE_ROLE) if (re.test(name)) return { role, rank: 2 };
   return x.specialUse && ROLE[x.specialUse] ? { role: ROLE[x.specialUse], rank: 2 } : null;
 }
 
 /**
  * One folder per role (1.20.4, whatever the order of the list): the best rank; of several equal ones the folder that has the role
- * already, else none — the person's mail never goes into a folder picked by chance.
+ * already, else none — the person's mail never goes into a folder picked by chance. „Gesendet“ (1.20.5) only takes copies: a folder that
+ * has the role keeps it unless the server marks another, and of several equal ones the first is taken. → { role: [paths] } where none was
  */
 function giveRoles(keep, rows) {
+  const unsure = {};
   for (const role of new Set(keep.map((k) => k.role).filter(Boolean))) {
     const all = keep.filter((k) => k.role === role);
     const best = Math.min(...all.map((k) => k.rank));
     const first = all.filter((k) => k.rank === best);
-    const one = first.length === 1 ? first[0] : first.find((k) => rows.some((r) => r.path === k.path && r.role === role));
+    const has = (k) => rows.some((r) => r.path === k.path && r.role === role);
+    let one = first.length === 1 ? first[0] : first.find(has);
+    if (role === 'sent') one = (best > 0 && all.find(has)) || one || first[0];
+    if (!one) unsure[role] = first.map((k) => k.path);
     for (const k of all) if (k !== one) k.role = null;
   }
+  return unsure;
 }
+
+const unsureOf = new Map(); // account id → what giveRoles left open at the last LIST
+/** 1.20.5: the folders of account `id` that may all be `role`, none chosen → [paths] ([] when there is none at all). */
+const unsure = (id, role) => (unsureOf.get(id) || {})[role] || [];
 
 /**
  * The parent path of a listed folder: gc.mail's `parent` (imapflow's parentPath), else the path up to its last
@@ -114,7 +127,7 @@ async function syncFolders(gc, a, s, now) {
     keep = keep.filter((k) => !out.has(k));
   }
   mailstore.folderHint(gc, a.id, all.length - over, over, 0);
-  giveRoles(keep.filter((k) => !k.skip), rows);
+  unsureOf.set(a.id, giveRoles(keep.filter((k) => !k.skip), rows));
   for (const k of keep) {
     if (k.skip) continue;
     const have = rows.find((r) => r.path === k.path);
@@ -427,4 +440,4 @@ async function searchWords(s, f, words, { after, before, stale } = {}) {
 /** 1.13.1: the last sync of folder `id` this process did not write (0: none). */
 const syncedAt = (id) => synced.get(id) || 0;
 
-module.exports = { filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, searchWords, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS };
+module.exports = { unsure, filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS, searchWords };

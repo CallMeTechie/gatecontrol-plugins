@@ -14,6 +14,7 @@ const mailstore = require('./mailstore');
 const classify = require('./classify');
 const push = require('./push');
 const undo = require('./undo');
+const imap = require('./imap');
 const { t: words } = require('./text');
 const searchIndex = require('./search');
 const { fail, posInt, parse, clip } = require('./util');
@@ -721,7 +722,7 @@ async function archive(gc, userId, b) {
 }
 
 /** An error's words in both languages: apps that do not know its code show them. */
-const hintOf = (key) => ({ de: words('de', key), en: words('en', key) });
+const hintOf = (key, p) => ({ de: words('de', key, p), en: words('en', key, p) });
 
 /** The trash of account `a`; not known: its folders are read again once. None: refused, nothing is ever deleted for good instead (1.20.4). */
 async function trashOf(gc, a) {
@@ -729,7 +730,11 @@ async function trashOf(gc, a) {
   if (have) return have;
   await engine.relist(gc, a);
   const now = await folderOfRole(gc, a.id, ['trash']);
-  if (!now) throw fail('no_trash', { accountId: a.id, hint: hintOf('error.no_trash') });
+  if (!now) {
+    // 1.20.5: several that may be it (none marked by the server) — their names
+    const names = engine.isGraph(a) ? [] : imap.unsure(a.id, 'trash');
+    throw fail('no_trash', { accountId: a.id, hint: names.length ? hintOf('error.trash_unsure', { names: names.slice(0, 3).join(', ').slice(0, 120) }) : hintOf('error.no_trash') });
+  }
   return now;
 }
 

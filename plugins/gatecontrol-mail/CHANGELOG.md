@@ -12,6 +12,16 @@ Live-Suche: Treffer schon beim Tippen (`server/live.js`, `server/words.js`, `ui/
 - Lange Strecken werden in Schritten gelesen. Gemessen mit 50 000 Mails: erste Antwort unter 0,25 Sekunden, keine Anweisung über 0,2 Sekunden.
 - Im Portal bleibt das Suchfeld beim Neuzeichnen stehen, Esc bringt die vorige Liste samt Rollposition zurück.
 
+## 1.20.5
+
+Die Kopie gesendeter Mails (IMAP) findet ihren Ordner wieder (`server/imap.js`, `giveRoles`).
+
+- „Gesendet“: Der Ordner, der die Rolle hat, behält sie, auch in einem Unterordner und neben einem zweiten passenden, außer der Server
+  kennzeichnet einen anderen. Ohne bisherigen gilt der erste. Die Regeln für den Papierkorb aus 1.20.4 bleiben.
+- Findet sich keiner, liest Mail die Ordner neu ein. Gibt es ihn nicht, bekommt die Person höchstens einmal am Tag je Konto eine
+  Mitteilung (Thema `mail_failed`), dass die Mail gesendet ist und die Kopie fehlt.
+- `409 no_trash` nennt bei mehreren gleich guten Ordnern deren Namen.
+
 ## 1.20.4
 
 Löschen legt Mails zuverlässig in den Papierkorb. Keine neue Berechtigung, keine Migration.

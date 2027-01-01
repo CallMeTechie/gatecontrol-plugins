@@ -60,7 +60,9 @@ function errorResponse(e, lang) {
   const extra = isKnown(e) && e.extra ? e.extra : {};
   // the SMTP check of a new account (accounts.js) has its own words: the IMAP login worked
   const key = extra.server === 'smtp' && ['auth_failed', 'unreachable', 'tls'].includes(code) ? `error.smtp_${code}` : `error.${code}`;
-  return { status: STATUS[code] || 500, json: { error: { code, message: t(lang, key), ...extra } } };
+  // 1.20.5: the trash's refusals say more in their hint
+  const own = ['no_trash', 'in_trash'].includes(code) && extra.hint && extra.hint[lang];
+  return { status: STATUS[code] || 500, json: { error: { code, message: own || t(lang, key), ...extra } } };
 }
 
 /** A person: a signed-in portal viewer or an app user — never a kiosk device, never the admin UI. */
@@ -143,6 +145,7 @@ module.exports = {
     pending = null;
     config.reset();
     messages.reset();
+    push.reset();
     drive.reset();
     ai.reset();
     require('./live').reset();

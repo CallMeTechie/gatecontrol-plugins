@@ -119,6 +119,11 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 - **Mehrere Wörter** müssen alle vorkommen, aber nicht nebeneinander. Umlaute sind egal: „muller“ findet „Müller“. Die Fundstelle ist hervorgehoben.
 - **Tipp für Administratoren:** Mit eingeschalteter Volltextsuche (Einstellungen › Plugins › Mail › „Suche“) sind die Mailtexte von Anfang an dabei.
 
+## Neu in 1.20.5
+
+- **Kopie in „Gesendet“:** Der bisherige Ordner bleibt es, auch wenn er weiter unten liegt oder es zwei passende gibt. Hat ein Konto gar keinen, sagt Mail nach dem Senden, dass die Kopie fehlt.
+- **Papierkorb nicht eindeutig:** Mail nennt dir die Ordner, die es sein könnten.
+
 ## Neu in 1.20.4
 
 - **Löschen legt Mails zuverlässig in den Papierkorb**, auch viele auf einmal und mit ganzen Unterhaltungen. Endgültig gelöscht wird nur, was du im Papierkorb auswählst. Ältere Apps lassen Mails im Papierkorb liegen: Aktualisiere dann die App oder öffne Mail im Browser.

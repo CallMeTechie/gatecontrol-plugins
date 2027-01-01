@@ -151,6 +151,10 @@ test('which folder is the trash: the server\'s mark, then a usual name on top or
   // the other roles alike
   const r = await rolesOf({ 'Alt/Sent': null, Gesendet: null, 'Alt/Spam': null, Archiv: null, Archive: null, Drafts: null, Entwurf: '\\Drafts' });
   assert.deepEqual([r.sent, r.junk, r.archive, r.drafts], ['Gesendet', undefined, undefined, 'Entwurf']);
+  // 1.20.5 „Gesendet“: the first of several equal ones, also further down — the server's mark before both
+  assert.equal((await rolesOf({ Sent: null, Gesendet: null })).sent, 'Sent');
+  assert.equal((await rolesOf({ 'Mail/Sent': null })).sent, 'Mail/Sent');
+  assert.equal((await rolesOf({ 'Mail/Sent': null, Raus: '\\Sent' })).sent, 'Raus');
 });
 
 test('a second folder of the same name kind comes later: the one in use stays the trash', () => withMail({}, async (host, c) => {
@@ -198,3 +202,43 @@ test('undo of a copy: the copy goes, never the original — what is not certain 
     });
   }
 });
+
+test('1.20.5: several folders may be the trash: the refusal names them', () => withMail({}, async (host, c) => {
+  const { ids, del } = await setup(c, { convs: 1, login: { folders: { Trash: null, Papierkorb: null } } });
+  const r = await del({ ids: await ids() });
+  assert.deepEqual([r.status, r.error.code, size(c, 'INBOX')], [409, 'no_trash', 1]);
+  assert.match(r.error.hint.de, /Trash, Papierkorb/);
+  assert.equal(r.error.message, r.error.hint.de);
+}));
+
+test('1.20.5: the copy of a sent mail: the folder in use stays „Gesendet“; none: the person hears it, once a day', () => withMail({}, async (host, c) => {
+  const { acc } = await setup(c, { convs: 0, login: { folders: { 'Alt/Gesendet': null } } });
+  const engine = require('../server/engine');
+  const relist = async () => engine.relist(host.gc, (await c.db('SELECT * FROM accounts'))[0]);
+  const sent = async () => (await c.db("SELECT path FROM folders WHERE role = 'sent'")).map((r) => r.path);
+  const boxes = c.mail.logins.get(USER).boxes;
+  const send = async (subject) => {
+    const d = (await c.as(ANNA)('POST', 'drafts', { accountId: acc.id, to: [{ email: 'tim@example.com' }], subject, html: '<p>x</p>' })).json;
+    const id = (d.draft || d).id;
+    const r = await c.as(ANNA)('POST', `drafts/${id}/send`, {});
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    await c.db('UPDATE outbox SET send_at = 1');
+    await c.tick();
+  };
+  // another one on top comes later: the one in use stays, the copy lands there
+  boxes.set('Sent', { ...boxes.get('Alt/Gesendet'), path: 'Sent', msgs: new Map() });
+  await relist();
+  assert.deepEqual(await sent(), ['Alt/Gesendet']);
+  await send('Eins');
+  assert.deepEqual(c.mail.appended.map((x) => x.path), ['Alt/Gesendet']);
+  // none any more
+  boxes.delete('Sent');
+  boxes.delete('Alt/Gesendet');
+  await relist();
+  const told = () => host.notifications.filter((n) => /Gesendet/.test(n.title));
+  await send('Zwei');
+  await send('Drei');
+  assert.equal(c.mail.sent.length, 3, 'all are out');
+  assert.equal(told().length, 1);
+  assert.match(told()[0].body, /Zwei/);
+}));
