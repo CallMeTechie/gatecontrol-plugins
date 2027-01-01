@@ -84,6 +84,9 @@
 
   function open(domain, peerId, can, note) { if (can === 'danger' || can === 'no') dangerDialog(domain, peerId); else confirmDialog(domain, peerId, can, note); }
 
+  /** Only the host of a pasted address is sent: the rest may carry a code or a password. */
+  function hostOf(v) { var m = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^/?#\s]*@)?([^/:?#@\s]+)/i.exec(v.trim()); return m ? m[1] : ''; }
+
   /** „Adresse eingeben“: the server says first what it is about. */
   function enter(peerId, label) {
     var inp = el('input', { class: 'inp mono pg-in', type: 'text', placeholder: label, 'aria-label': label, autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false', maxlength: '2000' });
@@ -91,7 +94,7 @@
     function check() {
       if (!inp.value.trim()) { inp.focus(); return; }
       go.disabled = true;
-      D.api('POST', 'pages/check', { domain: inp.value, peerId: peerId() }).then(function (r) {
+      D.api('POST', 'pages/check', { domain: hostOf(inp.value), peerId: peerId() }).then(function (r) {
         var p = r.page;
         if (p.can === 'wait') D.toast(T('error.unavailable'), 'error');
         else if (p.can === 'no' && !p.danger) D.toast(T(p.alwaysBlocked ? 'error.page_always_blocked' : 'error.page_not_allowed'), 'error');
