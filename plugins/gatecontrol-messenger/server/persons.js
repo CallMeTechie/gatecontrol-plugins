@@ -635,10 +635,7 @@ async function page(ctx, idRaw, query) {
     const s = await slice(ctx, ways, cur, 'after', limit);
     res = { rows: s.rows, hasMore: s.more };
   } else if (changed != null) {
-    const rows = [];
-    for (const w of ways) rows.push(...(await store.all(ctx.gc, `SELECT m.* FROM messages m WHERE ${messages.VISIBLE_SQL} AND m.updated_at > ? ORDER BY m.updated_at ASC, m.id ASC LIMIT ?`, [...messages.visibleArgs(w.me), changed, limit + 1])));
-    rows.sort((a, b) => a.updated_at - b.updated_at || a.id - b.id);
-    res = { rows: rows.slice(0, limit), hasMore: rows.length > limit };
+    res = await messages.changedRows(ctx, ways.map((w) => w.me), changed, limit);
   } else {
     const cur = ids.before ? await cursorOf(ctx, all, ids.before) : null;
     const s = await slice(ctx, ways, cur, 'before', limit);

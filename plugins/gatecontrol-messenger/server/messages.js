@@ -12,7 +12,7 @@ const live = require('./live');
 const people = require('./people');
 const log = require('./log');
 const scan = require('./scan');
-const { fail, posInt, multiline, optText, numIn, intIn, iso, parseIso } = require('./util');
+const { fail, posInt, multiline, optText, numIn, intIn, iso, parseIso, OVERLAP_MS } = require('./util');
 
 const TEXT_MAX = 4000;
 const PAGE_DEFAULT = 50;
@@ -196,6 +196,25 @@ async function unreadCount(gc, me) {
 }
 
 /**
+ * What changed since → { rows (by change time), hasMore }. hasMore counts what changed after that time only; what is added of the time
+ * shortly before (util.OVERLAP_MS) fills the page and never makes one too many, or clients would load the chat anew each time.
+ */
+async function changedRows(ctx, mes, since, limit) {
+  const by = (a, b) => a.updated_at - b.updated_at || a.id - b.id;
+  const rows = [];
+  const near = [];
+  for (const me of mes) {
+    rows.push(...await store.all(ctx.gc, `SELECT m.* FROM messages m WHERE ${VISIBLE_SQL} AND m.updated_at > ? ORDER BY m.updated_at ASC, m.id ASC LIMIT ?`, [...visibleArgs(me), since, limit + 1]));
+    near.push(...await store.all(ctx.gc, `SELECT m.* FROM messages m WHERE ${VISIBLE_SQL} AND m.updated_at > ? AND m.updated_at <= ? ORDER BY m.updated_at DESC, m.id DESC LIMIT ?`, [...visibleArgs(me), since - OVERLAP_MS, since, limit]));
+  }
+  rows.sort(by);
+  if (rows.length > limit) return { rows: rows.slice(0, limit), hasMore: true };
+  near.sort(by);
+  const room = limit - rows.length;
+  return { rows: [...(room ? near.slice(-room) : []), ...rows], hasMore: false };
+}
+
+/**
  * GET conversations/:id/messages?before=|after=|changedSince=|around=&limit= → { messages (ascending), hasMore }
  * around (1.1.0): the message `around` and the messages before and after it — floor(limit / 2) older ones,
  * the rest from `around` on (the message itself when the member sees it) → also { hasMoreBefore, hasMoreAfter }.
@@ -230,10 +249,8 @@ async function page(ctx, me, query, rc) {
     return { messages: await views(ctx, me, rows, rc), hasMore };
   }
   if (changed != null) {
-    rows = await store.all(ctx.gc, `SELECT m.* FROM messages m WHERE ${VISIBLE_SQL} AND m.updated_at > ? ORDER BY m.updated_at ASC, m.id ASC LIMIT ?`, [...visibleArgs(me), changed, limit + 1]);
-    const hasMore = rows.length > limit;
-    rows = rows.slice(0, limit);
-    return { messages: await views(ctx, me, rows, rc), hasMore };
+    const { rows: found, hasMore } = await changedRows(ctx, [me], changed, limit);
+    return { messages: await views(ctx, me, found, rc), hasMore };
   }
   rows = await store.all(ctx.gc, `SELECT m.* FROM messages m WHERE ${VISIBLE_SQL}${before ? ' AND m.id < ?' : ''} ORDER BY m.id DESC LIMIT ?`,
     [...visibleArgs(me), ...(before ? [before] : []), limit + 1]);
@@ -657,7 +674,7 @@ async function mediaList(ctx, me, query, rc) {
   return { items: await views(ctx, me, rows, rc), counts, hasMore };
 }
 
-module.exports = {
+module.exports = { changedRows,
   views, page, send, queueNew, edit, remove, react, markRead, markDelivered, queueRead, receiptsAs, search, mediaList, system, insert, checkMedia, bindMedia,
   orphanMedia, lastVisible, unreadCount, bodyOf, metaOf, visibleMessage, cleanEmoji, cleanVideo, isVideo, cleanText, unarchive, TEXT_MAX, PAGE_MAX, THUMB_MAX, THUMB_MAX_SIDE,
   FILE_THUMB_TYPES, FEATURES, URL_TTL_S, KINDS, RICH, CLIENT_ID_RE, VISIBLE_SQL, visibleArgs,

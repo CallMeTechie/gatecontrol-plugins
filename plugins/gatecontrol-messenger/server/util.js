@@ -185,4 +185,8 @@ function bridgeName(v, max = 120) {
   return n.slice(0, max);
 }
 
-module.exports = { STATUS, fail, isKnown, posInt, line, multiline, text, optText, bool, intIn, numIn, iso, parseIso, userIds, parseJson, bridgeName };
+// „everything since“: a change carries the time its request began and is stored a little later, and serverTime is the beginning of the
+// answer. So the look goes back a little further than asked; clients take what they have already by its id.
+const OVERLAP_MS = 10000;
+
+module.exports = { OVERLAP_MS, STATUS, fail, isKnown, posInt, line, multiline, text, optText, bool, intIn, numIn, iso, parseIso, userIds, parseJson, bridgeName };
