@@ -1,5 +1,10 @@
-<!-- version: 1.32.0 -->
+<!-- version: 1.33.0 -->
 # Familie
+
+## Neu in 1.33.0
+
+- **Protokoll der Regeln:** Manche Aktionen sind erst nur unterwegs, z. B. „Verriegeln“ beim Auto. Das Protokoll zeigt dann „unterwegs“ und später „erledigt“, „fehlgeschlagen“ mit dem Grund oder „nicht bestätigt“. Dafür braucht es GateControl 1.389.0 und Fahrzeuge 1.8.0.
+- **Keine zweite Mitteilung:** Klappt so eine Aktion erst später nicht, meldet sich das andere Plugin selbst, z. B. Fahrzeuge bei den Besitzern des Autos.
 
 ## Neu in 1.32.0
 

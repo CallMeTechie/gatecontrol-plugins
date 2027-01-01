@@ -1,5 +1,10 @@
-<!-- version: 1.32.0 -->
+<!-- version: 1.33.0 -->
 # Family
+
+## New in 1.33.0
+
+- **The rules' log:** some actions are only under way at first, e.g. “Lock” for the car. The log then says “under way” and later “done”, “failed” with the reason or “not confirmed”. This needs GateControl 1.389.0 and Vehicles 1.8.0.
+- **No second notification:** if such an action fails later, the other plugin tells you itself, e.g. Vehicles tells the owners of the car.
 
 ## New in 1.32.0
 

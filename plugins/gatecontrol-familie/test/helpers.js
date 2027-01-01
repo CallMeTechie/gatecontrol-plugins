@@ -68,7 +68,7 @@ const kioskViewer = (u, loggedIn = true) => ({ ...u, portal: true, loggedIn, kio
 async function withFamily(opts, fn) {
   const o = opts || {};
   const clock = startClock(o.at || T0);
-  const host = await createHost(DIR, { users: o.users || USERS, settings: { timezone: BERLIN, ...(o.settings || {}) }, notifyFail: o.notifyFail, kiosk: o.kiosk, actions: o.actions, services: o.services, gatecontrol: o.gatecontrol, groups: o.groups, homeNetwork: o.homeNetwork, homeInternet: o.homeInternet, profile: o.profile,
+  const host = await createHost(DIR, { users: o.users || USERS, settings: { timezone: BERLIN, ...(o.settings || {}) }, notifyFail: o.notifyFail, kiosk: o.kiosk, actions: o.actions, services: o.services, gatecontrol: o.gatecontrol, groups: o.groups, homeNetwork: o.homeNetwork, homeInternet: o.homeInternet, profile: o.profile, openRuns: o.openRuns,
     // 1.27.0: „Wer sieht dein Bild?“ (GateControl's profile; tools/testing/mock-avatars.js)
     ...(o.avatarVisibility ? { avatarVisibility: o.avatarVisibility } : {}),
     // 1.30.0: „Meine Orte“ (GateControl's profile; tools/testing/mock-places.js)

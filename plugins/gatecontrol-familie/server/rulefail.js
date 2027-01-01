@@ -74,6 +74,7 @@ function reasonKey(res) {
 async function report(gc, fam, cfg, now, run, steps, pushes) {
   const { rule } = run;
   try {
+    const waiting = new Set(steps.filter((x) => x.result.pending).map((x) => stepOf(x.action))); // 1.33.0: neither worked nor failed yet
     const failed = new Map(); // step → { step, reason, line, lock, always }
     for (const { action, result } of steps) {
       const step = stepOf(action);
@@ -81,7 +82,7 @@ async function report(gc, fam, cfg, now, run, steps, pushes) {
       failed.set(step, { step, reason: reasonKey(result), line: `${labelOf(action, cfg.lang)}: ${reasonText(action, result, cfg.lang)}`, lock: isLock(action), always: isLocking(action) });
     }
     const told = await store.all(gc, 'SELECT step, reason, told_at FROM rule_failures WHERE rule_id = ?', [rule.id]);
-    const works = [...new Set(told.map((x) => x.step))].filter((s) => !failed.has(s));
+    const works = [...new Set(told.map((x) => x.step))].filter((s) => !failed.has(s) && !waiting.has(s));
     const fresh = [...failed.values()].filter((f) => f.always || !told.some((x) => x.step === f.step && x.reason === f.reason && now - x.told_at < REPEAT_MS));
     const tell = fresh.length > 0 && fam.users.has(rule.ownerId);
     if (!works.length && !tell) return;
@@ -113,4 +114,4 @@ async function purge(gc, now) {
   await store.run(gc, 'DELETE FROM rule_failures WHERE told_at < ?', [now - DAY]);
 }
 
-module.exports = { REPEAT_MS, isLocking, report, purge };
+module.exports = { REPEAT_MS, isLocking, stepOf, report, purge };

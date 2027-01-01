@@ -142,7 +142,7 @@ test('not met or unknown: nothing is sent, the log says why; GateControl 1.180: 
   assert.deepEqual(log.map((x) => [x.ruleId, x.ok, x.skipped, x.results.map((y) => [y.type, y.kind, y.error, y.text])]), [
     [r1.id, false, true, [['condition', 'device', 'not_met', 'Elroq: jetzt 71 % (< 50 %) – nicht erfüllt']]],
   ]);
-  assert.deepEqual((await as(ANNA)('GET', '/rules')).json.rules[0].lastResult, { at: '2026-10-14T16:00:00Z', ok: false, skipped: true });
+  assert.deepEqual((await as(ANNA)('GET', '/rules')).json.rules[0].lastResult, { at: '2026-10-14T16:00:00Z', ok: false, skipped: true, open: null });
   // the same on an older GateControl (the mock host's gc): unknown, no buttons
   await as(ANNA)('POST', '/rules', { title: 'Ohne Werte', scope: 'personal', trigger: { type: 'schedule', weekdays: [3], time: '18:30' }, actions: [{ type: 'notify', to: 'me', buttons: ['snooze_1h', 'done'] }] });
   await as(ANNA)('POST', '/rules', { ...AUTO, title: 'Alt', trigger: { type: 'schedule', weekdays: [3], time: '18:30' }, conditions: { device: AUTO.conditions.device } });

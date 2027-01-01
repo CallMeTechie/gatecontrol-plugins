@@ -118,6 +118,10 @@
 //   result carries `unchanged` (false unless the no-op; a run that did not happen: { ok: false, message: null,
 //   state: null, unchanged: false, error }). A test plugin of
 //   opts.actions gets the target as runQuickAction(viewer, id, lang, { target }).
+//   Results that come later (GateControl ≥ 1.389.0 via opts.gatecontrol, src/services/plugins/actionResults.js): a test plugin of
+//   opts.actions gets { runId } there too; its answer { ok: true, pending: true } reaches the caller as `pending` with the
+//   runId (opts.openRuns: false → without one). host.plugin.actionResult({ … }, host.gc) is the hook of the caller.
+//   gc.actions.report({ runId, result, message }) → { accepted: true } once per runId; recorded in host.actionReports.
 //
 // Messenger foundations (GateControl ≥ 1.177.0, src/services/plugins/{media,events}.js, hostApi.js):
 //   Media — plugin.json `media` { maxBytes (1024…100 MB), types (1–32 MIME types, never HTML/XML/SVG/JS/CSS/JSON/form),
@@ -1294,6 +1298,7 @@ async function createHost(pluginDir, opts = {}) {
   const kiosk = new Set((opts.kiosk || []).map(Number));
   const actionPlugins = (opts.actions || []).filter((p) => p && p.plugin !== manifest.id);
   const actionRuns = [];
+  const actionReports = [];
   const actionRunAt = [];
   // GateControl ≥ 1.177.0
   const mediaStore = new Map(); // id → { mime, bytes, owner, data, claimed, createdAt (ms) }
@@ -2540,10 +2545,12 @@ async function createHost(pluginDir, opts = {}) {
         else if (state !== undefined && !action.targets && action.state == null) result = failed('state_unknown');
         else {
           if (state !== undefined && action.targets) target2 = state;
-          const extra = target2 ? [{ target: target2 }] : [];
+          const runId = hostAtLeast('1.389.0') ? require('node:crypto').randomBytes(16).toString('hex') : null;
+          const extra = target2 || runId ? [{ ...(target2 ? { target: target2 } : {}), ...(runId ? { runId } : {}) }] : [];
           const out = wire(typeof p.runQuickAction === 'function' ? await p.runQuickAction(wire(user), actionId, lang, ...extra) : { ok: true });
           if (!out || typeof out !== 'object' || Array.isArray(out)) result = failed('plugin_error');
           else result = { ok: out.ok !== false, message: typeof out.message === 'string' ? out.message.slice(0, 120) : null, state: QA_STATES.has(out.state) ? out.state : null, unchanged: false };
+          if (runId && result && result.ok && out.pending === true) Object.assign(result, { pending: true }, opts.openRuns === false ? {} : { runId });
         }
       } catch { result = failed('plugin_error'); }
     }
@@ -2554,6 +2561,18 @@ async function createHost(pluginDir, opts = {}) {
       return { ...result, result: r2, ...(result.ok ? {} : { code: 'ERR_ACTION_FAILED' }) };
     }
     return result;
+  };
+
+  // gc.actions.report (GateControl ≥ 1.389.0, hostApi.js actionsReport)
+  api['actions.report'] = async (args) => {
+    if (!perms.portal) throw hostError('ERR_ACTIONS_DENIED', 'this plugin offers no quick actions (permissions.portal)');
+    const a = args || {};
+    if (typeof a.runId !== 'string' || !/^[0-9a-f]{32}$/.test(a.runId)) throw hostError('ERR_INVALID', 'invalid runId');
+    if (!['ok', 'failed', 'unknown'].includes(a.result)) throw hostError('ERR_INVALID', "result must be 'ok', 'failed' or 'unknown'");
+    if (a.message != null && typeof a.message !== 'string') throw hostError('ERR_INVALID', 'message must be a text');
+    const accepted = !actionReports.some((x) => x.runId === a.runId);
+    actionReports.push({ runId: a.runId, result: a.result, message: a.message == null ? null : a.message, accepted });
+    return { accepted };
   };
 
   // ─── GateControl ≥ 1.200.0: person groups (permissions.groups, src/services/plugins/groups.js) ───
@@ -3737,6 +3756,7 @@ async function createHost(pluginDir, opts = {}) {
             ? { userId: x.userId, actionId: x.actionId, plugin: x.plugin, id: x.id, params: x.params, lang: x.lang, state: x.state, via: x.via, interactive: x.interactive }
             : { userId: x.userId, plugin: x.plugin, id: x.id, lang: x.lang, state: x.state });
         },
+        ...(hostAtLeast('1.389.0') ? { report: (o) => { const x = o && typeof o === 'object' ? o : {}; return call('actions.report', { runId: x.runId, result: x.result, message: x.message }); } } : {}),
       }),
     }),
     // GateControl ≥ 1.177.0
@@ -3953,7 +3973,7 @@ async function createHost(pluginDir, opts = {}) {
   };
 
   return {
-    manifest, gc, plugin, logs, notifications, fetches, websockets, kv, settings, filesDir, kiosk, actionRuns,
+    manifest, gc, plugin, logs, notifications, fetches, websockets, kv, settings, filesDir, kiosk, actionRuns, actionReports,
     /** the plugin's database writes (see noteWrite above) and a reset */
     dbWrites, resetDbWrites() { dbWrites.length = 0; },
     media: mediaStore, mediaCopies, events, serviceCalls,

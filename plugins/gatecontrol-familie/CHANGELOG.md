@@ -3,6 +3,20 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.33.0
+
+**Das Protokoll der Regeln zeigt, wie eine Aktion ausgegangen ist, die erst unterwegs war** (GateControl ≥ 1.389.0, sonst wie bisher).
+
+- Antwortet ein Plugin mit `pending` (Fahrzeuge ab 1.8.0), steht der Schritt als „unterwegs“ im Protokoll. Meldet es später das Ergebnis
+  (Hook `actionResult`), wird daraus „erledigt“, „fehlgeschlagen: <Grund>“ oder „nicht bestätigt“, mit Uhrzeit. Kommt nach gut zwei
+  Stunden nichts, steht dort „nicht bestätigt“.
+- Nur das Protokoll ändert sich, Familie schickt dazu keine Mitteilung: Das Plugin, das die Aktion ausführt, informiert die Personen selbst.
+- „Regel hat nicht geklappt“: Ein Schritt, der unterwegs ist, zählt weder als geklappt noch als gescheitert; ein nachgereichtes „erledigt“ zählt.
+- Scheitert ein Schritt sofort, steht im Protokoll jetzt der Grund des anderen Plugins statt nur „fehlgeschlagen“.
+- `server/laterresults.js`, Tabelle `rule_results` (Migration 019). Die Kennung des Laufs geht an keinen Browser und keine App.
+  Protokollzeilen und `lastResult` haben zusätzlich `open`: `pending`, `unconfirmed` oder `null`.
+- Tests in `test/laterresults.test.js`.
+
 ## 1.32.0
 
 **„Regel hat nicht geklappt“:** Scheitert ein Schritt einer Regel, bekommt die Person, der sie gehört, eine Mitteilung.
