@@ -82,7 +82,8 @@ function regexOf(forms) {
 
 /** The part of `text` around the first place one of `regs` finds, about `len` characters, or null. Line breaks become blanks. */
 function excerpt(text, regs, len = 140) {
-  const s = String(text || '');
+  // without marks nobody sees (they could turn the order of the line around)
+  const s = String(text || '').replace(/[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '');
   let at = -1;
   for (const r of regs) { const m = r.exec(s); if (m && (at < 0 || m.index < at)) at = m.index; }
   if (at < 0) return null;

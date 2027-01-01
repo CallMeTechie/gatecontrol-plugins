@@ -10,7 +10,7 @@ Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im P
 - `GET search?stage=…&f=<JSON>` sucht mit Auswahl: eines von mehreren Wörtern genügt, Absenderwörter gelten für Absender und Betreff.
 - Dauert die Antwort länger als 20 Sekunden (KI zu Hause), kommt `{ pending }`, abgeholt wird sie mit `GET search/ai/<id>`.
 - Funktion `aiSearch` und `me.aiSearch`: wer den Satz bekommt (`recipients`, sobald GateControl es nennt) und welche Konten erlaubt sind.
-- Schalter `ai.search` für den Administrator. Je Person läuft eine KI-Anfrage zur Zeit, höchstens 20 Sätze je Stunde, auch bei gleichzeitigen Anfragen.
+- Schalter `ai.search` für den Administrator, ab Werk an. Waren `ai.bar` und `ai.sort` vor dem Update beide aus, beginnt er auf „aus“. Je Person läuft eine KI-Anfrage zur Zeit, höchstens 20 Sätze je Stunde, auch bei gleichzeitigen Anfragen.
 - Die Oberfläche sagt jetzt „Mailanbieter“, wo der Anbieter des Postfachs gemeint ist.
 
 ## 1.21.0

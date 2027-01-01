@@ -24,6 +24,7 @@ const words = require('./words');
 const { fail, posInt } = require('./util');
 
 const LIMIT = 50;
+const PARAMS = 95;           // parameters of a statement (GateControl takes 100)
 const SPARE = 30;            // word forms in one statement (two parameters each; GateControl takes 100 a statement)
 const SIDS = 4;              // windows of a person that may wait at the same time
 const EXCERPT_CHARS = 20000; // characters of a text looked at for the place found
@@ -315,10 +316,11 @@ async function remote(gc, userId, acc, q, groups, o) {
 /** The mails `ids` that pass the filters, newest first. */
 async function within(gc, acc, q, groups, ids) {
   const out = [];
-  for (const part of store.chunks(ids, 30)) {
-    const s = scope(acc, q, null);
-    const p = patterns(groups.filter((g) => g.who));
-    const who = p.names.map((n) => ` AND ${holds(WHO, n)}`).join('');
+  const s = scope(acc, q, null);
+  const p = patterns(groups.filter((g) => g.who));
+  const who = p.names.map((n) => ` AND ${holds(WHO, n)}`).join('');
+  // as many at a time as the statement has room for beside the patterns, the accounts and the filters
+  for (const part of store.chunks(ids, Math.max(1, Math.min(50, PARAMS - p.args.length - s.args.length)))) {
     out.push(...await store.all(gc, `${p.sql ? `WITH ${p.sql} ` : ''}SELECT m.id, m.date FROM messages m CROSS JOIN folders f ON f.id = m.folder_id${p.sql ? ' CROSS JOIN p' : ''}
       WHERE m.id IN (${store.marks(part.length)}) AND ${s.where.join(' AND ')}${who}`, [...p.args, ...part, ...s.args]));
   }

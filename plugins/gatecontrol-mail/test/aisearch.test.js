@@ -63,6 +63,47 @@ test('die Filter in der Suche: eines von mehreren Wörtern genügt, der Absender
   }
 });
 
+test('zwanzig Konten und viele Absenderwörter: jede Stufe bleibt unter den Parametern einer Anweisung, und jeder Treffer der Mailserver kommt an', () => withMail({}, async (host, c) => {
+  const first = await c.addGmx(ANNA);
+  await c.tick();
+  const [f] = await c.db("SELECT * FROM folders WHERE account_id = ? AND role = 'inbox'", [first.id]);
+  for (let i = 0; i < 19; i++) await host.gc.db.run('INSERT INTO accounts (id, user_id, provider, email, name, color, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [first.id + 1000 + i, ANNA.id, 'imap', `a${i}@example.com`, 'x', '#FFFFFF', 1]);
+  const ids = [];
+  for (let i = 0; i < 70; i++) ids.push(Number((await host.gc.db.run("INSERT INTO messages (user_id, account_id, folder_id, uid, date, from_name, subject, created_at) VALUES (?, ?, ?, ?, ?, 'Größe Süßöl', 'Rechnung', 1)", [ANNA.id, first.id, f.id, 7000 + i, 1000 + i])).lastInsertRowid));
+  const engine = require('../server/engine');
+  const real = engine.remoteSearch;
+  try {
+    engine.remoteSearch = async (gc, acc, q) => { if (acc.id === first.id) q.found.push(...ids); return q.found; };
+    const q = { f: JSON.stringify({ words: [['Rechnung']], from: ['Größe', 'Süßöl', 'Äußeröß', 'Fußüber', 'Grüßöl', 'Maßüber', 'Straßöl', 'Flüßäu'] }), from: '', after: '1', before: '99999', unread: '1' };
+    for (const index of [false, true]) {
+      if (index) await c.admin('PUT', 'admin/settings', { search: { fulltext: true } });
+      for (const stage of ['quick', 'text', 'far']) {
+        const r = await c.as(ANNA)('GET', 'search', null, { stage, ...q });
+        assert.equal(r.status, 200, `${stage}: ${JSON.stringify(r.json)}`);
+        if (stage === 'far') assert.equal(r.json.items.length, 70);
+      }
+    }
+  } finally { engine.remoteSearch = real; }
+}));
+
+test('der neue Schalter: ab Werk an, aber aus, wo die KI in Mail vor dem Update ausgeschaltet war', () => withMail({ ai: opts() }, async (host, c) => {
+  const config = require('../server/config');
+  await c.addGmx(ANNA);
+  const has = async () => (await c.as(ANNA)('GET', 'me')).json.features.includes('aiSearch');
+  // the settings as a version before 1.22.0 kept them
+  const stored = async (ai) => { await host.gc.storage.set('admin', { ai }); config.reset(); return [(await c.admin('GET', 'admin/settings')).json.settings.ai.search, await has()]; };
+  assert.deepEqual(await stored({ bar: false, sort: false, autoFile: true, blockBusiness: false }), [false, false], 'switched off stays off');
+  assert.equal((await ask(c)).json.error.code, 'ai_off');
+  assert.deepEqual(await stored({ bar: true, sort: true, autoFile: true, blockBusiness: false }), [true, true]);
+  assert.deepEqual(await stored({ bar: false, sort: true }), [true, true]);
+  // from now on it is the administrator's own choice
+  await stored({ bar: false, sort: false });
+  await c.admin('PUT', 'admin/settings', { ai: { search: true } });
+  config.reset();
+  assert.equal(await has(), true);
+  assert.equal(host.aiRequests.filter((x) => x.task === 'mail_search').length, 0);
+}));
+
 test('die Antwort der KI wird geprüft: Unbrauchbares fällt weg, nichts Brauchbares ist ein eigener Fehler', () => {
   const f = aisearch.filtersOf({ words: [{ any: ['  "Rech\nnung" ', 'RECH NUNG', 'a', 5, 'x'.repeat(41)] }, { any: [] }, null, { any: ['b1'] }, { any: ['b2'] }, { any: ['b3'] }, { any: ['b4'] }], from: 'x', after: '2026-02-30', before: '2026-13-01', attachments: 'ja', unread: 1, flagged: true, sql: 'x' });
   assert.deepEqual(f, { words: [['Rech nung'], ['b1'], ['b2'], ['b3']], from: [], after: null, before: null, attachments: false, unread: false, flagged: true });

@@ -69,6 +69,8 @@ function normalize(raw) {
   if (r.attachments === 'on_demand' || r.attachments === 'always') out.attachments = r.attachments;
   if (Number.isInteger(r.quotaGB) && r.quotaGB >= 1 && r.quotaGB <= 100) out.quotaGB = r.quotaGB;
   if (r.ai && typeof r.ai === 'object') for (const k of Object.keys(d.ai)) if (typeof r.ai[k] === 'boolean') out.ai[k] = r.ai[k];
+  // 1.22.0: an update never switches AI on for somebody who had switched it off in Mail (summary and sorting, both off)
+  if (r.ai && typeof r.ai === 'object' && typeof r.ai.search !== 'boolean' && r.ai.bar === false && r.ai.sort === false) out.ai.search = false;
   if (r.microsoft && typeof r.microsoft === 'object') {
     out.microsoft.registration = r.microsoft.registration === 'custom' ? 'custom' : 'default';
     out.microsoft.customClientId = typeof r.microsoft.customClientId === 'string' && GUID_RE.test(r.microsoft.customClientId.trim()) ? r.microsoft.customClientId.trim().toLowerCase() : null;

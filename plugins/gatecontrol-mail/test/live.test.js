@@ -46,6 +46,7 @@ test('Wörter: Umlaute, ae/oe/ue, ß, Groß/Klein, Anführungszeichen; Sonderzei
   assert.ok(words.phrasesOf(words.formsOf('unausgeglichenauauauauau')[0]).length <= words.PHRASES_MAX);
   assert.equal(words.excerpt(`${'vorher '.repeat(30)}die Überweisung\nkommt ${'danach '.repeat(40)}`, [words.regexOf(words.formsOf('uberw'))]).includes('die Überweisung kommt'), true);
   assert.equal(words.excerpt('nichts', [/x/]), null);
+  assert.equal(words.excerpt('die \u202eRech\u200bnung', [/rechnung/i]), 'die Rechnung');
 });
 
 for (const index of [false, true]) {
