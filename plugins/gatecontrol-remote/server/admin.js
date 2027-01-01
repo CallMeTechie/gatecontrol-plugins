@@ -12,6 +12,7 @@ const history = require('./history');
 const connect = require('./connect');
 const legacy = require('./legacy');
 const hosts = require('./hosts');
+const updates = require('./update');
 const support = require('./support');
 const log = require('./log');
 const recordings = require('./recordings');
@@ -195,6 +196,7 @@ async function deviceList(gc, user, cfg = null) {
   if (!cfg) cfg = await config.load(gc);
   const [list, lists, vault, active] = [await devices.all(gc, { gateways: true }), await devices.accessLists(gc), await devices.vaultInfo(gc), await history.activeCounts(gc)];
   const core = await coreInfo(gc);
+  const line = await updates.core(gc);
   const now = Date.now();
   const names = new Map();
   try { for (const u of (await gc.users.list()) || []) names.set(u.id, u.name); } catch { /* names stay empty */ }
@@ -206,6 +208,7 @@ async function deviceList(gc, user, cfg = null) {
     if (v.key && v.key.installedBy) v.key.installedByName = names.get(v.key.installedBy) || null;
     v.core = coreStateOf(d, core, now);
     v.agentSsh = agentSshView(d);
+    v.agentUpdate = updates.view(d, line, now);
     v.files = !!(cfg && cfg.files === true) && files.v15(gc) && files.fits(gc, d);
     return v;
   });
@@ -235,6 +238,7 @@ async function one(gc, id, user) {
   const v = devices.adminView(d, lists.get(d.id), await devices.vaultInfo(gc), Date.now(), d.kind === 'gateway' ? null : await vpnNet(gc, user));
   v.core = coreStateOf(d, await coreInfo(gc));
   v.agentSsh = agentSshView(d);
+  v.agentUpdate = updates.view(d, await updates.core(gc));
   if (d.kind === 'gateway') { v.share = await gateways2.shareAllowed(gc); return v; }
   // 1.7: the way for the editor of one page (1.8: `way` is the word of the list, the details are `wayDetail`)
   if (user) v.wayDetail = await wayOfDevice(gc, user, d);
@@ -380,6 +384,11 @@ async function route(req, gc, seg, cfg) {
     }
     // 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux device { on, account }
     if (seg.length === 4 && seg[3] === 'agent-ssh' && m === 'PUT') { await hosts.setAgentSsh(gc, user, id, b); return { device: await one(gc, id, user) }; }
+    // 1.17: the update of the agent (server/update.js): { auto } · { what: 'install' | 'look' }
+    if (seg.length === 4 && seg[3] === 'agent-update' && (m === 'PUT' || m === 'POST')) {
+      await (m === 'PUT' ? updates.set : updates.ask)(gc, user, id, b);
+      return { device: await one(gc, id, user) };
+    }
     if (seg.length === 4 && seg[3] === 'access' && m === 'PUT') {
       await devices.need(gc, id);
       await store.tx(gc, async () => devices.setAccess(gc, id, { users: Array.isArray(b.users) ? b.users : [], groups: Array.isArray(b.groups) ? b.groups : [], ...(Array.isArray(b.tokens) ? { tokens: b.tokens } : {}) }));

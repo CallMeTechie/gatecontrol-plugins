@@ -21,6 +21,8 @@ const TYPES = ['remote_code_redeemed', 'remote_code_failed', 'remote_share_chang
   'remote_key_installed', 'remote_key_install_failed', 'remote_key_removed', 'remote_tmux_killed', 'remote_enroll_created', 'remote_enroll_changed', 'remote_agent_adopted',
   // 1.10: „Wartung mit GateControl-Schlüssel“ of a Linux agent switched on the admin page
   'remote_agent_ssh_changed',
+  // 1.17: an update of the agent asked for, done or failed, „Automatisch aktualisieren“ switched
+  'remote_agent_update_asked', 'remote_agent_updated', 'remote_agent_update_failed', 'remote_agent_update_auto',
   // 1.12: a step of the KI-Assistent taken back or ended before it was through
   'remote_assistant_closed'];
 

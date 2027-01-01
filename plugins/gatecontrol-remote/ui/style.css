@@ -541,3 +541,11 @@ details.rmx-adv .advb{padding:0 14px 14px;display:flex;flex-direction:column;gap
 @media (max-width:520px){.rm-tx-wins{padding-left:12px}}
 .rm-dfoot{gap:4px}
 .rm-dfoot .rm-ib{width:30px;height:30px;min-height:30px}
+/* 1.17: updates of the agent */
+.rm-up{display:flex;flex-direction:column;gap:14px}
+.rm-up p{margin:0}
+.rm-upv{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:11px;background:var(--rmx-surface-3)}
+.rm-upv>span:not(.rmx-tag):not(.rmx-sp){display:flex;flex-direction:column;gap:2px}
+.rm-upv small{color:var(--muted);font-size:12.5px}
+.rm-upv b{font-size:18px}
+.rm-upv svg{color:var(--muted)}

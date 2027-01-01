@@ -1,4 +1,4 @@
-<!-- version: 1.16.1 -->
+<!-- version: 1.17.0 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -243,6 +243,16 @@ The server address comes from GateControl's `GC_BASE_URL`. When it hangs: after 
 
 A Linux computer – with or without a desktop (Debian, Ubuntu, Raspberry Pi OS, CachyOS) – signs up through the service **gatecontrol-agent** (a package of its own, repository `gatecontrol-linux-agent`). The portal tab Remote access shows the same steps under **“Set up a Linux device”**.
 
+**One line is the easiest way**, on the Linux computer and with the address of your GateControl:
+
+```
+wget -qO- https://gate.example.org/agent.sh | sh
+```
+
+It installs everything and shows a code and a QR code. An administrator confirms it in GateControl. On a computer that is connected already the same line only updates the agent ([updating](#agent-update)).
+
+**By hand, step by step:**
+
 1. Install the package – the newest version from the [Releases](https://github.com/CallMeTechie/gatecontrol-linux-agent/releases) page (older versions and `SHA256SUMS` are there too):
    - Debian, Ubuntu, Raspberry Pi OS: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_amd64.deb && sudo apt install ./gatecontrol-agent_amd64.deb` – instead of `amd64` use `arm64` or `armhf` depending on the computer (`dpkg --print-architecture` names it).
    - CachyOS, Arch: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_x86_64.pkg.tar.zst && sudo pacman -U gatecontrol-agent_x86_64.pkg.tar.zst` (ARM: `aarch64`).
@@ -250,12 +260,25 @@ A Linux computer – with or without a desktop (Debian, Ubuntu, Raspberry Pi OS,
 2. Create a code – as an administrator under **Remote access › Devices › Add device › “Linux device with agent”** (GateControl with version 9, see [Linux device with agent](#agent-code)), else under **My devices › Add device** or **Users › Add device** (“App on a device”, rights “Everything for the app”, VPN peer “New peer (automatic)”) – and sign in: `echo <code> | sudo gatecontrol-agent enroll https://<server> --code-stdin`. The agent sets up WireGuard for the VPN network only (no default route, no DNS).
 3. Share: `sudo gatecontrol-agent share ssh --as <account> --tmux` and – with a desktop – `sudo gatecontrol-agent share desktop`. `sudo gatecontrol-agent code` shows the code for the helper, `sudo gatecontrol-agent status` the state.
 
+
 - **SSH:** GateControl makes a key of its own for each Linux device in the vault; the agent adds the public half to the account's `authorized_keys`, valid only from the server. The computer's **host key** is pinned at sign-up – the first connection is checked too. With tmux the session keeps running when the connection drops.
 - **Desktop:** detected are KRdp (KDE), GNOME Remote Desktop, wayvnc (Raspberry Pi OS), xrdp and x11vnc. The agent opens the port per session for exactly one address.
 - **Default “code only” and confirmation at the device:** the code alone does not connect. Each request waits 30 seconds at the device: `sudo gatecontrol-agent requests` shows it, `sudo gatecontrol-agent allow <id>` allows, `deny <id>` declines. The portal shows the helper the matching command with the request's number. “No code for permitted people”: `sudo gatecontrol-agent share open`.
 - **Devices without a screen and nobody at them:** with `sudo gatecontrol-agent confirm code` the code is enough – whoever has it connects without being asked. That is a deliberate setting (the CLI warns); back with `confirm ask`.
 - **Helping:** in the portal **“Enter code”**; for a device with SSH and a desktop choose the **connection** (SSH or desktop).
 - Under Devices (admin) a Linux device shows “Linux”, the account, tmux, the desktop and the pinned host key.
+
+### Updating the agent {#agent-update}
+
+**Remote access › Devices** shows the version of the agent for every Linux device. When there is a new one, **“Update available”** appears with **“Update”**. The window shows how far the computer is; you can close it. The sign-in and the shares stay, an open session is cut off (in tmux it goes on).
+
+- **Update automatically** (Edit › “Agent and updates”, off by default): between 3 and 5 at night by the clock of the computer, new versions after 3 days, never during a session.
+- **The agent is too old for the button?** Then the window shows a line. Paste it at the computer once, for example through “Connect”. After that the button works.
+- **At the computer itself:** `sudo gatecontrol-agent update`.
+- **It did not work?** The window names the reason. When the new version does not start, the computer returns to the one before by itself. More is in `sudo journalctl -u gatecontrol-agent-update` there.
+- **Security:** GateControl only tells the computer to look. The computer downloads new versions from GitHub itself and installs only what carries the signature of the project.
+
+Only administrators can start it.
 
 ### Maintenance with the GateControl key {#agent-wartung}
 
@@ -407,6 +430,11 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.17.0 {#neu-1-17-0}
+
+- **Update the Linux agent with one click** and, if you like, automatically at night ([more](#agent-update)). An older agent needs the line GateControl shows you once before that.
+- **Set up a Linux device** in the portal begins with the one line.
 
 ## New in 1.16.1 {#neu-1-16-1}
 
