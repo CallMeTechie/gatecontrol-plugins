@@ -468,10 +468,20 @@ function hostView(d) {
     ...(h.platform === 'linux' ? { ssh: { offered: h.sshOffered, user: h.sshUser, tmux: h.tmux, tmuxVersion: h.tmuxVersion }, hostKey: h.hostKey, desktop: h.desktop, osId: h.osId, vpn: vpnOf(d) } : {}) };
 }
 
-/** The next id of a device made in the plugin (≥ 100000, never one of GateControl's rdp_routes). */
+const START = Date.UTC(2020, 0, 1);
+const CLOCK_MAX = 1000000000; // whatever the clock says: the Linux agent takes numbers up to 2^30
+// the last one given out: several devices made at once are not stored yet when the next one asks
+const given = new WeakMap(); // gc.db → number
+/**
+ * The next id of a device made in the plugin (≥ 100000, never one of GateControl's rdp_routes) — given once (1.16.1): above every one
+ * there is, every one that was removed (migration 013) and the seconds since 2020. The last one holds after a backup was put in, too:
+ * then the database does not know what it had given out since.
+ */
 async function nextId(gc) {
-  const r = await store.one(gc, 'SELECT MAX(id) AS m FROM devices');
-  return Math.max((r && r.m) || 0, FIRST_OWN_ID - 1) + 1;
+  const r = await store.one(gc, "SELECT MAX(COALESCE((SELECT MAX(id) FROM devices), 0), COALESCE((SELECT n FROM numbers WHERE name = 'devices'), 0)) AS m");
+  const id = Math.max(((r && r.m) || 0) + 1, (given.get(gc.db) || 0) + 1, FIRST_OWN_ID, Math.min(CLOCK_MAX, Math.floor((Date.now() - START) / 1000) || 0));
+  given.set(gc.db, id);
+  return id;
 }
 
 /** Apply a patch from the admin page onto a device (new: d = null) → the device to store. */
@@ -542,9 +552,10 @@ const WAY = ['host', 'port', 'access_mode', 'external_hostname', 'external_port'
 
 /**
  * Store a device. One that was read: only what changed since, on what stands there now — an older state never comes back
- * with it. login: the login behind the same vault entry is a new one.
+ * with it. login: the login behind the same vault entry is a new one. replace: a device with this id may be there
+ * and becomes this one (legacy.js only).
  */
-async function write(gc, d, now = Date.now(), { login = false } = {}) {
+async function write(gc, d, now = Date.now(), { login = false, replace = false } = {}) {
   const was = d[READ];
   if (was) {
     const is = plain(d);
@@ -556,10 +567,10 @@ async function write(gc, d, now = Date.now(), { login = false } = {}) {
     return;
   }
   await store.run(gc, `INSERT INTO devices (id, name, protocol, enabled, source, config, credential, sftp_credential, credential_unreadable, listener, listener_error, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${replace ? `
     ON CONFLICT(id) DO UPDATE SET name = excluded.name, protocol = excluded.protocol, enabled = excluded.enabled, source = excluded.source, config = excluded.config,
       credential = excluded.credential, sftp_credential = excluded.sftp_credential, credential_unreadable = excluded.credential_unreadable,
-      listener = excluded.listener, listener_error = excluded.listener_error, updated_at = excluded.updated_at`,
+      listener = excluded.listener, listener_error = excluded.listener_error, updated_at = excluded.updated_at` : ''}`,
   [d.id, d.name, d.protocol, d.enabled ? 1 : 0, d.source || 'plugin', JSON.stringify(d.config), d.credential || null, d.sftpCredential || null,
     d.credentialUnreadable ? 1 : 0, d.listener || null, d.listenerError || null, d.createdAt || now, now]);
 }
@@ -650,8 +661,10 @@ async function remove(gc, id) {
   }
   await store.tx(gc, async () => {
     await store.run(gc, 'DELETE FROM device_access WHERE device_id = ?', [d.id]);
+    await store.run(gc, 'DELETE FROM codes WHERE device_id = ?', [d.id]);
     await store.run(gc, 'DELETE FROM devices WHERE id = ?', [d.id]);
   });
+  if (gc.remote.hostKeys) { try { await gc.remote.hostKeys.remove('dev-' + d.id); } catch { /* none */ } }
   return { removed: true };
 }
 

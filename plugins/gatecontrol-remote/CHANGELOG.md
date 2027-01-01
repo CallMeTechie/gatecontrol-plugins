@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.1
+
+- **Nummern von Geräten werden nur einmal vergeben** (Migration 013): Ein neues Gerät bekommt eine Nummer über jeder, die es gab, auch
+  nach dem Einspielen einer Sicherung. „Mit Agent verbinden“ und die Listen der Sitzungen meinen damit immer das Gerät, für das sie
+  angelegt wurden. Neue Nummern sind neunstellig, vorhandene bleiben.
+- Mehrere Geräte, die gleichzeitig angelegt werden, sind immer getrennte Geräte.
+- Mit einem Gerät gehen auch sein gemerkter SSH-Schlüssel und sein Code.
+
 ## 1.16.0
 
 Mindestversion unverändert **GateControl 1.375.0**. Dateien in den Apps gibt es erst mit einem GateControl, dessen `gc.remote` **Version 16** hat, und mit

@@ -1,4 +1,4 @@
-<!-- version: 1.16.0 -->
+<!-- version: 1.16.1 -->
 # Remote access – Handbook
 
 ## What the plugin does {#was-das-plugin-kann}
@@ -407,6 +407,10 @@ The right is checked again on every connect.
 **In the browser Windows does not ask for the sign-in:** when the PC requires network level authentication (NLA), the session in the browser needs a user name and password that the session page does not ask for yet. Store them under “Edit” › Sign-in or connect from the GateControl app. With NLA off at the PC, Windows shows its sign-in screen when no credentials are stored (GateControl with remote access interface version 10; an older GateControl still tries NLA and reports “Authentication failed”).
 
 **In the browser y/z or special characters are wrong:** set the PC's **keyboard layout** under “Edit” › Resources. “Like the browser” takes German for a German browser, else English (US).
+
+## New in 1.16.1 {#neu-1-16-1}
+
+- **Deleted stays deleted:** a new device never gets the number of a deleted one. “Connect with agent” and the list of sessions therefore always belong to the device they were made for. There is nothing to do.
 
 ## New in 1.16.0 {#neu-1-16-0}
 

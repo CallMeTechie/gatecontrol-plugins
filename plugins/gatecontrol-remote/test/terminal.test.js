@@ -92,16 +92,16 @@ test('tmux: the list for "Fortsetzen", names strictly checked, own name, tmux of
   } finally { await host.close(); }
 });
 
+/** What a fixture says for whichever device is asked (a device's number is given by the clock, 1.16.1). */
+const every = (value) => new Proxy({}, { get: (_t, k) => (String(k).startsWith('dev-') ? value : undefined) });
 test('tmux list: sessions, no tmux on the device, no host key yet, a changed host key', async () => {
-  // the device made first gets the first own id (100000)
-  const id = 'dev-100000';
   for (const [value, want] of [
     [[{ name: 'gc-pi-im-keller', windows: 2, attached: 1 }, { name: 'my notes' }], (r) => assert.deepEqual(r.sessions.map((x) => [x.name, x.attachable]), [['gc-pi-im-keller', true], ['my notes', false]])],
     ['unpinned', (r) => assert.deepEqual([r.sessions, r.hostKey], [[], 'unpinned'])],
     ['unavailable', (r) => assert.equal(r.code, 'tmux_unavailable')],
     ['mismatch', (r) => assert.equal(r.code, 'host_key_mismatch')],
   ]) {
-    const { host, req, pi } = await start({ remote: { tmux: { [id]: value } } });
+    const { host, req, pi } = await start({ remote: { tmux: every(value) } });
     try { want(await req(MARC, 'GET', '/devices/' + pi.id + '/tmux')); } finally { await host.close(); }
   }
 });

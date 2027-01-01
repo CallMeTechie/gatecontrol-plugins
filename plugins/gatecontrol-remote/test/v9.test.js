@@ -127,17 +127,18 @@ test('the card: a refused login (auth_failed) and the way of each device', async
   } finally { await host.close(); }
 });
 
-const TMUX = { 'dev-100000': [
+/** What a fixture says for whichever device is asked (a device's number is given by the clock, 1.16.1). */
+const every = (value) => new Proxy({}, { get: (_t, k) => (String(k).startsWith('dev-') ? value : undefined) });
+const TMUX = every([
   { name: 'gc-appserver', attached: 0, created: 1763380000, win: [{ name: 'bash', command: 'bash' }, { name: 'logs', command: 'journalctl' }, { name: 'htop', command: 'htop' }] },
   { name: 'backup', attached: 1, created: 1763390000, win: [{ name: 'rsync', command: 'rsync' }] },
   { name: 'kims build', attached: 0, created: 1763200000, win: [{ name: 'make', command: 'make' }, { name: 'bash', command: 'bash' }] },
-] };
+]);
 
 test('tmux: windows in the list, close a window, a session, every detached one — whoever may connect', async () => {
   const { host, req, adminReq } = await start({ tmux: TMUX });
   try {
     const d = (await adminReq('POST', 'devices', sshDevice({ top: { name: 'appserver' }, config: { tmux_enabled: true } }))).device;
-    assert.equal(d.id, 100000);
     assert.equal((await req(SABINE, 'GET', '/devices/' + d.id + '/tmux', null, { query: { windows: '1' } })).code, 'no_right');
     await adminReq('PUT', 'rights/user/' + MARC.id, { ssh: true });
     const l = await req(MARC, 'GET', '/devices/' + d.id + '/tmux', null, { query: { windows: '1' } });
@@ -170,7 +171,7 @@ test('tmux: windows in the list, close a window, a session, every detached one �
 });
 
 test('without version 9: no windows, no closing, no codes — „SSH-Schlüssel erzeugen“ as before', async () => {
-  const s = await setup({ gatecontrol: '1.288.0', remote: { v7: true, tmux: { 'dev-100000': [{ name: 'gc-appserver' }] } } });
+  const s = await setup({ gatecontrol: '1.288.0', remote: { v7: true, tmux: every([{ name: 'gc-appserver' }]) } });
   try {
     const d = (await s.adminReq('POST', 'devices', sshDevice({ config: { tmux_enabled: true } }))).device;
     const f = (await s.adminReq('GET', 'devices')).features;
@@ -322,5 +323,49 @@ test('key set-up: password login off — the line for the copy way comes back, t
     // the key made by hand carries the comment GateControl finds its line by
     const k = await adminReq('POST', 'devices/' + d.id + '/key', { username: 'kim' });
     assert.match(k.publicKey, / gatecontrol:dev-\d+$/);
+  } finally { await host.close(); }
+});
+
+test('the number of a device is given once: an enrollment never takes a later device over', async () => {
+  const { host, adminReq, app } = await start({}, { agentOwner: ADMIN.id });
+  try {
+    const d = (await adminReq('POST', 'devices', sshDevice())).device;
+    const at = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 1000);
+    assert.ok(d.id >= at - 5 && d.id <= at + 5, String(d.id));
+    const e = (await adminReq('POST', 'enroll', { name: 'appserver', ssh: { user: 'kim' }, adoptDeviceId: d.id })).enrollment;
+    assert.equal((await adminReq('DELETE', 'devices/' + d.id)).removed, true);
+    const later = (await adminReq('POST', 'devices', sshDevice({ top: { name: 'anderer' } }))).device;
+    assert.ok(later.id > d.id);
+    host.remoteEnrollRedeem(e.ticket, { tokenDeviceId: '901' });
+    const r = await app(ADMIN, AGENT, 'POST', '/host/register', REG);
+    assert.ok(![d.id, later.id].includes(r.host.deviceId));
+    assert.deepEqual((await adminReq('GET', 'devices')).devices.map((x) => [x.id, x.kind]).sort(), [[later.id, 'target'], [r.host.deviceId, 'host']].sort());
+    // above every one that was removed, whatever the clock says
+    const real = Date.now;
+    const { nextId } = require('../server/devices');
+    try {
+      Date.now = () => Date.UTC(1990, 0, 1);
+      assert.ok(await nextId(host.gc) > later.id);
+      // … and never one the Linux agent does not take (2^30)
+      Date.now = () => Date.UTC(2300, 0, 1);
+      assert.equal(await nextId(host.gc), 1000000000);
+    } finally { Date.now = real; }
+  } finally { await host.close(); }
+});
+
+test('several devices made at once are devices of their own; what was kept about one goes with it', async () => {
+  const { host, adminReq, app } = await start({}, { agentOwner: ADMIN.id });
+  try {
+    const make = (n) => adminReq('POST', 'devices', sshDevice({ top: { name: n, credentials: { username: 'u-' + n, password: 'p-' + n } } }));
+    const [a, b, , agent] = await Promise.all([make('a'), make('b'), make('c'), app(ADMIN, AGENT, 'POST', '/host/register', REG)]);
+    const all = (await adminReq('GET', 'devices')).devices;
+    assert.deepEqual(all.map((x) => x.kind).sort(), ['host', 'target', 'target', 'target']);
+    assert.deepEqual(all.filter((x) => x.kind === 'target').map((x) => x.name).sort(), ['a', 'b', 'c']);
+    assert.equal(new Set(all.map((x) => x.id)).size, 4);
+    assert.equal(all.find((x) => x.id === agent.host.deviceId).kind, 'host');
+    for (const d of [a.device, b.device]) await host.gc.remote.hostKeys.pin({ targetId: 'dev-' + d.id, alg: KEY.alg, sha256: KEY.sha256 });
+    await adminReq('DELETE', 'devices/' + a.device.id);
+    const pins = (await host.gc.remote.hostKeys.list()).map((p) => p.targetId);
+    assert.ok(!pins.includes('dev-' + a.device.id) && pins.includes('dev-' + b.device.id));
   } finally { await host.close(); }
 });
