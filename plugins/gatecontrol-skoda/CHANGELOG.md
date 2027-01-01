@@ -4,7 +4,7 @@
 
 ## 1.8.0
 
-**Das Ergebnis eines Befehls steht auch im Protokoll der Regel** (GateControl ≥ 1.389.0 und Familie ≥ 1.33.0, sonst wie bisher).
+**Das Ergebnis eines Befehls steht auch im Protokoll der Regel** (GateControl ≥ 1.391.0 und Familie ≥ 1.33.0, sonst wie bisher).
 
 - Löst ein anderes Plugin eine Aktion aus (`runId`), antwortet Fahrzeuge mit `pending`. Hat das Auto den Befehl bestätigt, ist er
   gescheitert oder bleibt das Ergebnis unbekannt, meldet Fahrzeuge das mit `gc.actions.report`, bei einem Fehler mit dem Grund in einem Satz.

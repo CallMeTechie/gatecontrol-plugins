@@ -381,7 +381,7 @@ module.exports = {
   },
 
   /** 1.9.0: the buttons of our cards in the Messenger — open requests of the viewer only (server/quick.js). */
-  /** 1.33.0: how a rule's action ended that was only under way (GateControl ≥ 1.389.0) — into the rule's log, no notification. */
+  /** 1.33.0: how a rule's action ended that was only under way (GateControl ≥ 1.391.0) — into the rule's log, no notification. */
   async actionResult(args, gc) {
     await later.onResult(gc, args, Date.now());
   },

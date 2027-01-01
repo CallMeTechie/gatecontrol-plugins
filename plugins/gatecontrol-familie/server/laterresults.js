@@ -1,6 +1,6 @@
 'use strict';
 
-// Results that come later (1.33.0, GateControl ≥ 1.389.0, docs/plugins.md there): a quick action of a rule answers
+// Results that come later (1.33.0, GateControl ≥ 1.391.0, docs/plugins.md there): a quick action of a rule answers
 // `pending` — the car was told to lock. The rule's log says „unterwegs“, and how it ended once the other plugin
 // reported it (hook actionResult). Only the log changes: the plugin that runs the action tells the person itself
 // (the contract of `pending`), a second notification about the same failure would be one too many.

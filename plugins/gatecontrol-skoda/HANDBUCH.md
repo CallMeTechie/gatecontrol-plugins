@@ -72,7 +72,7 @@ Meist stimmen E-Mail oder Passwort nicht. Prüfe die Anmeldung in der MySkoda-Ap
 Gib über „S-PIN“ die richtige S-PIN ein. Bis dahin ist Ver- und Entriegeln gesperrt.
 
 **Eine Regel steht im Protokoll als erledigt, trotzdem kam „Befehl ans Auto hat nicht geklappt“.**
-Dafür sind GateControl 1.389.0 und Familie 1.33.0 nötig. Mit älteren Versionen hält das Protokoll nur fest, was beim Auslösen bekannt war, und der Grund steht nur in der Mitteilung.
+Dafür sind GateControl 1.391.0 und Familie 1.33.0 nötig. Mit älteren Versionen hält das Protokoll nur fest, was beim Auslösen bekannt war, und der Grund steht nur in der Mitteilung.
 
 **Eine Fahrt fehlt im Fahrtenbuch.**
 Ohne Parkposition erkennt das Plugin keine Fahrt. Meldet Škoda die Position, aber noch keinen höheren Kilometerstand, steht „Geparkt an einem neuen Ort – die Fahrt wird eingetragen, sobald …“. Fehlende Fahrten trägst du von Hand ein.
@@ -82,7 +82,7 @@ Der Kilometerstand passt nicht zum berechneten Weg (Umweg, Zwischenstopps), oder
 
 ## Neu in 1.8.0
 
-- **Protokoll der Regeln in Familie:** Ein Befehl ans Auto steht dort erst als „unterwegs“ und später mit dem Ergebnis, bei einem Fehler mit dem Grund. Dafür braucht es GateControl 1.389.0 und Familie 1.33.0.
+- **Protokoll der Regeln in Familie:** Ein Befehl ans Auto steht dort erst als „unterwegs“ und später mit dem Ergebnis, bei einem Fehler mit dem Grund. Dafür braucht es GateControl 1.391.0 und Familie 1.33.0.
 
 ## Neu in 1.7.0
 

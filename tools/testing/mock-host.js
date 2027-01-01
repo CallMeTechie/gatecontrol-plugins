@@ -118,7 +118,7 @@
 //   result carries `unchanged` (false unless the no-op; a run that did not happen: { ok: false, message: null,
 //   state: null, unchanged: false, error }). A test plugin of
 //   opts.actions gets the target as runQuickAction(viewer, id, lang, { target }).
-//   Results that come later (GateControl ≥ 1.389.0 via opts.gatecontrol, src/services/plugins/actionResults.js): a test plugin of
+//   Results that come later (GateControl ≥ 1.391.0 via opts.gatecontrol, src/services/plugins/actionResults.js): a test plugin of
 //   opts.actions gets { runId } there too; its answer { ok: true, pending: true } reaches the caller as `pending` with the
 //   runId (opts.openRuns: false → without one). host.plugin.actionResult({ … }, host.gc) is the hook of the caller.
 //   gc.actions.report({ runId, result, message }) → { accepted: true } once per runId; recorded in host.actionReports.
@@ -2545,7 +2545,7 @@ async function createHost(pluginDir, opts = {}) {
         else if (state !== undefined && !action.targets && action.state == null) result = failed('state_unknown');
         else {
           if (state !== undefined && action.targets) target2 = state;
-          const runId = hostAtLeast('1.389.0') ? require('node:crypto').randomBytes(16).toString('hex') : null;
+          const runId = hostAtLeast('1.391.0') ? require('node:crypto').randomBytes(16).toString('hex') : null;
           const extra = target2 || runId ? [{ ...(target2 ? { target: target2 } : {}), ...(runId ? { runId } : {}) }] : [];
           const out = wire(typeof p.runQuickAction === 'function' ? await p.runQuickAction(wire(user), actionId, lang, ...extra) : { ok: true });
           if (!out || typeof out !== 'object' || Array.isArray(out)) result = failed('plugin_error');
@@ -2563,7 +2563,7 @@ async function createHost(pluginDir, opts = {}) {
     return result;
   };
 
-  // gc.actions.report (GateControl ≥ 1.389.0, hostApi.js actionsReport)
+  // gc.actions.report (GateControl ≥ 1.391.0, hostApi.js actionsReport)
   api['actions.report'] = async (args) => {
     if (!perms.portal) throw hostError('ERR_ACTIONS_DENIED', 'this plugin offers no quick actions (permissions.portal)');
     const a = args || {};
@@ -3756,7 +3756,7 @@ async function createHost(pluginDir, opts = {}) {
             ? { userId: x.userId, actionId: x.actionId, plugin: x.plugin, id: x.id, params: x.params, lang: x.lang, state: x.state, via: x.via, interactive: x.interactive }
             : { userId: x.userId, plugin: x.plugin, id: x.id, lang: x.lang, state: x.state });
         },
-        ...(hostAtLeast('1.389.0') ? { report: (o) => { const x = o && typeof o === 'object' ? o : {}; return call('actions.report', { runId: x.runId, result: x.result, message: x.message }); } } : {}),
+        ...(hostAtLeast('1.391.0') ? { report: (o) => { const x = o && typeof o === 'object' ? o : {}; return call('actions.report', { runId: x.runId, result: x.result, message: x.message }); } } : {}),
       }),
     }),
     // GateControl ≥ 1.177.0

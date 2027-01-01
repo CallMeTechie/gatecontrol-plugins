@@ -294,7 +294,7 @@ test('texts: every notification exists in German and English; without a name nev
 const ruleRun = (host, id, runId, target = 'on') => host.plugin.runQuickAction({ user: { ...ADA, loggedIn: true, automation: true }, lang: 'de', id, target, automation: true, via: 'gatecontrol-familie', runId }, host.gc);
 const RUN = (n) => String(n).repeat(32);
 
-test('a rule\'s command is under way, and how it ended is reported once: confirmed, failed with the reason, unknown, replaced', scene({ gatecontrol: '1.389.0' }, async ({ host, clock, car, sync, restart, id, told, command }) => {
+test('a rule\'s command is under way, and how it ended is reported once: confirmed, failed with the reason, unknown, replaced', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, restart, id, told, command }) => {
   const reports = () => host.actionReports.map((x) => [x.runId, x.result, x.message]);
   const step = async (n) => { const r = await ruleRun(host, id, RUN(n)); assert.deepEqual([r.ok, r.pending], [true, true]); };
   await step(1);
@@ -326,7 +326,7 @@ test('a rule\'s command is under way, and how it ended is reported once: confirm
   for (const n of [1, 2, 3, 4]) assert.ok(!JSON.stringify([host.logs, told()]).includes(RUN(n)), 'no runId outside');
 }));
 
-test('a rule\'s command refused late: reported with the reason, also a refused S-PIN; refused at once: no pending, no report', scene({ gatecontrol: '1.389.0' }, async ({ host, cloud, accountId, id }) => {
+test('a rule\'s command refused late: reported with the reason, also a refused S-PIN; refused at once: no pending, no report', scene({ gatecontrol: '1.391.0' }, async ({ host, cloud, accountId, id }) => {
   host.plugin._setQuickActionBudgetForTest(30);
   cloud.fail['/stop-window-heating'] = 422;
   let release = hold(accountId);

@@ -18,7 +18,7 @@
 //   - is the wanted one                                              → confirmed, nothing is sent
 //   - is the other one, reported by the vehicle SETTLE_MS … DECIDE_MS after the command → 'state' (failed)
 //   - has not told either way after DECIDE_MS                        → 'unknown' ("not confirmed")
-// A command another plugin ran (a rule, GateControl ≥ 1.389.0: runId) is answered as `pending`, and how it ended is reported
+// A command another plugin ran (a rule, GateControl ≥ 1.391.0: runId) is answered as `pending`, and how it ended is reported
 // to GateControl (gc.actions.report), which puts it into the log of the rule: confirmed → 'ok', failed → 'failed' with the
 // reason, 'unknown'. The notification to the person stays this plugin's job.
 //

@@ -5,7 +5,7 @@ drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
 ## 1.33.0
 
-**Das Protokoll der Regeln zeigt, wie eine Aktion ausgegangen ist, die erst unterwegs war** (GateControl ≥ 1.389.0, sonst wie bisher).
+**Das Protokoll der Regeln zeigt, wie eine Aktion ausgegangen ist, die erst unterwegs war** (GateControl ≥ 1.391.0, sonst wie bisher).
 
 - Antwortet ein Plugin mit `pending` (Fahrzeuge ab 1.8.0), steht der Schritt als „unterwegs“ im Protokoll. Meldet es später das Ergebnis
   (Hook `actionResult`), wird daraus „erledigt“, „fehlgeschlagen: <Grund>“ oder „nicht bestätigt“, mit Uhrzeit. Kommt nach gut zwei

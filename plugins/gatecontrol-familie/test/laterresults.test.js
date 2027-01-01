@@ -1,6 +1,6 @@
 'use strict';
 
-// Results that come later (1.33.0, server/laterresults.js, GateControl ≥ 1.389.0): a step that is under way stands in the
+// Results that come later (1.33.0, server/laterresults.js, GateControl ≥ 1.391.0): a step that is under way stands in the
 // rule's log as such and gets its end when the other plugin reports it. Only the log changes, and no runId gets out.
 
 const test = require('node:test');
@@ -23,7 +23,7 @@ function run(world, actions, fn, o = {}) {
     quickActions: (v) => (v.id === ANNA.id ? ['lock', 'climate'].map((k) => ({ id: `${k}:1`, title: k, kind: 'toggle', state: k === 'lock' ? 'off' : 'on', verbs: { on: 'Verriegeln', off: 'Ausschalten' }, targets: true })) : []),
     runQuickAction: async (v, id, lang, x) => { if (world.during) await world.during(x.runId); return world.answer || { ok: true, pending: true, message: 'Elroq wird verriegelt' }; },
   };
-  return withFamily({ settings: { mod_presence: true }, actions: [car], gatecontrol: '1.389.0', ...o }, async (host, { as, clock }) => {
+  return withFamily({ settings: { mod_presence: true }, actions: [car], gatecontrol: '1.391.0', ...o }, async (host, { as, clock }) => {
     await as(MARC)('PUT', '/presence/consent', { share: true });
     assert.equal((await as(ANNA)('POST', '/presence/rules', { name: 'Marc geht', trigger: 'person_away', userId: MARC.id, actions })).status, 200);
     const leave = async () => {
@@ -123,7 +123,7 @@ test('without the interface (older GateControl) everything stays as it was', () 
   await leave();
   const { entry } = await view();
   assert.deepEqual([entry.ok, entry.open, entry.results[0].pending, entry.results[0].message], [true, null, undefined, 'Elroq wird verriegelt']);
-}, { gatecontrol: '1.388.0' }));
+}, { gatecontrol: '1.390.0' }));
 
 test('the log on the page: the plugin\'s text is set as text, never as HTML', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'ui', 'rules.js'), 'utf8');
