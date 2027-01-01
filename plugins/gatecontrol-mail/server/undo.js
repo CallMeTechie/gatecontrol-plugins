@@ -14,6 +14,7 @@ const { fail, parse } = require('./util');
 const UNDO_MS = 2 * 60000;
 const KINDS = new Set(['move', 'copy', 'archive', 'delete', 'junk']);
 const SYNC_WAIT_MS = 8000;
+const brokeOff = new Set();           // tokens whose undo ended with an error: looked at more closely the next time
 const RUNNING_MS = 60 * 60000;
 const ITEMS_MAX = 300;               // mails with their summary in an answer (GateControl takes 1 MB of a plugin)
 
@@ -73,6 +74,7 @@ async function run(gc, userId, b, answerRows) {
   const row = await store.one(gc, 'SELECT token, kind, expires_at FROM undo_log WHERE token = ? AND user_id = ? AND used = 0', [token, userId]);
   if (!row) throw fail('not_found', { field: 'token' });
   if (row.expires_at < Date.now()) throw fail('undo_expired');
+  jobs.room(userId); // before the token is taken
   // taken at once: a second tap (or a second device) does not move the mail twice
   const took = await store.run(gc, 'UPDATE undo_log SET used = 1 WHERE token = ? AND used = 0', [token]);
   if (took && took.changes === 0) throw fail('not_found', { field: 'token' });
@@ -98,8 +100,11 @@ async function back(gc, userId, row, job, res) {
     if (a) list.push({ a, list: items }); else for (const e of items) job.failed.set(e.id, 'not_found');
   }
   const have = new Set();
-  await job.each(list, async (a, part) => {
-    const r = row.kind === 'copy' ? await engine.dropCopies(gc, a, part) : await engine.moveBack(gc, a, part);
+  const broken = brokeOff.has(token);
+  await job.each(list, async (a, part, memo) => {
+    const again = broken || !!memo.tried;
+    memo.tried = true;
+    const r = row.kind === 'copy' ? await engine.dropCopies(gc, a, part) : await engine.moveBack(gc, a, part, { again });
     res.restored += r.done;
     for (const id of r.restored || []) { have.add(id); res.ids.push(id); }
     for (const e of part) { job.touch(a.id, e.fromFolderId); job.touch(a.id, e.toFolderId); }
@@ -108,6 +113,7 @@ async function back(gc, userId, row, job, res) {
   });
   res.failed = entries.length - res.restored;
   // the server could not be reached: the token stays (asking again finds what went back already in place)
+  if (job.error) brokeOff.add(token);
   if (job.error) await store.run(gc, 'UPDATE undo_log SET used = 0, expires_at = MAX(expires_at, ?) WHERE token = ?', [Date.now() + UNDO_MS, token]);
   if (row.kind === 'copy' || !res.restored) return;
   for (const { a, list: items } of list) {

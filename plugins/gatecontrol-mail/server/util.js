@@ -30,6 +30,7 @@ const STATUS = {
   // 1.22.0: a change to more mails than one call may take; a job stopped before it got to a mail
   too_many: 413,
   stopped: 409,
+  too_many_jobs: 429,
   not_waiting: 409,
   microsoft_off: 409,
   attachments_unsupported: 409,

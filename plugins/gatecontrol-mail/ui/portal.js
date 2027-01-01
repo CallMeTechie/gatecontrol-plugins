@@ -856,6 +856,8 @@
     loadMe().then(renderNav, function () {});
     loadList(true);
     var text = out.purged && !out.undo.length ? nText('p.b.purged', out.purged) : nText(key, out.count, { where: x.where || '' });
+    // another change was faster: the list shows it
+    if (!out.count && !out.failed.length) { $('mp-snack').hidden = true; return; }
     if (out.failed.length) { toast(nText('p.b.partial', out.failed.length), 'error'); if (!out.count) { $('mp-snack').hidden = true; return; } }
     if (out.undo.length && has('undo')) snack(text, T('p.b.undo'), function () { undoAll(out.undo); }, 8000);
     else { $('mp-snack').hidden = true; if (!out.failed.length) toast(text); }

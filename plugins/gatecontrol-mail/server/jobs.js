@@ -5,18 +5,20 @@
 // (engine.hold). GateControl ends a request after 30 s — the answer comes after ANSWER_MS at the latest with what is done by then, the
 // job goes on. An app that asks for a job (`job: true`) gets its state after QUICK_MS and asks GET messages/jobs/<id> for the rest.
 //
-// What counts as done is what the mail server took, nothing else: every mail of the job ends in `ids` (done), `failed` (with a code) or,
-// while the job runs, in neither. Jobs live in this process: after a restart the rest was simply not done.
+// What counts as done is what the mail server took, nothing else: every mail of the job ends in `ids` (done), `failed` (with a code) or
+// `skipped` (not where it was any more); while the job runs, in none of them. Jobs live in this process: after a restart the rest was simply not done.
 
 const crypto = require('node:crypto');
 const engine = require('./engine');
 const push = require('./push');
+const { t } = require('./text');
 const { fail, isKnown } = require('./util');
 
 const limits = { answerMs: 20000, quickMs: 1000, keepMs: 10 * 60000, liveMs: 5000, pauseMs: 1000 };
 const STEP_IMAP = 100;
 const STEP_GRAPH = 20;
 const KEEP_MAX = 200;
+const RUNNING_MAX = 10;      // jobs of one person at a time
 const ACCOUNTS_AT_ONCE = 4;
 
 const jobs = new Map();      // id → job
@@ -26,6 +28,13 @@ let stopping = false;
 const ofAccount = (code) => ['auth_failed', 'unreachable', 'busy', 'tls', 'imap_disabled', 'no_folder', 'stopped'].includes(code);
 const codeOf = (e) => (isKnown(e) ? e.code : 'internal');
 
+/** One more job for person `userId`? Else too_many_jobs. */
+function room(userId) {
+  if ([...jobs.values()].filter((j) => j.userId === userId && !j.endedAt).length >= RUNNING_MAX) {
+    throw fail('too_many_jobs', { retryAfter: 10, hint: { de: t('de', 'error.too_many_jobs'), en: t('en', 'error.too_many_jobs') } });
+  }
+}
+
 /**
  * Start a job of person `userId`: `work(job)` does it with job.each / job.mark and may return the fields its answer has besides
  * (answerOf). `total`: its mails. → job
@@ -33,9 +42,10 @@ const codeOf = (e) => (isKnown(e) ? e.code : 'internal');
 function start(gc, userId, kind, total, work) {
   const now = Date.now();
   for (const [id, j] of jobs) if (j.endedAt && (now - j.endedAt > limits.keepMs || jobs.size > KEEP_MAX)) jobs.delete(id);
+  room(userId);
   const job = {
     id: crypto.randomBytes(12).toString('base64url'), userId, kind, total, state: 'running', startedAt: now, endedAt: null, stop: false,
-    done: new Set(), failed: new Map(), code: null, error: null, token: null, touched: new Map(), liveAt: now,
+    done: new Set(), skipped: new Set(), failed: new Map(), code: null, error: null, token: null, touched: new Map(), liveAt: now,
     halt: () => job.stop || stopping,
   };
   /** Folder `folderId` of account `accountId` changed (the live event, now and then while the job runs and at its end). */
@@ -73,8 +83,8 @@ function start(gc, userId, kind, total, work) {
             for (const m of items.slice(i)) if (!job.done.has(m.id) && !job.failed.has(m.id)) job.failed.set(m.id, codeOf(error));
             break;
           }
-          // neither done nor failed: not where it was any more — nothing is left to do for it
-          for (const m of part) if (!job.failed.has(m.id)) job.done.add(m.id);
+          // neither done nor failed: not where it was any more (another change was faster) — not counted as done
+          for (const m of part) if (!job.done.has(m.id) && !job.failed.has(m.id)) job.skipped.add(m.id);
           if (Date.now() - job.liveAt > limits.liveMs) await live();
         }
       } finally { release(); }
@@ -97,7 +107,7 @@ function start(gc, userId, kind, total, work) {
 
 /** The job's state for the apps. */
 function view(job) {
-  return { id: job.id, kind: job.kind, state: job.state, total: job.total, done: job.done.size, failed: job.failed.size, code: job.code };
+  return { id: job.id, kind: job.kind, state: job.state, total: job.total, done: job.done.size, failed: job.failed.size, skipped: job.skipped.size, code: job.code };
 }
 
 /**
@@ -116,6 +126,7 @@ async function full(job, answerOf, always) {
   const out = await answerOf(job);
   // an undo counts only (which of its mails failed is not known one by one)
   if (job.failed.size && job.kind !== 'undo') out.partial = { code: job.code || [...job.failed.values()][0], ids: [...job.failed.keys()] };
+  if (job.skipped.size) out.skipped = [...job.skipped];
   if (always || !job.endedAt) out.job = view(job);
   return out;
 }
@@ -135,4 +146,4 @@ function reset() { jobs.clear(); stopping = false; }
 /** The plugin stops: every job ends after the part it is at. */
 function stop() { stopping = true; }
 
-module.exports = { start, answer, full, view, own, list, halt, ofToken, limits, reset, stop, STEP_IMAP, STEP_GRAPH };
+module.exports = { start, room, answer, full, view, own, list, halt, ofToken, limits, reset, stop, STEP_IMAP, STEP_GRAPH };

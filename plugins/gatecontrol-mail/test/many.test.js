@@ -227,6 +227,7 @@ async function gmx(fn, { convs, per = 1, ops = {} }) {
     const acc = await c.addGmx(ANNA);
     for (let i = 0; i < 30 && (await c.db('SELECT COUNT(*) AS n FROM messages'))[0].n < convs * per; i++) await c.tick();
     const { ids } = (await c.as(ANNA)('GET', 'messages/ids', null, { box: String(acc.id) })).json;
+    c.gc = host.gc;
     await fn(c, { acc, ids, calls, host, size: (p) => world.box(USER, p).msgs.size, world });
   });
 }
@@ -288,3 +289,96 @@ test('the background work of the account waits behind the job, other work of the
   assert.equal(calls.length, 3);
   assert.ok(order.indexOf('sync') > order.indexOf('person'));
 }, { convs: 300, ops: { move: () => sleep(20) } }));
+
+test('the undo counts what is really back: a mail deleted for good meanwhile is not', () => gmx(async (c, { ids, size, world }) => {
+  for (const noUid of [false, true]) {
+    world.noUidPlus = noUid;
+    const now = (await c.as(ANNA)('GET', 'messages/ids', null, { box: 'all' })).json.ids;
+    const r = await post(c, 'delete', { ids: now.slice(0, 5) });
+    assert.equal(r.undo.count, 5);
+    const box = world.box(USER, 'Papierkorb').msgs;
+    for (const uid of [...box.keys()].slice(0, 2)) box.delete(uid);
+    const u = await post(c, 'undo', { token: r.undo.token });
+    assert.deepEqual([u.restored, u.failed, size('Papierkorb')], [3, 2, 0], `without UIDs: ${noUid}`);
+  }
+  assert.equal(size('INBOX'), ids.length - 4);
+  // purged in an app, then „Rückgängig“ on another device
+  world.noUidPlus = false;
+  const now = (await c.as(ANNA)('GET', 'messages/ids', null, { box: 'all' })).json.ids.slice(0, 2);
+  const d = await post(c, 'delete', { ids: now });
+  await post(c, 'delete', { ids: now, purge: true });
+  const u = await post(c, 'undo', { token: d.undo.token });
+  assert.deepEqual([u.restored || 0, size('Papierkorb')], [0, 0], JSON.stringify(u.error || {}));
+  // one the server has lost is not counted among what can be taken back
+  const two = (await c.as(ANNA)('GET', 'messages/ids', null, { box: 'all' })).json.ids.slice(0, 2);
+  const [{ uid }] = await c.db('SELECT uid FROM messages WHERE id = ?', [two[0]]);
+  world.box(USER, 'INBOX').msgs.delete(uid);
+  assert.equal((await post(c, 'delete', { ids: two })).undo.count, 1);
+}, { convs: 20 }));
+
+test('a server without MOVE: the connection breaks between copy and delete — no second copy; after the delete: done, and back again', () => withLimits({}, async () => {
+  let how = 'copied';
+  let once = false;
+  let w = null;
+  await gmx(async (c, { ids, size, world }) => {
+    w = world;
+    once = true;
+    const r = await post(c, 'delete', { ids });
+    assert.deepEqual([r.count, r.partial.ids.length, size('INBOX'), size('Papierkorb')], [0, 20, 20, 20], 'copied once, the originals stay and are named');
+    world.box(USER, 'Papierkorb').msgs.clear();
+    for (const noUid of [false, true]) {
+      world.noUidPlus = noUid;
+      const now = (await c.as(ANNA)('GET', 'messages/ids', null, { box: 'all' })).json.ids;
+      how = 'moved';
+      once = true;
+      const m = await post(c, 'delete', { ids: now });
+      assert.deepEqual([m.count, m.partial, size('INBOX'), size('Papierkorb')], [20, undefined, 0, 20]);
+      // the undo breaks between copy and delete: nothing twice, asked again neither
+      how = 'copied';
+      once = true;
+      await post(c, 'undo', { token: m.undo.token });
+      await post(c, 'undo', { token: m.undo.token });
+      assert.deepEqual([size('INBOX'), size('Papierkorb')], [20, 20]);
+      world.box(USER, 'Papierkorb').msgs.clear();
+      await c.tick();
+      await engine.syncInbox(c.gc, (await c.db('SELECT * FROM accounts'))[0]);
+    }
+  }, { convs: 20, ops: { move: async (_n, doIt) => {
+    if (!once) return;
+    once = false;
+    const { INBOX, Papierkorb } = Object.fromEntries(['INBOX', 'Papierkorb'].map((k) => [k, w.box(USER, k)]));
+    const keep = how === 'copied' ? [new Map(INBOX.msgs), new Map(Papierkorb.msgs)] : null;
+    await doIt();
+    if (keep) { const [a, b] = keep; for (const [k, v] of a) INBOX.msgs.set(k, v); for (const [k, v] of b) Papierkorb.msgs.set(k, v); }
+    throw hostError('ERR_MAIL_NET', 'gone');
+  } } });
+}));
+
+test('done is only what was done: the trash lost its role meanwhile, another change was faster; at most ten jobs of a person at a time', () => gmx(async (c, { ids, size, calls }) => {
+  const a = ids.slice(0, 30);
+  await post(c, 'delete', { ids: a });
+  const [f] = await c.db("SELECT id FROM folders WHERE role = 'trash'");
+  const first = post(c, 'archive', { ids: ids.slice(30) });
+  while (calls.length < 2) await sleep(2);
+  const gone = post(c, 'delete', { ids: a, purge: true });
+  const late = post(c, 'archive', { ids: ids.slice(30) });
+  await sleep(5);
+  await c.db('UPDATE folders SET role = NULL WHERE id = ?', [f.id]);
+  const g = await gone;
+  assert.deepEqual([g.count, g.purged, g.partial.code, size('Papierkorb')], [0, [], 'no_trash', 30]);
+  assert.equal((await first).count, 30);
+  const l = await late;
+  assert.deepEqual([l.count, l.skipped.length, l.undo], [0, 30, null]);
+  await c.db("UPDATE folders SET role = 'trash' WHERE id = ?", [f.id]);
+
+  // the eleventh is refused, an undo then keeps its token
+  const d = await post(c, 'delete', { ids: ids.slice(30, 31) });
+  const many = ids.slice(31, 41).map((id) => post(c, 'junk', { ids: [id] }));
+  await sleep(10);
+  const no = await post(c, 'junk', { ids: [ids[41]] });
+  assert.deepEqual([no.status, no.error.code], [429, 'too_many_jobs']);
+  assert.match(no.error.hint.de, /Warte/);
+  assert.equal((await post(c, 'undo', { token: d.undo.token })).status, 429);
+  assert.ok((await Promise.all(many)).every((r) => r.count === 1));
+  assert.equal((await post(c, 'undo', { token: d.undo.token })).restored, 1);
+}, { convs: 60, ops: { move: () => sleep(40) } }));
