@@ -15,11 +15,12 @@
 //
 // A command: Škoda answers 202 as soon as it takes one; whether the vehicle carried it out shows only in the
 // state it reports afterwards. The row is open until the reported state
-//   - is the wanted one, reported by the vehicle after the command    → confirmed, nothing is sent
+//   - is the wanted one, reported within DECIDE_MS after the command   → confirmed, nothing is sent
 //   - is the other one, reported by the vehicle SETTLE_MS … DECIDE_MS after the command → 'state' (failed)
 //   - has not told either way after DECIDE_MS                        → 'unknown' ("not confirmed"); when the last known
 //     state is the wanted one all the same (the car was locked already) without a notification: nothing is wrong to look at
-// An older report says nothing about the command: the car may have been opened since.
+// An older report says nothing about the command: the car may have been opened since. Nor does a later one: somebody may
+// have locked it by hand.
 // A command another plugin ran (a rule, GateControl ≥ 1.391.0: runId) is answered as `pending`, and how it ended is reported
 // to GateControl (gc.actions.report), which puts it into the log of the rule: confirmed → 'ok', failed → 'failed' with the
 // reason, 'unknown'. The notification to the person stays this plugin's job.
@@ -128,7 +129,7 @@ function reported(state, kind) {
   const known = (x) => x != null && !['UNKNOWN', 'INVALID', 'ERROR'].includes(up(x));
   let on = null;
   let ts = null;
-  if (kind === 'lock') { on = typeof s.locked === 'boolean' ? s.locked : null; ts = s.capturedAt; } else if (kind === 'charging') {
+  if (kind === 'lock') { on = typeof s.locked === 'boolean' ? s.locked : null; ts = s.captured && s.captured.lock; } else if (kind === 'charging') {
     on = known(ch.state) ? up(ch.state) === 'CHARGING' : null;
     ts = s.captured && s.captured.charging;
   } else {
@@ -144,7 +145,7 @@ function reported(state, kind) {
 function judge(row, vehicleState) {
   const r = reported(vehicleState, row.kind);
   if (r.state == null) return null;
-  if (r.state === row.want) return r.at != null && r.at >= row.at - CLOCK_MS ? 'confirmed' : null;
+  if (r.state === row.want) return r.at != null && r.at >= row.at - CLOCK_MS && r.at <= row.at + DECIDE_MS ? 'confirmed' : null;
   return r.at != null && r.at - row.at >= SETTLE_MS && r.at - row.at <= DECIDE_MS ? 'state' : null;
 }
 
@@ -173,11 +174,14 @@ function endSilently(gc, row) {
   return run(gc, "UPDATE incidents SET outcome = 'unknown', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
 }
 
-/** DECIDE_MS are over: not confirmed — silently when the vehicle's last known state is the wanted one (or the vehicle is gone). */
+/** Is a command nobody confirmed worth a notification? Not when the vehicle's last known state is the wanted one all the same. */
+const worthTelling = (row, v) => reported(v.state, row.kind).state !== row.want;
+
+/** DECIDE_MS are over: not confirmed. */
 async function decide(gc, now) {
   for (const row of await all(gc, "SELECT * FROM incidents WHERE type = 'command' AND outcome IS NULL AND at <= ?", [now - DECIDE_MS])) {
     const v = await store.getVehicle(gc, row.vehicle_id);
-    if (!v || reported(v.state, row.kind).state === row.want) await endSilently(gc, row);
+    if (!v || !worthTelling(row, v)) await endSilently(gc, row);
     else await run(gc, "UPDATE incidents SET outcome = 'unknown' WHERE id = ? AND outcome IS NULL", [row.id]);
   }
 }

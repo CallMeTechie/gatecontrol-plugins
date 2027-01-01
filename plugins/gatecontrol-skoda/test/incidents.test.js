@@ -388,8 +388,10 @@ test('nothing new until the end: unknown in the log; a notification only when th
   assert.deepEqual(told(), []);
   // wanted, but the report has no time
   delete fx.status.carCapturedTimestamp;
-  delete fx.health.capturedAt;
+  const health = fx.health.capturedAt;
   try {
+    // a fresh health report is no report about the lock
+    fx.health.capturedAt = new Date(clock.now() + 2 * MIN).toISOString();
     await sync();
     await end(2);
     assert.deepEqual(told(), []);
@@ -398,7 +400,7 @@ test('nothing new until the end: unknown in the log; a notification only when th
     await sync();
     await end(3);
     assert.deepEqual(told().map((n) => n.title), ['Befehl ans Auto nicht bestätigt']);
-  } finally { fx.health.capturedAt = '2026-07-22T08:00:00Z'; }
+  } finally { fx.health.capturedAt = health; }
   // open before and after
   car.lock(false);
   clock.add(20 * MIN);
@@ -430,5 +432,16 @@ test('the vehicle or its account is gone: unknown, never ok, and nobody is told'
   await ruleRun(host, `lock:${again}`, RUN(2));
   assert.equal((await asAdmin(host, 'DELETE', `/accounts/${accountId}`)).status, 200);
   assert.deepEqual(host.actionReports.map((x) => [x.runId, x.result]).slice(1), [[RUN(2), 'unknown']]);
+  assert.deepEqual(told(), []);
+}));
+
+test('the wanted state reported long after the command: unknown, somebody may have done it by hand', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told }) => {
+  await ruleRun(host, id, RUN(1));
+  clock.add(60 * MIN);
+  car.lock(true);
+  await sync(); // before the tick
+  assert.deepEqual(host.actionReports, []);
+  await host.tick();
+  assert.deepEqual(host.actionReports.map((x) => x.result), ['unknown']);
   assert.deepEqual(told(), []);
 }));
