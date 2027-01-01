@@ -72,6 +72,7 @@ const limits = {
   connectMs: 10000,        // opening the IMAP session in the background (a person's sign-in waits 30 s)
   graphMs: 15000,          // one Graph request of a sync
   callMs: 60000,           // one IMAP command of the account's session (GateControl itself waits 2 … 10 minutes) …
+  moveMs: 300000,          // … a move, a copy, a delete (1.24.1): the server works on the mails one by one; a lost connection ends it at once
   dataMs: 180000,          // … a body, an attachment, a copy into „Gesendet“
   roundMaxMs: 60 * 60000,  // a round through the folders that never ends starts over
   writeMs: 60 * 60000,     // „synced“ of a folder / an account is written at most this often when nothing else changed
@@ -83,6 +84,8 @@ const AUTH_RETRY_MS = [15 * 60000, 60 * 60000, 6 * 60 * 60000]; // auth_failed: 
 // the server's answer says "not now" (RFC 5530 and the providers' own words), not "wrong password"
 const AUTH_TEMPORARY = new Set(['UNAVAILABLE', 'LIMIT', 'INUSE', 'SERVERBUG', 'THROTTLED']);
 const DATA_OPS = new Set(['message', 'download', 'append']);
+const MOVE_OPS = new Set(['move', 'copy', 'expunge']);
+const limitOf = (op) => (DATA_OPS.has(op) ? limits.dataMs : (MOVE_OPS.has(op) ? limits.moveMs : limits.callMs));
 const TIMED_OPS = ['list', 'status', 'open', 'search', 'fetch', 'flags', 'move', 'copy', 'expunge', 'idle', 'noop', 'message', 'download', 'append'];
 
 const st = new Map();
@@ -183,7 +186,10 @@ function reasonOf(e) {
   if (!e) return 'error';
   const parts = [e.code || e.message || 'error'];
   if (e.extra && e.extra.reason && e.extra.reason !== parts[0]) parts.push(String(e.extra.reason).slice(0, 60));
+  // 1.24.1: what was invalid — gc.mail's own fixed words (a limit, a field's name), never data — and the step of the sync
+  if (e.code === 'ERR_INVALID' && typeof e.message === 'string' && e.message !== e.code) parts.push(e.message.replace(/[^\x20-\x7e]+/g, ' ').slice(0, 80));
   if (typeof e.serverText === 'string' && e.serverText) parts.push(e.serverText.replace(/\s+/g, ' ').slice(0, 120));
+  if (e.step) parts.push(`at ${e.step}`);
   return parts.join(': ');
 }
 
@@ -324,7 +330,7 @@ async function imapOpts(gc, a, timeoutMs = 30000) {
 }
 
 /**
- * 1.13.1: the account's session with a limit per command (limits.callMs / dataMs). GateControl waits 2 … 10 minutes for
+ * 1.13.1: the account's session with a limit per command (limits.callMs / moveMs / dataMs). GateControl waits 2 … 10 minutes for
  * an IMAP command — a server that stops answering in the middle of one held the account's line (and the background
  * run) that long. After the limit the session is closed (the command ends with it) and the step fails like a lost
  * connection: the next run opens a new one.
@@ -339,8 +345,8 @@ function timed(s, x) {
         t = setTimeout(() => {
           if (x.s === w) { x.s = null; x.openPath = null; }
           Promise.resolve().then(() => s.close()).catch(() => {});
-          reject(Object.assign(new Error('the mail server did not answer in time'), { code: 'ERR_MAIL_NET', serverText: `no answer to ${op} in ${Math.round((DATA_OPS.has(op) ? limits.dataMs : limits.callMs) / 1000)} s` }));
-        }, DATA_OPS.has(op) ? limits.dataMs : limits.callMs);
+          reject(Object.assign(new Error('the mail server did not answer in time'), { code: 'ERR_MAIL_NET', serverText: `no answer to ${op} in ${Math.round(limitOf(op) / 1000)} s` }));
+        }, limitOf(op));
       });
       const p = Promise.resolve().then(() => s[op](...args));
       p.catch(() => {});
@@ -530,6 +536,7 @@ async function folderStep(gc, a, s, x, f, o) {
   const r = await imap.syncFolder(gc, a, s, f, { since: o.since, arrival: o.arrival, reconcile: o.reconcile, budget });
   x.openPath = f.path;
   x.openSt = r.st;
+  if (r.bad) gc.log.warn('mails left out of a folder', logName(a), `folder ${f.id}${f.role ? ` (${f.role})` : ''}`, `${r.bad.length} unusable`, reasonOf(r.bad[0].e));
   return { created: r.created, changed: r.changed, more: false };
 }
 
@@ -981,6 +988,9 @@ async function nextUid(s, to) {
   } catch { return null; }
 }
 
+/** IMAP: the uids of `rows` the open folder still has → Set (1.24.1). */
+const stillHere = async (s, rows) => (rows.length ? imap.present(s, rows.map((m) => m.uid)) : new Set());
+
 /** IMAP: the UIDs in the open folder of mail with Message-ID `mid` from `from` on (what a move or copy without new UIDs made). */
 async function findAgain(s, mid, from) {
   if (!mid || !from) return [];
@@ -1024,8 +1034,12 @@ async function move(gc, a, list, to, o = {}) {
       if (!valid.length) continue;
       const res = await s.move(valid.map((m) => m.uid), to.path);
       const map = (res && res.uidMap) || {};
+      // 1.24.1: the server refused it (a full mailbox, no right to the folder) or some of them — gc.mail then just names no new uids
+      const rest = await stillHere(s, valid.filter((m) => map[m.uid] == null));
+      out.failed.push(...valid.filter((m) => rest.has(m.uid)).map((m) => ({ id: m.id, code: 'refused' })));
       const gone = [];
       for (const m of valid) {
+        if (rest.has(m.uid)) continue;
         const nu = map[m.uid] != null ? Number(map[m.uid]) : null;
         let kept = !!nu;
         if (nu) await store.run(gc, 'UPDATE messages SET folder_id = ?, uid = ? WHERE id = ?', [to.id, nu, m.id]).catch(() => { kept = false; });
@@ -1048,7 +1062,7 @@ async function move(gc, a, list, to, o = {}) {
 async function afterBreak(gc, s, x, f, to, before, rows, out) {
   const now = await nextUid(s, to);
   if (before && now && now.uidNext === before.uidNext && now.uidValidity === before.uidValidity) return rows; // nothing came there
-  const here = new Set(await s.search({ uid: rows.map((m) => m.uid).join(',') }) || []);
+  const here = await stillHere(s, rows);
   const sure = before && now && now.uidValidity === before.uidValidity;
   const todo = [];
   await openFolder(s, x, to);
@@ -1090,6 +1104,10 @@ async function copy(gc, a, list, to, o = {}) {
       const before = await nextUid(s, to);
       const res = await s.copy(valid.map((m) => m.uid), to.path);
       const map = (res && res.uidMap) || {};
+      if (!Object.keys(map).length && before) {
+        const after = await nextUid(s, to);
+        if (after && after.uidNext === before.uidNext) { out.failed.push(...valid.map((m) => ({ id: m.id, code: 'refused' }))); continue; } // nothing came there
+      }
       for (const m of valid) {
         const nu = map[m.uid] != null ? Number(map[m.uid]) : null;
         out.done.push({ id: m.id, uid: nu, remoteId: null, hint: { ...(before || {}), messageId: m.message_id || null } });
@@ -1170,7 +1188,7 @@ async function moveBack(gc, a, entries, { again = false } = {}) {
       if (!found.length) continue;
       await openFolder(s, x, at);
       // 1.23.0: only what the server still has there — a mail deleted for good meanwhile is not back
-      const there = new Set(await s.search({ uid: found.map((w) => w.uid).join(',') }) || []);
+      const there = await stillHere(s, found);
       found = found.filter((w) => there.has(w.uid));
       if (again && found.length) {
         await openFolder(s, x, back);
@@ -1182,7 +1200,9 @@ async function moveBack(gc, a, entries, { again = false } = {}) {
       if (!found.length) continue;
       const res = await s.move(found.map((w) => w.uid), back.path);
       const map = (res && res.uidMap) || {};
+      const rest = await stillHere(s, found.filter((w) => map[w.uid] == null));
       for (const w of found) {
+        if (rest.has(w.uid)) continue;
         done++;
         if (!w.row) continue;
         const nu = map[w.uid] != null ? Number(map[w.uid]) : null;
@@ -1251,11 +1271,12 @@ async function dropCopies(gc, a, entries) {
       }
       if (!found.length) continue;
       await openFolder(s, x, at);
-      const uids = found.map((w) => w.uid);
+      let uids = found.map((w) => w.uid);
       await s.flags(uids, { add: ['\\Deleted'] });
-      await s.expunge(uids);
-      done += found.length;
-      for (const w of found) if (w.row) gone.push(w.row.id);
+      const rest = (await s.expunge(uids)) === false ? await imap.present(s, uids) : new Set();
+      uids = uids.filter((u) => !rest.has(u));
+      done += uids.length;
+      for (const w of found) if (w.row && !rest.has(w.uid)) gone.push(w.row.id);
       for (const part of store.chunks(uids)) {
         for (const r of await store.all(gc, `SELECT id FROM messages WHERE folder_id = ? AND uid IN (${store.marks(part.length)})`, [at.id, ...part])) gone.push(r.id);
       }
@@ -1290,9 +1311,11 @@ async function destroy(gc, a, list, o = {}) {
       const uids = now.map((m) => m.uid);
       if (!uids.length) continue;
       await s.flags(uids, { add: ['\\Deleted'] });
-      await s.expunge(uids);
-      await mailstore.remove(gc, now.map((m) => m.id));
-      out.done.push(...now.map((m) => m.id));
+      const rest = (await s.expunge(uids)) === false ? await imap.present(s, uids) : new Set();
+      const gone = now.filter((m) => !rest.has(m.uid)).map((m) => m.id);
+      out.failed.push(...now.filter((m) => rest.has(m.uid)).map((m) => ({ id: m.id, code: 'refused' })));
+      await mailstore.remove(gc, gone);
+      out.done.push(...gone);
     }
   });
   return out;

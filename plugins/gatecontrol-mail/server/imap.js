@@ -207,10 +207,35 @@ function headerOf(x) {
 
 const FETCH_OPTS = { envelope: true, flags: true, size: true, internalDate: true, bodyStructure: true, headers: HEAD_FIELDS };
 
-/** Fetch `uids` (any number) in parts of FETCH_MAX → entries. */
-async function fetchUids(s, uids, opts = FETCH_OPTS) {
+const PRESENT_MAX = 80;             // uids in one search (gc.mail takes 1000 characters)
+const BAD_MAX = 20;                 // more mails than this refused one by one: not the mails' fault
+
+/** One mail or answer is at fault (gc.mail's check, the server refuses the command) — not the connection or the sign-in. */
+const ofMail = (e) => !!e && (e.code === 'ERR_INVALID' || e.code === 'ERR_MAIL_PROTOCOL');
+
+/**
+ * Fetch `uids` (any number) in parts of FETCH_MAX → entries. With `bad` (an array, 1.24.1) a part that is refused is halved until the
+ * mail at fault is found: its uid goes there, the others come.
+ */
+async function fetchUids(s, uids, opts = FETCH_OPTS, bad = null) {
   const out = [];
-  for (let i = 0; i < uids.length; i += FETCH_MAX) out.push(...((await s.fetch(uids.slice(i, i + FETCH_MAX), opts)) || []));
+  const some = async (part) => {
+    try { out.push(...((await s.fetch(part, opts)) || [])); } catch (e) {
+      if (!bad || !ofMail(e) || bad.length >= BAD_MAX) throw e;
+      if (part.length === 1) { bad.push({ uid: part[0], e }); return; }
+      const half = Math.ceil(part.length / 2);
+      await some(part.slice(0, half));
+      await some(part.slice(half));
+    }
+  };
+  for (let i = 0; i < uids.length; i += FETCH_MAX) await some(uids.slice(i, i + FETCH_MAX));
+  return out;
+}
+
+/** Which of `uids` the open folder still has → Set. */
+async function present(s, uids) {
+  const out = new Set();
+  for (const part of store.chunks(uids, PRESENT_MAX)) for (const u of (await s.search({ uid: part.join(',') })) || []) out.add(Number(u));
   return out;
 }
 
@@ -221,6 +246,31 @@ const sinceArg = (ms) => new Date(ms).toISOString();
  * budget (most new headers this run), reconcile (look for mail that went) }.
  */
 async function syncFolder(gc, a, s, f, o) {
+  const bad = [];
+  const at = { step: 'open' };
+  try {
+    const out = await syncSteps(gc, a, s, f, o, bad, at);
+    // 1.24.1: mails left out — one of them never holds up its folder
+    if (bad.length) out.bad = bad;
+    return out;
+  } catch (e) {
+    if (e && typeof e === 'object' && !e.step) e.step = at.step; // for the log
+    throw e;
+  }
+}
+
+/** Write one fetched entry; what is unusable about it (its data, not the database) is noted in `bad`. → upsert's answer or null */
+async function put(gc, a, f, x, header, o, bad) {
+  try { return await mailstore.upsert(gc, a, f, header(x), o); } catch (e) {
+    const own = e instanceof TypeError || e instanceof RangeError || (e && (e.code === 'ERR_INVALID' || /constraint/i.test(String(e.message))));
+    if (!own || bad.length >= BAD_MAX) throw e;
+    bad.push({ uid: x && x.uid, e });
+    return null;
+  }
+}
+const flagsOf = (x) => { const fl = x.flags || []; return { uid: x.uid, unread: !fl.includes('\\Seen'), flagged: fl.includes('\\Flagged'), answered: fl.includes('\\Answered') }; };
+
+async function syncSteps(gc, a, s, f, o, bad, at) {
   const now = Date.now();
   const st = await s.open(f.path, { readOnly: false });
   const out = { created: [], changed: false, st };
@@ -236,53 +286,59 @@ async function syncFolder(gc, a, s, f, o) {
   let lowUid = f.low_uid;
   let uidNext = f.uid_next;
   // 1. new mail
+  at.step = 'new mail';
   if (!uidNext) {
     // the first sync: newest first
     const all = ((await s.search(since ? { since: sinceArg(since) } : { uid: '1:*' })) || []).filter((u) => Number.isSafeInteger(u)).sort((x, y) => y - x);
     const take = all.slice(0, budget);
-    for (const x of await fetchUids(s, take)) {
-      const r = await mailstore.upsert(gc, a, f, headerOf(x), { arrival: false, now });
-      if (r.created) out.created.push(r.id);
+    for (const x of await fetchUids(s, take, FETCH_OPTS, bad)) {
+      const r = await put(gc, a, f, x, headerOf, { arrival: false, now }, bad);
+      if (r && r.created) out.created.push(r.id);
     }
     uidNext = Number(st.uidNext) || ((all[0] || 0) + 1);
     lowUid = all.length > take.length ? take[take.length - 1] : 0;
   } else if (Number(st.uidNext) > uidNext || st.uidNext == null) {
     const found = ((await s.search({ uid: `${uidNext}:*` })) || []).filter((u) => Number.isSafeInteger(u) && u >= uidNext).sort((x, y) => x - y);
-    for (const x of await fetchUids(s, found)) {
-      const r = await mailstore.upsert(gc, a, f, headerOf(x), { arrival: o.arrival, now });
-      if (r.created) out.created.push(r.id);
+    for (const part of store.chunks(found, FETCH_MAX)) {
+      for (const x of await fetchUids(s, part, FETCH_OPTS, bad)) {
+        const r = await put(gc, a, f, x, headerOf, { arrival: o.arrival, now }, bad);
+        if (r && r.created) out.created.push(r.id);
+      }
+      // thousands at once (a whole folder moved here): what is done stays done, should it break off
+      if (found.length > FETCH_MAX) await store.run(gc, 'UPDATE folders SET uid_next = ? WHERE id = ?', [part[part.length - 1] + 1, f.id]);
     }
     uidNext = Math.max(Number(st.uidNext) || 0, (found[found.length - 1] || 0) + 1, uidNext);
   }
   // 2. the rest of the first sync, below low_uid
+  at.step = 'older mail';
   if (lowUid && lowUid > 1 && out.created.length < budget) {
     const older = ((await s.search(since ? { since: sinceArg(since), uid: `1:${lowUid - 1}` } : { uid: `1:${lowUid - 1}` })) || [])
       .filter((u) => Number.isSafeInteger(u) && u < lowUid).sort((x, y) => y - x);
     const take = older.slice(0, budget - out.created.length);
-    for (const x of await fetchUids(s, take)) {
-      const r = await mailstore.upsert(gc, a, f, headerOf(x), { arrival: false, now });
-      if (r.created) out.created.push(r.id);
+    for (const x of await fetchUids(s, take, FETCH_OPTS, bad)) {
+      const r = await put(gc, a, f, x, headerOf, { arrival: false, now }, bad);
+      if (r && r.created) out.created.push(r.id);
     }
     lowUid = older.length > take.length ? take[take.length - 1] : 0;
   }
   // 3. flags of the known ones
+  at.step = 'flags';
   const condstore = st.highestModseq != null && f.modseq != null;
+  let known = [];
   if (condstore && String(st.highestModseq) !== String(f.modseq)) {
-    for (const x of (await s.fetch('1:*', { flags: true, changedSince: f.modseq })) || []) {
-      const r = await mailstore.upsert(gc, a, f, { uid: x.uid, unread: !(x.flags || []).includes('\\Seen'), flagged: (x.flags || []).includes('\\Flagged'), answered: (x.flags || []).includes('\\Answered') }, { now });
-      if (r.changed) out.changed = true;
-    }
+    // 1.24.1: which ones changed first, then their flags in parts — gc.mail gives at most 500 mails at once and refused more (ERR_INVALID):
+    // after 500 changes the folder never got past this step again
+    const changed = ((await s.search({ uid: '1:*', modseq: (BigInt(f.modseq) + 1n).toString() })) || []).filter((u) => Number.isSafeInteger(u));
+    for (const part of store.chunks(changed)) known.push(...(await store.all(gc, `SELECT uid FROM messages WHERE folder_id = ? AND uid IN (${store.marks(part.length)})`, [f.id, ...part])).map((x) => x.uid));
   } else if (!condstore) {
-    const known = (await store.all(gc, 'SELECT uid FROM messages WHERE folder_id = ? AND uid IS NOT NULL ORDER BY uid DESC LIMIT ?', [f.id, FLAGS_RECENT])).map((r) => r.uid);
-    if (known.length) {
-      for (const x of await fetchUids(s, known, { flags: true })) {
-        const fl = x.flags || [];
-        const r = await mailstore.upsert(gc, a, f, { uid: x.uid, unread: !fl.includes('\\Seen'), flagged: fl.includes('\\Flagged'), answered: fl.includes('\\Answered') }, { now });
-        if (r.changed) out.changed = true;
-      }
-    }
+    known = (await store.all(gc, 'SELECT uid FROM messages WHERE folder_id = ? AND uid IS NOT NULL ORDER BY uid DESC LIMIT ?', [f.id, FLAGS_RECENT])).map((x) => x.uid);
+  }
+  for (const x of known.length ? await fetchUids(s, known, { flags: true }, bad) : []) {
+    const r = await put(gc, a, f, x, flagsOf, { now }, bad);
+    if (r && r.changed) out.changed = true;
   }
   // 4. mail that went (another device moved or deleted it)
+  at.step = 'mail that went';
   if (o.reconcile) {
     const present = new Set(((await s.search(since ? { since: sinceArg(since) } : { uid: '1:*' })) || []).map(Number));
     const rows = await store.all(gc, 'SELECT id, uid FROM messages WHERE folder_id = ? AND uid IS NOT NULL AND date >= ?', [f.id, since ? since + 86400000 : 0]);
@@ -440,4 +496,4 @@ async function searchWords(s, f, words, { after, before, stale } = {}) {
 /** 1.13.1: the last sync of folder `id` this process did not write (0: none). */
 const syncedAt = (id) => synced.get(id) || 0;
 
-module.exports = { unsure, filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS, searchWords };
+module.exports = { present, unsure, filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS, searchWords };

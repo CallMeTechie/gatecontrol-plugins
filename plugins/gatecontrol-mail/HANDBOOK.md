@@ -1,4 +1,4 @@
-<!-- version: 1.24.0 -->
+<!-- version: 1.24.1 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,12 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.24.1
+
+- **Folders no longer get stuck:** when more than 500 mails in a folder changed at once, for example in the trash after deleting very many mails, Mail stopped syncing it with some providers. Mail now catches up by itself.
+- **Slow providers:** Mail moves and deletes in smaller groups and waits longer for the answer.
+- **If the provider refuses a move,** for instance because the mailbox is full, the mails stay in the list and Mail says so.
 
 ## New in 1.24.0
 

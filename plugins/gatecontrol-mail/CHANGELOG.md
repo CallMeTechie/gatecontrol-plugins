@@ -2,6 +2,23 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.24.1
+
+Ordner bleiben beim Abgleich nicht mehr stehen, langsame Mailserver kommen mit (IMAP). Keine neue Berechtigung, keine Migration.
+
+- **Mehr als 500 Änderungen auf einmal** (Server mit CONDSTORE): `gc.mail` gibt je Abruf höchstens 500 Mails heraus und lehnte ab
+  (`ERR_INVALID`), der Ordner kam bei jedem Abgleich nur bis dorthin. Jetzt sucht Mail erst, was sich geändert hat, und liest es in
+  Teilen. Hängende Ordner holen das beim nächsten Abgleich nach. Dabei entstehen auch keine leeren Einträge mehr für Mails, die hier
+  nicht gespeichert sind.
+- **Eine unbrauchbare Mail** wird ausgelassen statt den Ordner aufzuhalten, höchstens 20 je Abgleich. Kommen Tausende neue Mails auf
+  einmal, bleibt Erledigtes bei einem Abbruch erledigt.
+- **Protokoll:** `ERR_INVALID` nennt, was ungültig war, und den Schritt des Abgleichs; `mails left out of a folder` die Zahl der
+  ausgelassenen; `mail change incomplete` Zahl und Grund, wenn ein Auftrag nicht alles geschafft hat. Nie Inhalte oder Adressen.
+- **Gruppen nach Tempo** (`server/jobs.js`): zuerst 25 Mails je Befehl, danach so viele, wie der Server in etwa zehn Sekunden schafft
+  (5 bis 200). Für Verschieben, Kopieren und endgültiges Löschen gelten 5 Minuten je Befehl statt einer.
+- **Abgelehntes Verschieben, Kopieren oder Löschen** (volles Postfach, keine Rechte) zählte als erledigt, die Mails kamen mit dem
+  nächsten Abgleich wieder. Jetzt stehen sie in `partial` mit `refused`.
+
 ## 1.24.0
 
 „Antwort aus den Treffern“ (`server/aianswer.js`).
