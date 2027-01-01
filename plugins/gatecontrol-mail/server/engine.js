@@ -937,7 +937,7 @@ async function setFlags(gc, a, list, want, o = {}) {
       const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [folderId]);
       if (!f) continue;
       await openFolder(s, x, f);
-      // 1.22.0: as they lie now (another call may have moved one meanwhile)
+      // 1.23.0: as they lie now (another call may have moved one meanwhile)
       const now = await still(gc, folderId, rows);
       const uids = now.map((m) => m.uid).filter(Number.isSafeInteger);
       if (uids.length) {
@@ -1169,7 +1169,7 @@ async function moveBack(gc, a, entries, { again = false } = {}) {
       }
       if (!found.length) continue;
       await openFolder(s, x, at);
-      // 1.22.0: only what the server still has there — a mail deleted for good meanwhile is not back
+      // 1.23.0: only what the server still has there — a mail deleted for good meanwhile is not back
       const there = new Set(await s.search({ uid: found.map((w) => w.uid).join(',') }) || []);
       found = found.filter((w) => there.has(w.uid));
       if (again && found.length) {

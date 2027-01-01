@@ -826,7 +826,7 @@
     if (has('threadScope') && S.view === 'box' && S.settings.threads !== false) body.threads = true;
     return body;
   }
-  /** A job's answer until it has ended (1.22.0): the state every second, with „120 von 600“ meanwhile. */
+  /** A job's answer until it has ended (1.23.0): the state every second, with „120 von 600“ meanwhile. */
   function followJob(r) {
     if (!r.job || r.job.state !== 'running') return Promise.resolve(r);
     if (r.job.total > 1) snack(T('p.b.progress', { done: r.job.done, total: r.job.total }), null, null, 60000);

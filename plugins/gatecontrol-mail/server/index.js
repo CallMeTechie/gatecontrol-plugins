@@ -149,6 +149,8 @@ module.exports = {
     push.reset();
     drive.reset();
     ai.reset();
+    require('./live').reset();
+    require('./aisearch').reset();
     pim.reset();
     cardmerge.reset();
     overlays.reset();

@@ -1,4 +1,4 @@
-<!-- version: 1.22.0 -->
+<!-- version: 1.23.0 -->
 # Mail
 
 ## What the plugin does
@@ -112,11 +112,18 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
 
-## New in 1.22.0
+## New in 1.23.0
 
 - **Very many mails at once:** deleting, moving, archiving, spam, read and flag now also work with thousands of mails and with slow providers. In the browser you see how far it is (“120 of 600 mails done”).
 - **If something does not work,** those mails stay in the list and selected. “Undo” is for everything that was moved, also while the job still runs.
 - **Microsoft accounts** are much faster with this.
+
+## New in 1.22.0
+
+- **Search “With AI”:** Describe in one sentence what you are looking for, for example “bill from the electricity company in summer with attachment”. The AI turns it into search filters you can change or remove. The apps show the button after their next update, the portal does not have it yet.
+- **Only the sentence goes to the AI**, with today's date and the language. No mail, no address, no account name. It is asked only when you press the button.
+- **If nothing is found from the guessed sender**, the app searches on without it and says so.
+- **For administrators:** The switch “AI in the search” is under Settings › Plugins › Mail › “AI”. It is on, unless the summaries and the sorting with AI were both off before the update. The monthly limit and accounts excluded from AI apply as well. A person can ask 20 sentences an hour at most.
 
 ## New in 1.21.1
 

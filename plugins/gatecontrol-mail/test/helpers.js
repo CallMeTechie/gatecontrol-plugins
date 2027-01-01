@@ -260,7 +260,7 @@ function fakeFamilie() {
 }
 
 /**
- * Microsoft's $batch for a fake Graph `fetch(url, { method, json, headers })` (1.22.0): each request of it goes to the fake, four at a
+ * Microsoft's $batch for a fake Graph `fetch(url, { method, json, headers })` (1.23.0): each request of it goes to the fake, four at a
  * time as Graph does, each with its own status, headers and body. The fake answers '/$batch' itself when it returns something for it.
  */
 function graphBatch(fetch) {

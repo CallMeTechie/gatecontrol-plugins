@@ -310,7 +310,7 @@ test('portal 1.21.1: an account without a trash: the refusal in words', () => wi
   } finally { p.stop(); }
 }));
 
-test('portal 1.22.0: a long change as a job — „x von y“ meanwhile, the buttons wait; what did not work stays ticked and is said', async () => {
+test('portal 1.23.0: a long change as a job — „x von y“ meanwhile, the buttons wait; what did not work stays ticked and is said', async () => {
   const jobs = require('../server/jobs');
   const { FakeMail, hostError } = require('./helpers');
   const world = new FakeMail();

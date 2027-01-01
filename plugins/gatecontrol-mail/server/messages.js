@@ -498,7 +498,7 @@ async function cid(gc, userId, messageId, attId) {
 // ─── changes ────────────────────────────────────
 
 // 1.13.0: what `all: true` (and `threads: true`) may take in one call (tests lower it)
-// 1.22.0: 10000 (the work is a job) — GET messages/ids still names 2000 at most, and a call 500 ids (2000 with `job: true`)
+// 1.23.0: 10000 (the work is a job) — GET messages/ids still names 2000 at most, and a call 500 ids (2000 with `job: true`)
 const bulk = { allMax: 10000 };
 const IDS_MAX = 2000;
 
@@ -542,7 +542,7 @@ async function idsOf(gc, userId, q) {
   return { ids: r.ids, total: r.total, max, truncated: r.total > r.ids.length };
 }
 
-/** 1.22.0: in the error's words (the apps' text for too_large speaks of attachments). */
+/** 1.23.0: in the error's words (the apps' text for too_large speaks of attachments). */
 const tooMany = (count) => fail('too_many', { max: bulk.allMax, count, hint: hintOf('error.too_many', { max: bulk.allMax }) });
 
 async function rowsById(gc, userId, ids) {
@@ -617,7 +617,7 @@ async function summaries(gc, userId, ids) {
   return rows.map((r) => mailstore.summary(r));
 }
 
-/** 1.22.0: the answer of a change as far as its job is (jobs.js): { ok, items (≤ 300), count, ids } and what `extra` adds. */
+/** 1.23.0: the answer of a change as far as its job is (jobs.js): { ok, items (≤ 300), count, ids } and what `extra` adds. */
 async function soFar(gc, userId, job, shown, extra) {
   return { ok: true, items: await summaries(gc, userId, shown.slice(0, undo.ITEMS_MAX)), count: job.done.size, ids: [...job.done], ...(extra || {}) };
 }

@@ -27,7 +27,7 @@ const STATUS = {
   // 1.20.4: deleting without a trash folder; an app without `purge` names only mail that is in the trash already
   no_trash: 409,
   in_trash: 409,
-  // 1.22.0: a change to more mails than one call may take; a job stopped before it got to a mail
+  // 1.23.0: a change to more mails than one call may take; a job stopped before it got to a mail
   too_many: 413,
   stopped: 409,
   too_many_jobs: 429,
@@ -44,6 +44,8 @@ const STATUS = {
   busy: 409,
   // the live search (live.js): the person typed on, a newer request of the same window took the place of this one
   superseded: 409,
+  // aisearch.js: no filter came out of the sentence
+  nothing_understood: 409,
   // calendars and contacts (1.2.0)
   feature_off: 403,
   read_only: 409,

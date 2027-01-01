@@ -4,7 +4,7 @@
     "de": "Mail",
     "en": "Mail"
   },
-  "version": "1.22.0",
+  "version": "1.23.0",
   "publisher": "CallMeTechie",
   "description": {
     "de": "Alle E-Mail-Konten an einem Ort – GMX, Web.de, T-Online, Gmail, Outlook und Microsoft 365 oder jedes IMAP-Konto: ein gemeinsamer Posteingang mit Relevant und Sonstige, Push, Schutz vor Zählpixeln, Anhänge in Drive und eine KI, die zusammenfasst, Aufgaben findet und Antworten vorschlägt. Dazu Kalender und Kontakte: eigene Kalender und die der Konten (Microsoft 365, CalDAV), Einladungen, Erinnerungen, Familie und Alltag eingeblendet, ein Adressbuch mit Gruppen und Dubletten-Abgleich. Außerdem Frei/Gebucht, geteilte Kalender und buchbare Räume, Fahrzeuge und Geräte.",
@@ -53,8 +53,8 @@
     },
     "ai": {
       "purpose": {
-        "de": "Mails kurz zusammenfassen, Aufgaben und Termine finden, Antworten vorschlagen, in Relevant und Sonstige sortieren und Ablageorte für Anhänge vorschlagen – nur wenn du es eingeschaltet hast",
-        "en": "Sum up mails, find to-dos and dates, suggest replies, sort into Relevant and Other and suggest where to file attachments – only when you switched it on"
+        "de": "Mails zusammenfassen, Aufgaben finden, Antworten vorschlagen, sortieren, Ablageorte und Suchfilter vorschlagen – nur wenn du es eingeschaltet hast",
+        "en": "Sum up mails, find to-dos, suggest replies, sort, suggest where to file and search filters – only when you switched it on"
       },
       "capabilities": [
         "text",

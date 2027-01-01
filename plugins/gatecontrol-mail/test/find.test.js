@@ -166,6 +166,19 @@ test('ein Abgleich im Hintergrund: Neues oben dazu, Verschwundenes weg, der Rest
   assert.deepEqual(ids(r.st), [1, 50]);
 });
 
+test('Filter mit Auswahl statt Wörtern („Mit KI“): sofort, bis zum Anbieter, beim Weitertippen wieder die Wörter', async () => {
+  const r = rig();
+  r.f.type('Rechnung vom Amt'); await r.pass(100);
+  r.f.chosen('Rechnung vom Amt', { f: { words: [['Rechnung']], from: [] }, unread: true }); await r.flush();
+  assert.deepEqual([r.asked.length, r.asked[0].q, r.asked[0].f, r.asked[0].unread], [1, undefined, { words: [['Rechnung']], from: [] }, true]);
+  await r.asked[0].answer({ items: [m(1)] });
+  assert.deepEqual([r.asked[1].stage, r.asked[1].f.words.length], ['far', 1]);
+  await r.asked[1].answer({ far: null });
+  assert.deepEqual([r.st.done, r.st.far, r.st.q], [true, null, 'Rechnung vom Amt']);
+  r.f.type('Rechnung vom Am', {}); await r.pass(300);
+  assert.deepEqual([r.asked[2].q, r.asked[2].f], ['Rechnung vom Am', undefined]);
+});
+
 test('Fundstellen: Umlaute und ß in jeder Schreibweise, mehrere Wörter, nie HTML', () => {
   const hits = (t, q) => F.marks(t, q).filter((x) => x.hit).map((x) => x.text);
   assert.deepEqual(hits('Frau MÜLLER und joerg.mueller@x', 'müll'), ['MÜLL', 'muell']);
@@ -176,4 +189,5 @@ test('Fundstellen: Umlaute und ß in jeder Schreibweise, mehrere Wörter, nie HT
   assert.deepEqual(F.marks('<b>x</b>', 'x'), [{ text: '<b>', hit: false }, { text: 'x', hit: true }, { text: '</b>', hit: false }]);
   assert.deepEqual(F.marks('', 'x'), [{ text: '', hit: false }]);
   assert.equal(F.marks('wie es war', '').length, 1);
+  assert.deepEqual(hits('Die Abrechnung der Stadtwerke', ['Rechnung', 'stadtwerke']), ['rechnung', 'Stadtwerke']);
 });
