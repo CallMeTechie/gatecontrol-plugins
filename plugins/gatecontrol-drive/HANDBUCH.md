@@ -1,4 +1,4 @@
-<!-- version: 1.37.1 -->
+<!-- version: 1.37.2 -->
 # Drive
 
 ## Was das Plugin kann
@@ -175,6 +175,11 @@ Vollbild im Portal gibt es ab GateControl 1.244.0. Ältere Versionen zeigen das 
 
 **Zu Hause bauen sich die Fotos nicht schneller auf.**
 Die Vorschaubilder kommen erst nach und nach auf das Gateway (je Lauf einige Hundert, alle 15 Minuten). Prüfe am Gateway unter **Gateways › Zwischenspeicher**, dass er „aktiv“ ist und „Fotos“ bzw. „Drive“ eingeschaltet sind. Vorschaubilder aus dem Heimnetz braucht GateControl 1.249.0 und eine aktuelle App.
+
+## Neu in 1.37.2
+
+- **Endgültig gelöscht beendet auch die Links:** Das gilt jetzt auch, wenn eine Datei direkt auf der NAS gelöscht oder ein Team-Ordner entfernt wird. In deiner Liste der Links stehen sie weiter als „beendet“.
+- **Abgleich beim ersten Start:** Drive gleicht ältere Links einmal ab. Beendet es dabei welche, bekommen Administratoren eine Mitteilung mit der Anzahl. Wer den Link gemacht hat, legt bei Bedarf einen neuen an.
 
 ## Neu in 1.37.1
 

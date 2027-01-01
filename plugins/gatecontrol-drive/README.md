@@ -113,7 +113,7 @@ reaches `GET frame` (the photo frame, since 1.7.0) and nothing else (`403 forbid
 | `GET ops` | `state?`, `files?` (since 1.12.1) | `{ ops }` — mine (without `state`: running and ended in the last hour; `files=1`: at most 50 files a job) |
 | `GET ops/<id>` · `DELETE ops/<id>` · `POST ops/<id>/undo` | `?files=1` (GET, since 1.12.1) | `{ op }` — the job (with `files`, `filesMore`), cancel it, undo it (at once, with `files`, since 1.12.2) |
 | `POST ops/<id>/transfers` · `POST ops/<id>/transfers/<n>` | `{ limit?, maxSize? }` · `{ mediaId }` \| `{ failed: true, reason? }` | `{ transfers, left }` · `{ op, node? }` — the bytes of a copy |
-| `GET links` | `nodeId?` | `{ links, enabled }` — mine, or those of a node I write to |
+| `GET links` | `nodeId?` | `{ links, enabled }` — mine, or those of a node I write to; `nodeId: null` once the node is gone for good (since 1.37.2) |
 | `GET links/<token>/events` | `before?` | `events` — the log (newest first, ≤ 100) |
 | `DELETE links/<token>` | | `{ ended }` — whoever made it, or who manages the area |
 | `GET guard/incidents` | `all=1` (administrators: everyone's) | `{ incidents, admin }` — mine, open ones first (since 1.6.0) |

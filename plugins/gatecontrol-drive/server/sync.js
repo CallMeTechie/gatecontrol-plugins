@@ -12,6 +12,7 @@
 // the hook was missed.
 
 const store = require('./store');
+const numbers = require('./numbers');
 const nodes = require('./nodes');
 const scan = require('./scan');
 
@@ -29,9 +30,9 @@ async function folders(gc, area, segs, ctx) {
     if (next && next.is_dir !== 1) return null;
     if (!next) {
       const by = ctx.viewer || null;
-    const r = await store.run(gc, 'INSERT INTO nodes (area_id, parent_id, name, is_dir, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, 1, ?, ?, ?, ?)', [area.id, cur.id, s, ctx.now, by, ctx.now, by]);
-      await nodes.log(gc, area.id, r.lastInsertRowid, 'create', ctx);
-      next = await nodes.row(gc, r.lastInsertRowid);
+      const id = await numbers.addNode(gc, { area_id: area.id, parent_id: cur.id, name: s, is_dir: 1, created_at: ctx.now, created_by: by, updated_at: ctx.now, updated_by: by });
+      await nodes.log(gc, area.id, id, 'create', ctx);
+      next = await nodes.row(gc, id);
     }
     cur = next;
   }
@@ -54,9 +55,9 @@ async function added(gc, area, c, ctx) {
   if (there && there.is_dir === 0 && !there.media_id) { await replace(gc, area, there, c.mediaId, info, ctx, false); return true; }
   if (there) { gc.log.warn('a node has this name already', there.is_dir ? 'folder' : 'file'); return false; }
   const by = ctx.viewer || null;
-  const r = await store.run(gc, `INSERT INTO nodes (area_id, parent_id, name, is_dir, media_id, size, sha256, mime, created_at, created_by, updated_at, updated_by, content_at)
-    VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [area.id, parent.id, name, c.mediaId, info.bytes, info.sha256 || null, info.mime || null, ctx.now, by, ctx.now, by, ctx.now]);
-  await nodes.log(gc, area.id, r.lastInsertRowid, 'create', ctx);
+  const id = await numbers.addNode(gc, { area_id: area.id, parent_id: parent.id, name, is_dir: 0, media_id: c.mediaId, size: info.bytes, sha256: info.sha256 || null, mime: info.mime || null,
+    created_at: ctx.now, created_by: by, updated_at: ctx.now, updated_by: by, content_at: ctx.now });
+  await nodes.log(gc, area.id, id, 'create', ctx);
   return true;
 }
 
@@ -127,7 +128,8 @@ async function removed(gc, area, c, ctx) {
   await store.run(gc, 'DELETE FROM versions WHERE node_id = ?', [n.id]);
   await store.run(gc, 'DELETE FROM doc_text WHERE node_id = ?', [n.id]);
   await nodes.forget(gc, [n.id]);
-  await store.run(gc, 'DELETE FROM nodes WHERE id = ?', [n.id]);
+  await numbers.dropNodes(gc, [n.id]);
+  (ctx.gone || (ctx.gone = [])).push(n.id);
   await nodes.log(gc, area.id, n.id, 'purge', ctx);
 }
 
@@ -153,6 +155,8 @@ async function area(gc, mediaArea, now = Date.now()) {
     });
     if (!page.more) break;
   }
+  // what is gone is not shared any more
+  if (ctx.gone) await require('./links').endFor(gc, { all: ctx.gone }, now).catch((e) => gc.log.warn('ending links failed', (e && e.code) || 'error'));
   return { applied, touched: ctx.touched };
 }
 

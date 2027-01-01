@@ -86,6 +86,7 @@ const people = require('./people');
 const seats = require('./seats');
 const areas = require('./areas');
 const nodes = require('./nodes');
+const numbers = require('./numbers');
 const files = require('./files');
 const changes = require('./changes');
 const sync = require('./sync');
@@ -829,6 +830,8 @@ module.exports = {
     await hub.available(gc);
     // the history of names and folders (time travel) starts with the first start of 1.7.0
     try { await timetravel.historySince(gc, Date.now()); } catch (e) { gc.log.warn('history start failed', (e && e.code) || 'error'); }
+    // numbers are given once since 1.37.2: what names another entry lets go of it, once
+    try { await numbers.tidy(gc, Date.now()); } catch (e) { gc.log.warn('numbers not tidied', (e && e.code) || 'error'); }
     // what of a vault lies in the trash goes for good, once (1.37.0: nothing of a vault goes into the trash any more; the
     // housekeeping catches what comes later — logged with the count)
     try {
