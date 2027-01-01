@@ -118,6 +118,7 @@ async function placesChanged(ctx, refs, deleted) {
     if (JSON.stringify(next) === JSON.stringify(dest)) continue;
     meta.arrival = { ...meta.arrival, dest: next };
     await store.tx(gc, async () => {
+      ctx.now = Date.now(); // GateControl was asked for the place before; the event below carries the same time
       await store.run(gc, 'UPDATE messages SET meta_enc = ?, updated_at = ? WHERE id = ?', [seal.sealJson(meta), ctx.now, r.msg_id]);
       await store.run(gc, 'UPDATE arrivals SET radius_m = ? WHERE msg_id = ?', [next.radiusM, r.msg_id]);
     });

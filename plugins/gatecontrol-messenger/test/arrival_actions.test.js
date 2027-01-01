@@ -236,3 +236,27 @@ test('home actions: run() asks for an interactive run and falls back when the co
   assert.deepEqual(calls.map((x) => [x.actionId, x.via, x.interactive === true]), [['gatecontrol-door/open:1', 'gatecontrol-messenger', true], ['gatecontrol-door/open:1', 'gatecontrol-messenger', false]]);
   assert.equal(calls[0].plugin, undefined, 'actionId only (GateControl 1.180.0 refuses both forms at once)');
 });
+
+test('an action on arrival or a moved place that takes long: another device that looked meanwhile gets it', async () => {
+  let looked;
+  const clock = {};
+  const half = () => { clock.add(20000); looked = iso(Date.now()); clock.add(20000); };
+  const actions = [{ plugin: 'gatecontrol-smarthome', pluginName: 'Smart Home', quickActions: () => [{ id: 'scene:home', title: 'Ankommen', kind: 'button' }], runQuickAction: () => { half(); return { ok: true }; } }];
+  const places = { places: [{ id: 12, userId: ANNA.id, name: 'Arbeit', lat: 50.11, lon: 8.68, radiusM: 200, visibility: 'self' }], families: [] };
+  await withHost({ actions, places }, async (host, c) => {
+    clock.add = (ms) => c.clock.add(ms);
+    const g = await c.group(ANNA, [MARC]);
+    const since = async () => { c.clock.add(1000); return (await c.as(MARC)('GET', `conversations/${g.id}/messages`, null, { changedSince: looked })).json.messages; };
+    let m = await c.send(ANNA, g.id, { kind: 'arrival', arrival: { dest: HOME, onArrive: { actionId: 'scene:home' } } });
+    await c.as(ANNA)('POST', `messages/${m.id}/arrival`, { lat: 50.0001, lon: 7.0 });
+    assert.deepEqual((await since()).map((x) => x.system && x.system.event), ['action_run']);
+
+    m = await c.send(ANNA, g.id, { kind: 'arrival', arrival: { dest: { ref: 'profile:12' } } });
+    c.clock.add(60000);
+    const pp = require('../server/profileplaces');
+    const real = pp.resolve;
+    pp.resolve = async (...a) => { half(); return real(...a); };
+    try { await host.places.update(12, { lat: 50.2 }); } finally { pp.resolve = real; }
+    assert.deepEqual((await since()).map((x) => [x.id, x.arrival.dest.lat]), [[m.id, 50.2]]);
+  });
+});

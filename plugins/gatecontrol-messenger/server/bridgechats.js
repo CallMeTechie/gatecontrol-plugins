@@ -958,6 +958,9 @@ async function deliver(ctx, b, conv, row) {
     if (e && e.code === 'ERR_NOT_PERSON') throw mapped(e);
   }
   await store.tx(ctx.gc, async () => {
+    // the result counts from when it is stored, and the events that tell it carry the same time: sending may take long, and
+    // another device asks for „everything since“
+    ctx.now = Date.now();
     if (ext) {
       // the bridge's word may have arrived before this line: it waits in bridge_pending and is applied now
       await store.run(ctx.gc, "UPDATE messages SET ext_event = ?, ext_state = CASE WHEN ext_state IN ('pending', 'failed') OR ext_state IS NULL THEN 'sent' ELSE ext_state END, ext_reason = NULL, updated_at = ? WHERE id = ?", [ext, ctx.now, row.id]);
@@ -1049,7 +1052,8 @@ async function typingOut(ctx, conv, bodyIn) {
 
 /** 1.15.0: the conversation of a chat a person just opened by number (bridges.js newChat). Inside a transaction. */
 async function openChat(ctx, net, chat) {
-  return ensureConv({ gc: ctx.gc, now: ctx.now, box: ctx.box }, { userId: ctx.viewer, network: net, chat });
+  // (the bridge was asked before: from now on it is there)
+  return ensureConv({ gc: ctx.gc, now: Date.now(), box: ctx.box }, { userId: ctx.viewer, network: net, chat });
 }
 
 /**

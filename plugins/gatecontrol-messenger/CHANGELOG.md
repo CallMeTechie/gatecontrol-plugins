@@ -3,6 +3,16 @@
 Chats zwischen den GateControl-Konten – in der GateControl-App (eigener Tab „Chats“), im
 Windows-Client und im Portal (eigener Tab „Chats“). Alles bleibt auf dem eigenen Server.
 
+## 1.28.6
+**Ob eine Nachricht über eine Brücke „gesendet“ oder „fehlgeschlagen“ ist, sah ein zweites Gerät manchmal nie.** Dauerte
+das Senden länger als 10 Sekunden, trug das Ergebnis noch die Zeit vom Beginn und fehlte beim nächsten Abgleich.
+- Das Ergebnis zählt jetzt ab dem Speichern, das Ereignis trägt dieselbe Zeit. Die Uhrzeit der Nachricht bleibt.
+- Dasselbe gilt überall, wo der Messenger vor dem Speichern auf etwas anderes wartet: Bearbeiten, Löschen und Reagieren
+  über eine Brücke, neuer Chat über eine Brücke, Verknüpfung getrennt oder geändert, Haus-Aktionen (auch bei Ankunft),
+  verschobene Orte einer Live-Ankunft und Gruppen-Chats aus GateControl.
+- Die Zeit zum Bearbeiten und Löschen zählt weiter bis zum Antippen, nicht bis die Brücke fertig ist.
+- Tests in `test/bridgemedia.test.js`, `test/home_requests.test.js` und `test/arrival_actions.test.js` („takes long“).
+
 ## 1.28.5
 **Einzelne Änderungen kamen in den Apps erst später oder gar nicht an.** Die Apps fragen nach allem, was seit ihrem
 letzten Abruf neu ist (`GET conversations?since=`, `messages?changedSince=`). Eine Änderung trägt die Zeit, zu der sie
