@@ -221,7 +221,22 @@ test('portal: a vault from „Neu“ (who may open it), only in the menu, a file
         go().click();
         await until('not this key', () => textOf($('dp-dialog')).includes('passt nicht zu diesem Tresor'));
         assert.equal(await version(), 1);
+        // closed right after "Erzeugen": nothing is made
         typeKey(recovery);
+        go().click();
+        click($('dp-dialog'), 'Abbrechen');
+        for (let i = 0; i < 60; i++) await tick();
+        assert.equal(await version(), 1);
+        click($('dp-main'), 'Schlüssel erneuern');
+        await until('the devices again', () => textOf($('dp-dialog')).includes('Vergleiche ihre Nummern'));
+        const inputs = () => $('dp-dialog').querySelectorAll('input');
+        const box2 = inputs().find((i) => i.type === 'checkbox');
+        assert.equal(!!box2.checked, false);
+        box2.checked = true;
+        box2.dispatchEvent({ type: 'change', target: box2 });
+        const key2 = inputs().find((i) => i.type !== 'checkbox');
+        key2.value = recovery;
+        key2.dispatchEvent({ type: 'input', target: key2 });
         go().click();
         await until('the new key', () => textOf($('dp-toast')).includes('Der neue Schlüssel gilt jetzt'));
         assert.equal(await version(), 2);

@@ -483,6 +483,9 @@
         var others = rows.filter(function (r) { return !r.own; });
         var ticked = new Set();
         var busy = false;
+        // closed meanwhile (Abbrechen, the X): nothing is made any more
+        var root = function (n) { while (n.parentNode) n = n.parentNode; return n; };
+        var open = function () { return root(go) === root(document.body); };
         var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
         var key = h('input', { type: 'text', class: 'dp-input', placeholder: 'XXXX-XXXX-…', attrs: { autocomplete: 'off', spellcheck: 'false', 'aria-label': T('p.v.recovery_key') } });
         var hint = h('p', { class: 'dp-hint' });
@@ -503,6 +506,7 @@
           var typed = null;
           if (!fresh) { try { typed = VC.parseRecoveryKey(key.value); } catch (e) { busy = false; errBox.textContent = T('p.v.recovery_wrong'); paint(); return; } }
           (typed ? VC.recoveryKeyPair(typed) : Promise.resolve(null)).then(function (kp) {
+            if (!open()) return null;
             if (kp && VC.b64u(kp.publicRaw) !== v.recoveryPub) { errBox.textContent = T('p.v.recovery_wrong'); return null; }
             U.closeDialog();
             return run({ devices: list, rec: fresh ? VC.newRecoveryKey() : null, recoveryPub: kp ? kp.publicRaw : null });
