@@ -202,3 +202,33 @@ test('GateControl cannot end a link right now: it does not count as ended, and t
     assert.equal(await endPending(host.gc, Date.now()), 0);
   });
 });
+
+test('the change log after a backup was put in: a device that was ahead of it is told, also after several; the others are not', async () => {
+  await withHost({}, async (host, c) => {
+    const anna = c.as(ANNA);
+    const mine = await c.area(ANNA, 'mine');
+    await c.put(ANNA, mine.rootId, 'a.txt', 'a');
+    const last = (await anna('GET', 'me')).json.latest;
+    const ask = async (since) => { const r = (await anna('GET', 'changes', null, { since: String(since) })).json; return [r.reset, r.changes.length, r.next]; };
+    assert.deepEqual(await ask(last + 20), [true, 0, last + 20], 'a number nobody was given yet');
+    // the log was cleaned up: no reason to compare
+    const rows = await store.all(host.gc, 'SELECT * FROM changes');
+    await store.run(host.gc, 'DELETE FROM changes');
+    assert.equal((await ask(last))[0], undefined);
+    for (const x of rows) await store.run(host.gc, 'INSERT INTO changes (seq, area_id, node_id, op, at, by, device) VALUES (?, ?, ?, ?, ?, ?, ?)', [x.seq, x.area_id, x.node_id, x.op, x.at, x.by, x.device]);
+    // as GateControl does it: the log goes on far above, what it skipped is noted
+    const skip = async (hi) => { const lo = (await store.one(host.gc, "SELECT seq FROM sqlite_sequence WHERE name = 'changes'")).seq; await store.run(host.gc, 'INSERT INTO changes_gaps (lo, hi) VALUES (?, ?)', [lo, hi]); await store.run(host.gc, "UPDATE sqlite_sequence SET seq = ? WHERE name = 'changes'", [hi]); };
+    await skip(1000000);
+    assert.deepEqual(await ask(last + 20), [true, 0, last + 20]);
+    assert.deepEqual(await ask(last), [undefined, 0, last], 'at the backup\'s last one nothing was missed');
+    assert.equal((await ask(0))[0], undefined, 'a new device');
+    await c.put(ANNA, mine.rootId, 'b.txt', 'b');
+    const now = (await anna('GET', 'me')).json.latest;
+    assert.ok(now > 1000000);
+    const [reset, n, next] = await ask(last + 20);
+    assert.deepEqual([reset, n > 0, next], [true, true, now]);
+    assert.equal((await ask(now))[0], undefined, 'compared anew');
+    await skip(2000000);
+    assert.deepEqual([(await ask(last + 20))[0], (await ask(now + 5))[0], (await ask(now))[0], (await ask(last))[0]], [true, true, undefined, undefined]);
+  });
+});

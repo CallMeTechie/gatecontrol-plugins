@@ -2,6 +2,11 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.4
+
+- **Änderungsliste nach dem Einspielen einer Sicherung:** `GET changes` antwortet mit `reset: true`, wenn der Stand des Geräts neuer war als
+  die Sicherung (Migration 029, Tabelle `changes_gaps`). Apps, die das Feld nicht kennen, arbeiten wie bisher.
+
 ## 1.37.3
 
 - **Team-Ordner:** Die Nummer eines neuen Team-Ordners nimmt wie die eines Eintrags die Uhr dazu. So ist sie auch auf einem neu

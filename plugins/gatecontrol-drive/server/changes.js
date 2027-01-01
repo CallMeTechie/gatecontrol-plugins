@@ -16,12 +16,21 @@ async function latest(gc) {
   return r.s;
 }
 
-/** → { changes: [{ seq, op, areaId, nodeId, at, by, device, node }], next, more } */
+/**
+ * Was a device that stands at `seq` ahead of a backup that was put in since? What it saw then may be gone again, and the log does not say
+ * so: it has to compare everything anew. A device at or below the backup's last number has missed nothing. Above every number that was
+ * ever given out (not only those still in the log) it is from before a backup as well.
+ */
+const ahead = async (gc, seq) => seq > 0 && !!(await store.one(gc, `SELECT 1 AS x WHERE EXISTS (SELECT 1 FROM changes_gaps WHERE lo < ? AND hi >= ?)
+  OR ? > COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'changes'), 0)`, [seq, seq, seq]));
+
+/** → { changes: [{ seq, op, areaId, nodeId, at, by, device, node }], next, more, reset? } */
 async function since(ctx, q) {
   const from = Math.max(0, Number(q && q.since) || 0);
   const limit = Math.min(PAGE_MAX, Math.max(1, Number(q && q.limit) || 500));
   const ids = (await ctx.visible()).map((x) => x.area.id);
-  if (!ids.length) return { changes: [], next: from, more: false };
+  const reset = (await ahead(ctx.gc, from)) ? { reset: true } : {};
+  if (!ids.length) return { changes: [], next: from, more: false, ...reset };
   const rows = await store.all(ctx.gc, `SELECT * FROM changes WHERE area_id IN (${store.marks(ids.length)}) AND seq > ? ORDER BY seq LIMIT ?`, [...ids, from, limit + 1]);
   const page = rows.slice(0, limit);
   const out = [];
@@ -34,7 +43,7 @@ async function since(ctx, q) {
   }
   // placeholders of "Nur auf diesem Gerät" (since 1.32.0): `local` on the node (op 'local' when it changed)
   await require('./vaultlocal').attach(ctx, out.map((x) => x.node).filter(Boolean), q && q.deviceId);
-  return { changes: out, next: page.length ? page[page.length - 1].seq : Math.max(from, rows.length ? from : await latest(ctx.gc)), more: rows.length > limit };
+  return { changes: out, next: page.length ? page[page.length - 1].seq : Math.max(from, rows.length ? from : await latest(ctx.gc)), more: rows.length > limit, ...reset };
 }
 
 /** The live event to the readers of the areas `ids` (best effort; never fails the request). */
