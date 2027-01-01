@@ -423,7 +423,7 @@ async function unlinkChild(who, childId, net) {
   if (typeof b.unlinkFor !== 'function') return false;
   try {
     await b.unlinkFor(childId, net, who.parentId);
-    await store.tx(who.gc, () => withLinkState(who.gc, childId, net, who.now, async () => {
+    await store.tx(who.gc, () => withLinkState(who.gc, childId, net, async () => {
       await store.run(who.gc, 'DELETE FROM bridge_links WHERE user_id = ? AND network = ?', [childId, net]);
       await forgetNumbers(who.gc, childId, net);
     }));
@@ -480,15 +480,16 @@ async function linkState(gc, userId, net) {
  * that changed (`GET conversations?since=`). When the link drops or comes back, the person's chats of that network count
  * as changed — otherwise a chat without a new message kept „hat die Brücke abgemeldet“ after linking again.
  */
-async function touchChats(gc, userId, net, now) {
+async function touchChats(gc, userId, net) {
+  const now = Date.now(); // not the beginning of the request: the bridge was asked before
   await store.run(gc, 'UPDATE conversations SET updated_at = ? WHERE bridge_owner = ? AND bridge_net = ? AND updated_at < ?', [now, userId, net, now]);
 }
 
 /** Run `fn` (it writes bridge_links of the person on the network); the chats count as changed when the state moved. */
-async function withLinkState(gc, userId, net, now, fn) {
+async function withLinkState(gc, userId, net, fn) {
   const before = await linkState(gc, userId, net);
   const out = await fn();
-  if ((await linkState(gc, userId, net)) !== before) await touchChats(gc, userId, net, now);
+  if ((await linkState(gc, userId, net)) !== before) await touchChats(gc, userId, net);
   return out;
 }
 
@@ -508,7 +509,7 @@ async function resyncChatsOnce(gc, now = Date.now()) {
 }
 
 async function remember(gc, userId, net, logins, now) {
-  await store.tx(gc, () => withLinkState(gc, userId, net, now, async () => {
+  await store.tx(gc, () => withLinkState(gc, userId, net, async () => {
     const seen = new Set();
     for (const l of logins) {
       if (!l || !ID_RE.test(String(l.id || ''))) continue;
@@ -755,7 +756,7 @@ async function phoneNote(gc, userId, net, logins, now) {
   const state = list.some((l) => l.state === 'connected') ? 'connected' : (STATES.includes(list[0].state) ? list[0].state : 'unknown');
   const off = list.find((l) => l.phoneOffline === true);
   const since = off ? (Date.parse(off.since) || now) : null;
-  await store.tx(gc, () => withLinkState(gc, userId, net, now, async () => {
+  await store.tx(gc, () => withLinkState(gc, userId, net, async () => {
     const rows = await store.all(gc, 'SELECT * FROM bridge_links WHERE user_id = ? AND network = ?', [userId, net]);
     if (!rows.length) return;
     await store.run(gc, 'UPDATE bridge_links SET state = ?, seen_at = ?, phone_offline_since = ?, phone_warned_at = CASE WHEN ? IS NULL THEN NULL ELSE phone_warned_at END WHERE user_id = ? AND network = ?',
@@ -862,7 +863,7 @@ async function unlink(ctx, net, loginId) {
   const b = api(ctx.gc);
   if (!b) throw fail('bridge_off', { reason: 'no_host' });
   try { await b.logout(ctx.viewer, net, ident(loginId)); } catch (e) { throw mapped(e); }
-  await store.tx(ctx.gc, () => withLinkState(ctx.gc, ctx.viewer, net, ctx.now, async () => {
+  await store.tx(ctx.gc, () => withLinkState(ctx.gc, ctx.viewer, net, async () => {
     await store.run(ctx.gc, 'DELETE FROM bridge_links WHERE user_id = ? AND network = ? AND login_id = ?', [ctx.viewer, net, loginId]);
     // 1.16.0: the keyed hashes of numbers go with the last link
     if (!(await store.one(ctx.gc, 'SELECT 1 AS x FROM bridge_links WHERE user_id = ? AND network = ?', [ctx.viewer, net]))) await forgetNumbers(ctx.gc, ctx.viewer, net);

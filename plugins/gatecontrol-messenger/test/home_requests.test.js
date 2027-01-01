@@ -227,3 +227,28 @@ test('1.28.4: an action that is only under way is never called done: the answer,
     assert.ok(!JSON.stringify(list).includes('runId'));
   });
 });
+
+test('an action that takes long: another device that looked meanwhile gets its end, with the time of the event', async () => {
+  const h = home();
+  await withHost({ actions: [h], services: [familie()] }, async (host, c) => {
+    const g = await c.group(ANNA, [MARC, LENA]);
+    const ask = await c.send(LENA, g.id, { kind: 'action', action: { mode: 'request', actionId: 'lock1:open' } });
+    const press = await c.send(ANNA, g.id, { kind: 'action', action: { mode: 'run', actionId: 'light:1' } });
+    for (const [m, what, state] of [[ask, 'approve', 'done'], [press, 'run', null]]) {
+      let looked;
+      h.runQuickAction = () => { c.clock.add(20000); looked = iso(Date.now()); c.clock.add(20000); return { ok: true, message: 'ok' }; };
+      c.clock.add(MIN);
+      c.resetEvents();
+      const r = await c.as(ANNA)('POST', `messages/${m.id}/action/${what}`);
+      assert.equal(r.status, 200, JSON.stringify(r.json));
+      const at = (await host.gc.db.get('SELECT updated_at FROM messages WHERE id = ?', [m.id])).row.updated_at;
+      const e = c.events('action.update').pop();
+      assert.equal((e.data || e).updatedAt, iso(at));
+      c.clock.add(1000);
+      const now = (await c.as(MARC)('GET', `conversations/${g.id}/messages`, null, { changedSince: looked })).json.messages;
+      assert.deepEqual(now.map((x) => (x.system ? x.system.event : x.id)), [m.id, 'action_run'], what);
+      if (state) assert.equal(now[0].action.state, state);
+      assert.deepEqual((await c.as(MARC)('GET', 'conversations', null, { since: looked })).json.conversations.map((x) => x.id), [g.id]);
+    }
+  });
+});

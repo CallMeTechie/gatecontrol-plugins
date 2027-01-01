@@ -401,6 +401,7 @@ const kept = (r) => ({ ok: !!r.ok, message: r.message || null, state: r.state ||
 
 /** Write the outcome (inside a transaction): the row, the system message, the events, a push to the requester. */
 async function record(ctx, x, p, op, result) {
+  ctx.now = Date.now(); // the action ran before this and may have taken long: it counts from when it is stored
   const done = op === 'approve' && result && result.ok;
   const state = op === 'deny' ? 'denied' : (done ? 'done' : p.row.state);
   await store.run(ctx.gc, 'UPDATE action_msgs SET state = ?, by_id = ?, result_enc = ?, updated_at = ? WHERE msg_id = ?',
@@ -536,12 +537,13 @@ async function runAfterArrival(gc, userId, conv, onArrive, msgId) {
   if (!result.ok) { await log.add(gc, 'action_failed', String(result.error || 'failed').slice(0, 40), now); return result; }
   const box = live.outbox();
   await store.tx(gc, async () => {
+    const at = Date.now(); // as in record()
     const c = await store.one(gc, 'SELECT * FROM conversations WHERE id = ?', [conv.id]);
     if (!c) return;
-    const ctx = { gc, now, viewer: userId, box };
+    const ctx = { gc, now: at, viewer: userId, box };
     const sysId = await messages.system(ctx, c, 'action_run', { userId, messageId: msgId, label: entry.label, mode: 'arrival', asUserId: null });
     const members = await store.all(gc, 'SELECT user_id FROM members WHERE conv_id = ? AND left_at IS NULL', [c.id]);
-    live.queue(box, members.map((m) => m.user_id), 'message.new', { conversationId: c.id, messageId: sysId, senderId: null, clientId: null, kind: 'system', createdAt: iso(now) });
+    live.queue(box, members.map((m) => m.user_id), 'message.new', { conversationId: c.id, messageId: sysId, senderId: null, clientId: null, kind: 'system', createdAt: iso(at) });
   });
   await live.flush(gc, box);
   return result;

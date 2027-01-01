@@ -478,9 +478,10 @@ async function edit(ctx, conv, me, members, id, body) {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
   if (!b) throw fail('invalid');
   const text = cleanText(b.text, row.kind === 'text');
-  await store.run(ctx.gc, 'UPDATE messages SET body_enc = ?, edited_at = ?, updated_at = ? WHERE id = ?', [seal.seal(text), ctx.now, ctx.now, id]);
-  await store.run(ctx.gc, 'UPDATE conversations SET updated_at = ? WHERE id = ?', [ctx.now, conv.id]);
-  live.queue(ctx.box, members.map((m) => m.user_id), 'message.update', { conversationId: conv.id, messageId: id, editedAt: iso(ctx.now) });
+  const at = Date.now(); // when it is stored: in a bridged chat the other side was told first, and that may have taken long
+  await store.run(ctx.gc, 'UPDATE messages SET body_enc = ?, edited_at = ?, updated_at = ? WHERE id = ?', [seal.seal(text), at, at, id]);
+  await store.run(ctx.gc, 'UPDATE conversations SET updated_at = ? WHERE id = ?', [at, conv.id]);
+  live.queue(ctx.box, members.map((m) => m.user_id), 'message.update', { conversationId: conv.id, messageId: id, editedAt: iso(at) });
   return store.one(ctx.gc, 'SELECT * FROM messages WHERE id = ?', [id]);
 }
 
@@ -504,11 +505,12 @@ async function remove(ctx, conv, me, members, id, scope) {
   if (row.sender_id !== ctx.viewer) throw fail('not_sender');
   if (row.deleted_at) throw fail('deleted');
   if (!windowOk(ctx, row)) throw fail('edit_window');
-  await store.run(ctx.gc, 'UPDATE messages SET deleted_at = ?, body_enc = NULL, meta_enc = NULL, media_id = NULL, thumb_media_id = NULL, reply_to = NULL, updated_at = ? WHERE id = ?', [ctx.now, ctx.now, id]);
+  const at = Date.now(); // as in edit()
+  await store.run(ctx.gc, 'UPDATE messages SET deleted_at = ?, body_enc = NULL, meta_enc = NULL, media_id = NULL, thumb_media_id = NULL, reply_to = NULL, updated_at = ? WHERE id = ?', [at, at, id]);
   await store.run(ctx.gc, 'DELETE FROM reactions WHERE msg_id = ?', [id]);
   await orphanMedia(ctx.gc, [id]);
   await require('./rich').cleanup(ctx, [id]);
-  await store.run(ctx.gc, 'UPDATE conversations SET updated_at = ? WHERE id = ?', [ctx.now, conv.id]);
+  await store.run(ctx.gc, 'UPDATE conversations SET updated_at = ? WHERE id = ?', [at, conv.id]);
   live.queue(ctx.box, members.map((m) => m.user_id), 'message.delete', { conversationId: conv.id, messageIds: [id], reason: 'deleted' });
   return { forAll: true };
 }
@@ -529,9 +531,10 @@ async function react(ctx, conv, me, members, id, body) {
   const row = await visibleMessage(ctx, me, id);
   if (row.deleted_at) throw fail('deleted');
   if (row.kind === 'system') throw fail('invalid');
+  const at = Date.now(); // as in edit()
   if (emoji == null) await store.run(ctx.gc, 'DELETE FROM reactions WHERE msg_id = ? AND user_id = ?', [id, ctx.viewer]);
-  else await store.run(ctx.gc, 'INSERT INTO reactions (msg_id, user_id, emoji, at) VALUES (?, ?, ?, ?) ON CONFLICT(msg_id, user_id) DO UPDATE SET emoji = excluded.emoji, at = excluded.at', [id, ctx.viewer, emoji, ctx.now]);
-  await store.run(ctx.gc, 'UPDATE messages SET updated_at = ? WHERE id = ?', [ctx.now, id]);
+  else await store.run(ctx.gc, 'INSERT INTO reactions (msg_id, user_id, emoji, at) VALUES (?, ?, ?, ?) ON CONFLICT(msg_id, user_id) DO UPDATE SET emoji = excluded.emoji, at = excluded.at', [id, ctx.viewer, emoji, at]);
+  await store.run(ctx.gc, 'UPDATE messages SET updated_at = ? WHERE id = ?', [at, id]);
   const list = reactionList(await store.all(ctx.gc, 'SELECT user_id, emoji FROM reactions WHERE msg_id = ? ORDER BY at, user_id', [id]));
   live.queue(ctx.box, members.map((m) => m.user_id), 'reaction', { conversationId: conv.id, messageId: id, userId: ctx.viewer, emoji, reactions: list });
   // 1.4.0: a push to the author (notify.reactions, default on) — not for one's own messages, not for a removed reaction

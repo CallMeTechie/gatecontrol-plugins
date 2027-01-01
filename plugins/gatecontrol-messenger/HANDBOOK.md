@@ -1,4 +1,4 @@
-<!-- version: 1.28.5 -->
+<!-- version: 1.28.6 -->
 # Messenger
 
 ## What the plugin does
@@ -76,6 +76,10 @@ The administrator set a retention, or the chat is a disappearing chat.
 
 **A service is missing from the card “Bridges”.**
 GateControl may already offer a service this Messenger version does not know yet. It appears once you update the Messenger.
+
+## New in 1.28.6
+
+- **“Sent” or “failed” on all devices:** when sending over WhatsApp and the like took longer, a second device sometimes never showed the result. Now it arrives with the next sync. The same goes for home actions that take longer. There is nothing to set.
 
 ## New in 1.28.5
 

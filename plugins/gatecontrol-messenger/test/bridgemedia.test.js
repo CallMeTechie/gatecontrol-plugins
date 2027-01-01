@@ -174,6 +174,90 @@ test('a file, a picture of a chat or of a link that takes long to come: clients 
   });
 });
 
+test('the bridge takes long to send, change or end a link: another device that looked meanwhile gets what became of it, with the time of the event', async () => {
+  await withHost({ bridges: V4 }, async (host, c) => {
+    const { chat } = await annaAndKim(c, host);
+    await host.bridges.deliver([{ userId: ANNA.id, type: 'message', chat, id: eid(), sender: KIM, kind: 'text', text: 'hallo', replyTo: null }]);
+    const conv = (await list(c))[0].id;
+    const sent = host.bridges.sent;
+    let looked = null;
+    const half = () => { c.clock.add(20000); if (!looked) looked = new Date(Date.now()).toISOString(); c.clock.add(20000); };
+    /** fn() while the bridge takes 40 s; somebody looks after 20 */
+    const slowly = async (fn) => {
+      looked = null;
+      c.clock.add(60000);
+      c.resetEvents();
+      sent.push = function push(...a) { half(); return Array.prototype.push.apply(this, a); };
+      try { return await fn(); } finally { delete sent.push; }
+    };
+    const mine = (m, p, body, q) => c.call(app(ANNA), m, p, body, { ...B, ...q });
+    const since = async () => { c.clock.add(1000); return (await mine('GET', `conversations/${conv}/messages`, null, { changedSince: looked })).json.messages; };
+    const told = async (id, type = 'message.update') => {
+      const at = (await host.gc.db.get('SELECT updated_at FROM messages WHERE id = ?', [id])).row.updated_at;
+      const e = c.events(type).pop();
+      assert.equal((e.data || e).editedAt, new Date(at).toISOString(), 'the event has the time of the change');
+    };
+    let r = await slowly(() => mine('POST', `conversations/${conv}/messages`, { clientId: c.cid(), kind: 'text', text: 'raus' }));
+    const id = r.json.message.id;
+    const made = r.json.message.createdAt;
+    await told(id);
+    assert.deepEqual((await since()).map((m) => [m.id, m.bridge.state, m.createdAt, m.editedAt]), [[id, 'sent', made, null]], 'sent');
+    assert.ok(Date.parse(made) < Date.parse(looked), 'shown at the time it was written');
+
+    r = await slowly(() => {
+      host.bridges.failSend = { get code() { half(); return 'ERR_BRIDGE'; }, reason: 'bridge_error' };
+      return mine('POST', `conversations/${conv}/messages`, { clientId: c.cid(), kind: 'text', text: 'klemmt' });
+    });
+    const bad = r.json.message.id;
+    await told(bad);
+    let now = await since();
+    assert.deepEqual(now.map((m) => [m.id, m.bridge.state]), [[bad, 'failed']]);
+    r = await slowly(() => mine('POST', `messages/${bad}/resend`, {}));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    await told(bad);
+    now = await since();
+    assert.deepEqual([now.length, now[0].id, now[0].bridge.state], [1, bad, 'sent'], 'sent again');
+
+    r = await slowly(() => mine('PATCH', `messages/${id}`, { text: 'raus!' }));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    await told(id);
+    assert.deepEqual((await since()).map((m) => [m.id, m.text]), [[id, 'raus!']], 'edited');
+    r = await slowly(() => mine('PUT', `messages/${id}/reaction`, { emoji: '👍' }));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    await told(id);
+    assert.deepEqual((await since()).map((m) => [m.id, m.reactions.length]), [[id, 1]], 'a reaction');
+    r = await slowly(() => mine('DELETE', `messages/${id}`, null, { for: 'all' }));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    assert.deepEqual((await since()).map((m) => [m.id, m.text]), [[id, null]], 'deleted');
+
+    // the time to change a message ends with the press, not while the bridge works on it
+    c.clock.add(60000);
+    const last = (await mine('POST', `conversations/${conv}/messages`, { clientId: c.cid(), kind: 'text', text: 'knapp' })).json.message.id;
+    c.clock.add(13.5 * 60000); // + 1 min in slowly(): half a minute is left of the 15
+    r = await slowly(() => mine('PATCH', `messages/${last}`, { text: 'knapp!' }));
+    assert.deepEqual([r.status, r.json.message && r.json.message.text], [200, 'knapp!']);
+
+    const log = host.bridges.state.log;
+    const slowlyDone = async (fn) => {
+      looked = null;
+      c.clock.add(60000);
+      log.push = function push(...a) { half(); return Array.prototype.push.apply(this, a); };
+      try { return await fn(); } finally { delete log.push; }
+    };
+    host.bridges.numbers.set('+4915100000000', { name: 'Robin' });
+    r = await slowlyDone(() => mine('POST', 'bridges/whatsapp/chats', { number: '+49 151 00000000' }));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const fresh = (await host.gc.db.get('SELECT updated_at FROM conversations WHERE id = ?', [r.json.conversation.id])).row.updated_at;
+    assert.ok(fresh > Date.parse(looked), 'a new chat is there from when it is stored');
+
+    const login = host.bridges.state.logins.get(ANNA.id)[0].id;
+    r = await slowlyDone(() => mine('DELETE', `bridges/whatsapp/logins/${login}`));
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    c.clock.add(1000);
+    assert.deepEqual((await mine('GET', 'conversations', null, { since: looked })).json.conversations.map((x) => x.id), [conv], 'unlinked: the chat says so');
+  });
+});
+
 test('what cannot come keeps its placeholder — with the reason; a bridge that is away is asked again later', async () => {
   await withHost({ bridges: V4, scan: (f) => (f.data.includes('EICAR') ? { deleted: true, finding: 'Eicar-Test-Signature' } : null) }, async (host, c) => {
     const { chat } = await annaAndKim(c, host);

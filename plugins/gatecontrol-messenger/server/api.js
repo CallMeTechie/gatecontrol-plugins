@@ -460,7 +460,8 @@ async function route(ctx, req, seg) {
         if (bridged) {
           await store.run(gc, 'UPDATE reactions SET ext_event = ? WHERE msg_id = ? AND user_id = ?', [extReaction || null, id, ctx.viewer]);
           // the event 'reaction' carries the accounts' reactions only: clients fetch the message for the contacts' as well
-          live.queue(ctx.box, [ctx.viewer], 'message.update', { conversationId: x.conv.id, messageId: id, editedAt: iso(ctx.now), reactions: true });
+          const { updated_at: at } = await store.one(gc, 'SELECT updated_at FROM messages WHERE id = ?', [id]);
+          live.queue(ctx.box, [ctx.viewer], 'message.update', { conversationId: x.conv.id, messageId: id, editedAt: iso(at), reactions: true });
         }
         // with the contacts' reactions, as the message view shows them
         return { reactions: (await out(x)).reactions };

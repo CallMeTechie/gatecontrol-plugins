@@ -120,7 +120,7 @@ async function release(ctx, id, reason) {
   const conv = await services.managed(ctx.gc, SELF, keyOf(id));
   if (!conv) return false;
   const admins = (await conversations.membersOf(ctx.gc, conv.id)).filter((m) => m.role === 'admin').map((m) => m.user_id);
-  await store.tx(ctx.gc, () => services.releaseManaged(ctx, SELF, keyOf(id), { adminIds: admins }));
+  await store.tx(ctx.gc, () => { ctx.now = Date.now(); return services.releaseManaged(ctx, SELF, keyOf(id), { adminIds: admins }); });
   // the plugin log of GateControl (the page „Protokoll“ lists errors and limits only)
   ctx.gc.log.info('group chat released', id, reason);
   return true;
@@ -161,7 +161,8 @@ async function reconcile(gc, now, o = {}) {
     const pu = ctx.box.pushes.length;
     const af = ctx.box.after.length;
     try {
-      const r = await store.tx(gc, () => services.syncManaged(ctx, SELF, keyOf(id), w.title, w.userIds, { adminIds: w.adminIds }));
+      // (GateControl is asked for every group before: each counts from when it is stored)
+      const r = await store.tx(gc, () => { ctx.now = Date.now(); return services.syncManaged(ctx, SELF, keyOf(id), w.title, w.userIds, { adminIds: w.adminIds }); });
       state[id] = { hash: w.hash, at: now, ok: true, error: null, conversationId: r.conversationId, title: w.title, members: w.userIds.length };
       out.synced++;
     } catch (e) {
