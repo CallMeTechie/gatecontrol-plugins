@@ -441,7 +441,7 @@
     if (S.area === 'contacts') { CON.show(); return; }
     if (!S.accounts.length) { renderEmpty(); return; }
     renderList();
-    if (S.open) renderRead(S.open); else renderReadEmpty();
+    readAgain();
     loadList(true);
   }
 
@@ -463,6 +463,9 @@
     app.className = 'mp-app' + (S.area !== 'mail' ? ' is-' + S.area : '') + (p === 'nav' ? ' show-nav' : p === 'read' ? ' show-read' : '');
   }
 
+  /** The reading pane as it belongs there: the question to the AI, the open mail, or nothing. */
+  function readAgain() { if (AI && AI.showing()) AI.draw(); else if (S.open) renderRead(S.open); else renderReadEmpty(); }
+
   function go(o) {
     S.area = 'mail';
     S.view = 'box';
@@ -471,6 +474,7 @@
     // the folder shown is never hidden in the menu: the folders above it open
     if (o.folderId && o.box !== 'all') S.ffolds = FT.reveal(FT.build(S.folders[o.box] || [], { liftInbox: true }), S.ffolds, o.folderId);
     S.q = ''; F.end(); back = null; if (searchEl) searchEl.value = '';
+    AI.end();
     S.tab = 'relevant';
     renderNav();
     loadList();
@@ -483,10 +487,11 @@
   // the live search (ui/find.js, the plugin's `searchLive`): what the field holds is looked for while typing
   var F = window.GCMailFind.create({
     ask: function (q) {
-      return api('GET', 'search', null, Object.assign({ sid: F_SID }, q)).then(function (r) { return Object.assign({ ok: true }, r); }, function (e) { return { ok: false, code: (e && e.code) || 'failed' }; });
+      return api('GET', 'search', null, Object.assign({ sid: F_SID }, AI.wire(q))).then(function (r) { return Object.assign({ ok: true }, r); }, function (e) { return { ok: false, code: (e && e.code) || 'failed' }; });
     },
     draw: function (st) {
       if (!st.on || S.view !== 'search' || S.area !== 'mail') return;
+      if (AI.follow(st)) return;
       S.items = st.items; S.next = st.next; S.loading = !st.settled;
       renderList();
     },
@@ -503,6 +508,7 @@
     var was = S.view === 'search';
     if (!was && S.view === 'box') { var it = itemsEl(); back = { box: S.box, folderId: S.folderId, tab: S.tab, items: S.items, next: S.next, counts: S.counts, scroll: it ? it.scrollTop : 0 }; }
     S.q = v.trim();
+    AI.typed();
     if (now ? F.enter(v, { box: S.box }) : F.type(v, { box: S.box })) {
       if (!was) { S.view = 'search'; S.listSeq = (S.listSeq || 0) + 1; S.sel = freshSel(); S.items = []; S.next = null; S.loading = true; renderList(); }
     } else if (was) leaveSearch();
@@ -511,6 +517,7 @@
   function leaveSearch() {
     F.end();
     S.view = 'box'; S.sel = freshSel();
+    AI.end();
     var b = back; back = null;
     if (!b || b.box !== S.box || b.folderId !== S.folderId) { S.folderId = null; loadList(true); return; }
     S.tab = b.tab; S.items = b.items; S.next = b.next; S.counts = b.counts; S.loading = false;
@@ -533,7 +540,7 @@
   /** `text` with the words of the search marked — text nodes only. */
   function marked(text) {
     if (S.view !== 'search' || !S.q) return String(text == null ? '' : text);
-    return window.GCMailFind.marks(text, S.q).map(function (x) { return x.hit ? h('mark', { class: 'mp-hit', text: x.text }) : x.text; });
+    return window.GCMailFind.marks(AI.upright(text), AI.terms() || S.q).map(function (x) { return x.hit ? h('mark', { class: 'mp-hit', text: x.text }) : x.text; });
   }
 
   function loadList(keepOpen) {
@@ -582,29 +589,38 @@
     return accountLabel(a) + ' · ' + T('p.sub_unread', { unread: (S.unread.byAccount || {})[S.box] || 0 });
   }
 
+  /** The search field: one for good, the list is drawn anew around it, it is never taken out — the person types on (the caret, a phone's keyboard). */
+  function searchField() {
+    if (searchEl) return searchEl;
+    searchEl = h('input', { type: 'search', placeholder: T('p.search'), attrs: { 'aria-label': T('p.search'), maxlength: '200', autocomplete: 'off', 'aria-describedby': 'mp-find-note' } });
+    searchEl.addEventListener('input', function () { if (has('searchLive')) typed(false); });
+    searchEl.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && has('searchLive') && (searchEl.value || S.view === 'search')) { ev.preventDefault(); searchEl.value = ''; typed(false); return; }
+      if (ev.key !== 'Enter') return;
+      if ((ev.ctrlKey || ev.metaKey) && has('aiSearch')) { ev.preventDefault(); AI.understand(); return; }
+      // with the filters of a sentence its words are not looked for as such
+      if (has('searchLive')) { if (!AI.on()) typed(true); return; }
+      S.q = searchEl.value.trim();
+      S.view = S.q ? 'search' : 'box';
+      loadList();
+    });
+    searchBox = h('label', { class: 'mp-search' }, [icon('search'), searchEl, AI.button]);
+    return searchEl;
+  }
+
   function renderList() {
     var el = $('mp-list');
     var live = S.view === 'search' && has('searchLive');
     var was = itemsEl();
     var top = was && live ? was.scrollTop : 0;
-    // one field for good: the list is drawn anew around it, it is never taken out — the person types on (the caret, a phone's keyboard)
-    if (!searchEl) {
-      searchEl = h('input', { type: 'search', placeholder: T('p.search'), attrs: { 'aria-label': T('p.search'), maxlength: '200', autocomplete: 'off', 'aria-describedby': 'mp-find-note' } });
-      searchEl.addEventListener('input', function () { if (has('searchLive')) typed(false); });
-      searchEl.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Escape' && has('searchLive') && (searchEl.value || S.view === 'search')) { ev.preventDefault(); searchEl.value = ''; typed(false); return; }
-        if (ev.key !== 'Enter') return;
-        if (has('searchLive')) { typed(true); return; }
-        S.q = searchEl.value.trim();
-        S.view = S.q ? 'search' : 'box';
-        loadList();
-      });
-      searchBox = h('label', { class: 'mp-search' }, [icon('search'), searchEl]);
-    }
+    searchField();
+    // the field, a form of the AI's card or the question beside the list keep the focus
+    var busyAt = within(document.activeElement, AI.card) || within(document.activeElement, $('mp-read'));
     var focus = document.activeElement === searchEl;
     if (!focus && searchEl.value !== S.q) searchEl.value = S.q;
-    if (searchBox.parentNode === el) Array.prototype.slice.call(el.childNodes).forEach(function (n) { if (n !== searchBox) el.removeChild(n); });
-    else { clear(el); el.appendChild(searchBox); }
+    if (searchBox.parentNode === el) Array.prototype.slice.call(el.childNodes).forEach(function (n) { if (n !== searchBox && n !== AI.card) el.removeChild(n); });
+    else { clear(el); el.appendChild(searchBox); el.appendChild(AI.card); }
+    AI.drawCard();
     el.insertBefore(h('div', { class: 'mp-head' }, [
       ibtn('menu', T('p.menu'), function () { showPane('nav'); }, 'mp-menu-btn'),
       h('div', { class: 'mp-head-tx' }, [h('h2', { text: listTitle() }), h('div', { class: 'mp-sub', text: listSub() })]),
@@ -617,6 +633,7 @@
       h('span', { text: note || '' }),
       live && F.state.error ? btn(T('p.find.retry'), function () { F.retry(); }, { small: true }) : null,
     ]));
+    if (live) { var askRow = AI.row(); if (askRow) el.appendChild(askRow); }
     if (S.view === 'box' && scopeIsInbox()) {
       var tabBtn = function (id, label) {
         return h('button', { type: 'button', attrs: { role: 'tab', 'aria-selected': S.tab === id ? 'true' : 'false' }, on: { click: function () { S.tab = id; loadList(); } } }, label);
@@ -642,16 +659,18 @@
     });
     el.appendChild(list);
     if (live && top) list.scrollTop = top;
-    if (focusEl && !focus) { try { focusEl.focus(); } catch (e) { /* gone */ } }
+    if (focusEl && !focus && !busyAt) { try { focusEl.focus(); } catch (e) { /* gone */ } }
     if (S.next) el.appendChild(h('div', { style: 'display:flex;justify-content:center' }, btn(T('p.more'), loadMore, { small: true })));
   }
+
+  function within(n, box) { for (var x = n; x; x = x.parentNode) if (x === box) return true; return false; }
 
   /** A row of the list (since 1.13.0: its box to select it, the rest opens the mail). */
   function itemRow(m, i) {
     var a = accountOf(m.accountId);
-    var who = m.from.name || m.from.email;
+    var who = AI.upright(m.from.name || m.from.email);
     var on = isSel(m.id);
-    var cb = h('button', { type: 'button', class: 'mp-cb' + (on ? ' is-on' : ''), attrs: { role: 'checkbox', 'aria-checked': on ? 'true' : 'false', 'aria-label': T('p.b.select_row', { subject: m.subject || T('p.no_subject') }), title: T('p.b.select_row', { subject: m.subject || T('p.no_subject') }) },
+    var cb = h('button', { type: 'button', class: 'mp-cb' + (on ? ' is-on' : ''), attrs: { role: 'checkbox', 'aria-checked': on ? 'true' : 'false', 'aria-label': T('p.b.select_row', { subject: AI.upright(m.subject) || T('p.no_subject') }), title: T('p.b.select_row', { subject: AI.upright(m.subject) || T('p.no_subject') }) },
       on: { click: function (ev) { toggleSel(i, !!(ev && ev.shiftKey)); } } }, on ? icon('check', 13) : null);
     return h('div', { class: 'mp-item has-cb' + (m.unread ? ' is-unread' : '') + (S.openId === m.id ? ' is-open' : '') + (on ? ' is-sel' : ''), attrs: { role: 'listitem' } }, [cb, rowOpen(m, i, a, who)]);
   }
@@ -683,6 +702,7 @@
   }
 
   function renderReadEmpty() {
+    if (AI.showing()) return;
     var el = $('mp-read');
     clear(el);
     el.appendChild(h('div', { class: 'mp-card' }, h('div', { class: 'mp-empty', text: T('p.pick_mail') })));
@@ -692,6 +712,7 @@
 
   function openMessage(id) {
     S.openId = id;
+    AI.leave();
     renderList();
     api('GET', 'messages/' + id).then(function (m) {
       S.open = m;
@@ -713,6 +734,7 @@
   }
 
   function renderRead(m) {
+    if (AI.showing()) return;
     var el = $('mp-read');
     clear(el);
     var a = accountOf(m.accountId);
@@ -1755,7 +1777,7 @@
   // ── Zum Ablegen, Ausgang ─────────────────────────────────
 
   function showFiling() {
-    S.view = 'filing';
+    S.view = 'filing'; AI.end();
     renderNav();
     api('GET', 'filing').then(function (r) {
       S.filing = r.items || [];
@@ -1781,7 +1803,7 @@
   }
 
   function showOutbox() {
-    S.view = 'outbox';
+    S.view = 'outbox'; AI.end();
     renderNav();
     api('GET', 'outbox').then(function (r) {
       S.outbox = r.items || [];
@@ -1819,7 +1841,7 @@
   /** Open a mail of the list's kind (from the contacts or the calendar). */
   function openMail(id) { setArea('mail'); openMessage(id); }
   /** The mails of an address (the sender view: a search). */
-  function mailsOf(address) { S.area = 'mail'; S.box = 'all'; S.folderId = null; S.q = address; S.view = 'search'; showPane('list'); renderNav(); loadList(); }
+  function mailsOf(address) { S.area = 'mail'; S.box = 'all'; S.folderId = null; S.q = address; S.view = 'search'; AI.end(); showPane('list'); renderNav(); loadList(); }
 
   var UI = {
     CTX: CTX, LOCALE: LOCALE, S: S, L: window.MailPimLogic, T: T, h: h, add: add, clear: clear, icon: icon, btn: btn, ibtn: ibtn, toast: toast, api: api, errText: errText, fail: fail,
@@ -1829,6 +1851,11 @@
     shadowHtml: shadowHtml, loadMe: loadMe,
     calendar: function () { return CAL; }, contacts: function () { return CON; },
   };
+  // since 1.25.0: the AI in the search
+  var AI = window.MailSearchAi.attach(Object.assign({}, UI, {
+    clear: clear, labelled: field, openMessage: openMessage, readAgain: readAgain, redraw: renderList, find: F,
+    field: searchField, box: function () { return S.box; }, startSearch: function () { typed(false); },
+  }));
   if (window.MailCalendar) CAL = window.MailCalendar.attach(UI);
   if (window.MailContacts) CON = window.MailContacts.attach(UI);
 

@@ -664,7 +664,7 @@ lie (since 1.5.0, a note — see "Storage places"), AI (`bar`, `sort`,
 The card **Personen und Lizenz** (since 1.1.0): tier, "x von y Personen", exceeded / full with the hint to add people in
 the account on callmetechie.de, "Lizenz jetzt abrufen", every person with their place (Familie / Business / abgeschaltet
 — switched off: no place, never given again on its own; their accounts rest).
-Admin API `GET|PUT admin/settings` (with `seats`), `GET admin/overview` (with `seats`), `PUT admin/seats/<userId>`
+Admin API `GET|PUT admin/settings` (with `seats`; since 1.25.0 `ai.costs`: `{ search, answer }`, each `{ n, min, max }` in cents of the last 20 answers or null), `GET admin/overview` (with `seats`), `PUT admin/seats/<userId>`
 `{ kind: 'family' | 'business' | null }` → `{ seat, seats }` (409 `seat_kind` | `seat_limit`), `POST admin/license/refresh`
 → `{ refreshed, seats }`. Administrators see numbers only — never anybody's mail.
 Since 1.2.0 the settings `calendar: { enabled, accounts, business: 'gatecontrol' | 'exchange', defaultReminder (0 | 5 |

@@ -2,6 +2,18 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.25.0
+
+KI-Suche in der Weboberfläche: „Mit KI“ und „Antwort aus den Treffern“ (`ui/searchai.js`), mit denselben Regeln wie in der Windows-App.
+
+- An die KI geht nur etwas, wenn die Person einen der beiden Knöpfe drückt (oder Strg+Enter). Tippen, Enter und das Ändern der Filter fragen sie nicht.
+- Vor dem Senden steht da, welche Mails an wen gehen. Wechselt der Empfänger, geht nichts hinaus.
+- Unter jedem Satz der Antwort steht das Zitat mit Name, Mailadresse und Datum, immer sichtbar und ungekürzt. Ein Test hält das fest.
+- Zeichen, die die Schreibrichtung umdrehen oder unsichtbar sind, werden in Treffern, Filtern und Antwort entfernt.
+- Entf auf einem Filter nimmt den Filter weg, nie eine angehakte Mail.
+- Unter 1000 Pixeln Breite füllt die Frage die Seite, die Knöpfe sind für Finger groß genug. Geprüft bis 390 Pixel.
+- Beim Schalter steht, was die letzten höchstens 20 Sätze und Fragen laut GateControl gekostet haben (`server/aicosts.js`, `ai.costs` in `GET admin/settings`). Gespeichert werden nur Betrag und Modell. Bei einem anderen Modell beginnt die Spanne von vorn.
+
 ## 1.24.0
 
 „Antwort aus den Treffern“ (`server/aianswer.js`).

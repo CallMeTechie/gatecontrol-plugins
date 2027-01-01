@@ -19,6 +19,7 @@ const config = require('./config');
 const engine = require('./engine');
 const aisearch = require('./aisearch');
 const aijobs = require('./aijobs');
+const aicosts = require('./aicosts');
 const words = require('./words');
 const { fail, line, posInt } = require('./util');
 
@@ -263,6 +264,7 @@ async function ask(gc, ctx, question, ids, today, to) {
       ],
     });
   } catch (e) { throw aisearch.aiError(e); }
+  aicosts.add(gc, 'answer', r);
   return { ...checked(r && r.data, mails), sent: mails.length, recipients };
 }
 

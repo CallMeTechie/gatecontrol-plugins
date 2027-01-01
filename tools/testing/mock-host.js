@@ -320,7 +320,8 @@
 //   ('text' required; 'text' | 'vision' | 'audio' | 'video'). opts.ai { configured (true; without opts.ai: false), allowed (true:
 //   the administrator allowed the plugin), mediaAllowed (true: "Bilder an KI senden"), capabilities (['text', 'vision'] — the
 //   providers'), budgetLeftCents (1000), perHour (120), costCents (0.2 a request), extract: async (req) => data, generate:
-//   async (req) => text } — the handlers play the provider: req is the request as recorded ({ kind, task, user, instructions,
+//   async (req) => text, recipients: [{ name, local }] (who gets a text request, as status() says; without it status() has
+//   none, as a GateControl that does not tell) } — the handlers play the provider: req is the request as recorded ({ kind, task, user, instructions,
 //   input, schema, maxOutputTokens, timeoutMs }); a handler may throw hostError(code).
 //   gc.ai.available({ capability = 'text' }) → boolean (an unknown capability → ERR_INVALID; 'audio' / 'video' false; 'vision'
 //   only while mediaAllowed); gc.ai.status() → { available, mediaAllowed, capabilities, budgetLeftCents } (without the
@@ -2863,6 +2864,7 @@ async function createHost(pluginDir, opts = {}) {
     capabilities: Array.isArray(aiCfg.capabilities) ? aiCfg.capabilities.slice() : ['text', 'vision'],
     budgetLeftCents: Number.isFinite(aiCfg.budgetLeftCents) ? aiCfg.budgetLeftCents : 1000,
     perHour: Number.isInteger(aiCfg.perHour) ? aiCfg.perHour : AI_PER_HOUR, costCents: Number.isFinite(aiCfg.costCents) ? aiCfg.costCents : 0.2,
+    recipients: Array.isArray(aiCfg.recipients) ? aiCfg.recipients : null,
   } : null;
   const aiRequests = [];
   const aiAt = [];
@@ -2886,7 +2888,8 @@ async function createHost(pluginDir, opts = {}) {
       return aiPermitted(need) && !(cap === 'vision' && !aiState.mediaAllowed) && aiRoutable(need);
     });
     if (!caps.includes('text')) return { ...off, mediaAllowed: aiState.mediaAllowed };
-    return { available: true, mediaAllowed: aiState.mediaAllowed, capabilities: caps, budgetLeftCents: Math.max(0, aiState.budgetLeftCents) };
+    return { available: true, mediaAllowed: aiState.mediaAllowed, capabilities: caps, budgetLeftCents: Math.max(0, aiState.budgetLeftCents),
+      ...(aiState.recipients ? { recipients: aiState.recipients } : {}) };
   };
   const aiRequest = async (kind, a) => {
     // the arguments first (ERR_INVALID), like parseArgs of the host
