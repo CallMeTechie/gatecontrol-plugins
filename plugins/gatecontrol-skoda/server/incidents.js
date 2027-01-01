@@ -322,7 +322,11 @@ function flush(gc) {
       const mark = await run(gc, 'UPDATE incidents SET told_at = ? WHERE id = ? AND told_at IS NULL', [now, row.id]);
       if (!Number(mark.changes)) continue;
       if (row.type === 'command') gc.log.warn('vehicle command not carried out', `vehicle ${row.vehicle_id}`, row.action, row.outcome);
-      if (!users.length) continue;
+      if (!users.length) {
+        // nobody heard of it: it must not hold back the next one (toldBefore)
+        if (row.outcome === 'unconfirmed') await run(gc, "UPDATE incidents SET outcome = 'quiet' WHERE id = ?", [row.id]);
+        continue;
+      }
       const r = await alerts.send(gc, toNotification(gc, row, vehicle, users, lang));
       if (!r.sent) await run(gc, 'UPDATE incidents SET told_at = NULL WHERE id = ?', [row.id]);
     }

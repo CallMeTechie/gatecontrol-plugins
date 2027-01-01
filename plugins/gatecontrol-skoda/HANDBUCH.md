@@ -1,4 +1,4 @@
-<!-- version: 1.8.1 -->
+<!-- version: 1.8.2 -->
 # Fahrzeuge
 
 ## Was das Plugin kann
@@ -79,6 +79,10 @@ Ohne Parkposition erkennt das Plugin keine Fahrt. Meldet Škoda die Position, ab
 
 **Die Karte zeigt nur eine gestrichelte Linie.**
 Der Kilometerstand passt nicht zum berechneten Weg (Umweg, Zwischenstopps), oder der Routendienst hat keinen Weg gefunden.
+
+## Neu in 1.8.2
+
+- **„Verriegeln“ nicht bestätigt:** Die Pause von 12 Stunden zählt erst ab einer Mitteilung, die wirklich verschickt wurde. Vorher konnte eine fehlen, z. B. wenn GateControl länger aus war.
 
 ## Neu in 1.8.1
 
