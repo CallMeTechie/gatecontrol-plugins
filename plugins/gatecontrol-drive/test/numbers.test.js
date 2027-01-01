@@ -210,7 +210,7 @@ test('the change log after a backup was put in: a device that was ahead of it is
     await c.put(ANNA, mine.rootId, 'a.txt', 'a');
     const last = (await anna('GET', 'me')).json.latest;
     const ask = async (since) => { const r = (await anna('GET', 'changes', null, { since: String(since) })).json; return [r.reset, r.changes.length, r.next]; };
-    assert.deepEqual(await ask(last + 20), [true, 0, last + 20], 'a number nobody was given yet');
+    assert.deepEqual(await ask(last + 20), [true, 0, last], 'a number nobody was given yet: back to the last one, so it is told once');
     // the log was cleaned up: no reason to compare
     const rows = await store.all(host.gc, 'SELECT * FROM changes');
     await store.run(host.gc, 'DELETE FROM changes');
@@ -219,7 +219,7 @@ test('the change log after a backup was put in: a device that was ahead of it is
     // as GateControl does it: the log goes on far above, what it skipped is noted
     const skip = async (hi) => { const lo = (await store.one(host.gc, "SELECT seq FROM sqlite_sequence WHERE name = 'changes'")).seq; await store.run(host.gc, 'INSERT INTO changes_gaps (lo, hi) VALUES (?, ?)', [lo, hi]); await store.run(host.gc, "UPDATE sqlite_sequence SET seq = ? WHERE name = 'changes'", [hi]); };
     await skip(1000000);
-    assert.deepEqual(await ask(last + 20), [true, 0, last + 20]);
+    assert.deepEqual(await ask(last + 20), [true, 0, last]);
     assert.deepEqual(await ask(last), [undefined, 0, last], 'at the backup\'s last one nothing was missed');
     assert.equal((await ask(0))[0], undefined, 'a new device');
     await c.put(ANNA, mine.rootId, 'b.txt', 'b');

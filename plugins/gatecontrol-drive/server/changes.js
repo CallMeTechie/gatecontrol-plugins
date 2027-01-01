@@ -30,7 +30,11 @@ async function since(ctx, q) {
   const limit = Math.min(PAGE_MAX, Math.max(1, Number(q && q.limit) || 500));
   const ids = (await ctx.visible()).map((x) => x.area.id);
   const reset = (await ahead(ctx.gc, from)) ? { reset: true } : {};
-  if (!ids.length) return { changes: [], next: from, more: false, ...reset };
+  // read before the rows: a change that comes in between is not skipped. With `reset` the device goes back to the log's last number, so it is
+  // told once (and one that does not know `reset` gets the changes from there on)
+  const last = await latest(ctx.gc);
+  const end = reset.reset ? last : Math.max(from, last);
+  if (!ids.length) return { changes: [], next: reset.reset ? end : from, more: false, ...reset };
   const rows = await store.all(ctx.gc, `SELECT * FROM changes WHERE area_id IN (${store.marks(ids.length)}) AND seq > ? ORDER BY seq LIMIT ?`, [...ids, from, limit + 1]);
   const page = rows.slice(0, limit);
   const out = [];
@@ -43,7 +47,7 @@ async function since(ctx, q) {
   }
   // placeholders of "Nur auf diesem Gerät" (since 1.32.0): `local` on the node (op 'local' when it changed)
   await require('./vaultlocal').attach(ctx, out.map((x) => x.node).filter(Boolean), q && q.deviceId);
-  return { changes: out, next: page.length ? page[page.length - 1].seq : Math.max(from, rows.length ? from : await latest(ctx.gc)), more: rows.length > limit, ...reset };
+  return { changes: out, next: page.length ? page[page.length - 1].seq : end, more: rows.length > limit, ...reset };
 }
 
 /** The live event to the readers of the areas `ids` (best effort; never fails the request). */
