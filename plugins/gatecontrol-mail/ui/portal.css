@@ -39,6 +39,13 @@
 .mp-head h2{margin:0;font-size:19px}
 .mp-sub{font-size:12.5px;color:var(--muted)}
 .mp-search{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-radius:11px;border:1px solid var(--line-2);background:var(--surface-2);color:var(--muted)}
+.mp-find{display:flex;align-items:center;gap:8px;min-height:30px;padding:6px 4px;font-size:12.5px;color:var(--muted)}
+.mp-find.is-empty{padding:0;height:0;min-height:0;overflow:hidden}
+.mp-find.is-busy::before{content:'';width:12px;height:12px;flex-shrink:0;border-radius:50%;border:2px solid var(--line-2);border-top-color:var(--accent);animation:mp-find 1s linear infinite}
+@keyframes mp-find{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.mp-find.is-busy::before{animation:none}}
+.mp-find-part{padding:12px 12px 6px;font:600 12px var(--font);color:var(--muted)}
+.mp-hit{background:transparent;color:var(--accent);font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:2px}
 .mp-search input{flex:1;min-width:0;border:0;background:transparent;color:var(--text);font:14px var(--font);outline:none;height:100%}
 .mp-tabs{display:flex;gap:18px;border-bottom:1px solid var(--line)}
 .mp-tabs button{border:0;background:none;color:var(--muted);font:600 14px var(--font);padding:8px 2px;border-bottom:2px solid transparent;cursor:pointer}

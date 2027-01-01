@@ -1,4 +1,4 @@
-<!-- version: 1.20.4 -->
+<!-- version: 1.21.0 -->
 # Mail
 
 ## Was das Plugin kann
@@ -59,6 +59,7 @@ Die Zugangsdaten werden verschlüsselt gespeichert. Die erste Synchronisierung h
 - **Wischen / Schnellaktionen:** In den Einstellungen für jede Richtung eine von sieben Aktionen: Archivieren, Löschen, Gelesen/Ungelesen, Markieren, Verschieben, In Spam oder Nichts. Das gilt für alle deine Geräte; ältere Apps zeigen die drei neuen Aktionen als „Nichts“.
 - **Relevant / Sonstige:** Newsletter und automatische Mails landen meist in „Sonstige“, Mails von Leuten, denen du schreibst, in „Relevant“. Ordnest du einen Absender um, merkt sich Mail das.
 - **Unterhaltungen und Filter:** Mit „Mit Anhang“ (oder in Relevant/Sonstige) steht eine Unterhaltung mit ihrer neuesten Mail, die zum Filter passt.
+- **Suchen:** Schon beim Tippen erscheinen Treffer (ab zwei Zeichen). Die Wörter dürfen in beliebiger Reihenfolge stehen, auch das letzte muss nicht fertig sein; ä/ae/a und ß/ss sind gleich. "In Anführungszeichen" bleibt ein Textstück zusammen. Kurz nach dem letzten Buchstaben (oder mit Enter) kommen Treffer aus den Mailtexten und ältere Mails vom Anbieter darunter dazu. Esc bringt die vorige Liste zurück.
 - **Lesen:** Bilder erst nach „Bilder laden“. Anhänge mit **„In Drive speichern“** (mit Vorschlag für den Ordner) oder „Alle in Drive speichern“.
 - **Schreiben:** „Senden“ geht nach 10 Sekunden raus – bis dahin „Rückgängig“. „Später senden“ plant die Mail. Ist der Server nicht erreichbar, versucht Mail es dreimal; danach kommt die Mitteilung „Eine Mail konnte nicht gesendet werden“.
 - **KI:** „Kurz gesagt“ fasst zusammen, „Zu tun“ findet Aufgaben, dazu Antwortvorschläge. Einen Punkt aus „Zu tun“ antippen › **„Erledigt“** hakt ihn ab (durchgestrichen), „Wieder offen“ nimmt das zurück.
@@ -110,6 +111,13 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.21.0
+
+- **Suchen beim Tippen:** Im Portal erscheinen die Treffer schon, während du schreibst, ohne Enter. Die Apps können das nach ihrem nächsten Update.
+- **Zuerst schnell, dann gründlich:** Gesucht wird zuerst in Betreff, Absender, Empfänger und Anriss. Hältst du kurz inne, folgen die Texte der Mails und dann ältere Mails beim Anbieter. Diese Treffer stehen unter eigenen Überschriften, damit nichts verrutscht.
+- **Mehrere Wörter** müssen alle vorkommen, aber nicht nebeneinander. Umlaute sind egal: „muller“ findet „Müller“. Die Fundstelle ist hervorgehoben.
+- **Tipp für Administratoren:** Mit eingeschalteter Volltextsuche (Einstellungen › Plugins › Mail › „Suche“) sind die Mailtexte von Anfang an dabei.
 
 ## Neu in 1.20.4
 

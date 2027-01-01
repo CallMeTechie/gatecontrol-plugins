@@ -466,7 +466,7 @@
     S.folderId = o.folderId;
     // the folder shown is never hidden in the menu: the folders above it open
     if (o.folderId && o.box !== 'all') S.ffolds = FT.reveal(FT.build(S.folders[o.box] || [], { liftInbox: true }), S.ffolds, o.folderId);
-    S.q = '';
+    S.q = ''; F.end(); back = null; if (searchEl) searchEl.value = '';
     S.tab = 'relevant';
     renderNav();
     loadList();
@@ -476,8 +476,68 @@
 
   function scopeIsInbox() { return !S.folderId; }
 
+  // the live search (ui/find.js, the plugin's `searchLive`): what the field holds is looked for while typing
+  var F = window.GCMailFind.create({
+    ask: function (q) {
+      return api('GET', 'search', null, Object.assign({ sid: F_SID }, q)).then(function (r) { return Object.assign({ ok: true }, r); }, function (e) { return { ok: false, code: (e && e.code) || 'failed' }; });
+    },
+    draw: function (st) {
+      if (!st.on || S.view !== 'search' || S.area !== 'mail') return;
+      S.items = st.items; S.next = st.next; S.loading = !st.settled;
+      renderList();
+    },
+  });
+  var F_SID = 'p' + Math.random().toString(36).slice(2, 12);
+  var back = null; // the list before the search: { box, folderId, tab, items, next, counts, scroll }
+  var searchEl = null;
+  var searchBox = null;
+
+  function itemsEl() { return $('mp-list').querySelector('.mp-items'); }
+  /** The field's text is looked for, or — too short — the list of before is back. */
+  function typed(now) {
+    var v = searchEl.value;
+    var was = S.view === 'search';
+    if (!was && S.view === 'box') { var it = itemsEl(); back = { box: S.box, folderId: S.folderId, tab: S.tab, items: S.items, next: S.next, counts: S.counts, scroll: it ? it.scrollTop : 0 }; }
+    S.q = v.trim();
+    if (now ? F.enter(v, { box: S.box }) : F.type(v, { box: S.box })) {
+      if (!was) { S.view = 'search'; S.listSeq = (S.listSeq || 0) + 1; S.sel = freshSel(); S.items = []; S.next = null; S.loading = true; renderList(); }
+    } else if (was) leaveSearch();
+  }
+  /** Back to the list of before, where it was. */
+  function leaveSearch() {
+    F.end();
+    S.view = 'box'; S.sel = freshSel();
+    var b = back; back = null;
+    if (!b || b.box !== S.box || b.folderId !== S.folderId) { S.folderId = null; loadList(true); return; }
+    S.tab = b.tab; S.items = b.items; S.next = b.next; S.counts = b.counts; S.loading = false;
+    renderList();
+    var it = itemsEl(); if (it) it.scrollTop = b.scroll;
+    loadList(true);
+  }
+  /** What the search is doing, in words — or null. */
+  function findNote(st) {
+    if (!st.on) return null;
+    if (st.error) return T(F.offline() ? 'p.find.offline' : st.error === 'rate_limited' || st.error === 'busy' ? 'p.find.limited' : 'p.find.failed');
+    if (st.slow) return T('p.find.slow');
+    if (st.busy === 'text') return T('p.find.text');
+    if (st.busy === 'far') return T('p.find.far');
+    if (st.far === 'partial') return T('p.find.partial');
+    if (st.far === 'limited') return T('p.find.far_limited');
+    if (st.far === 'done') return T('p.find.far_done');
+    return null;
+  }
+  /** `text` with the words of the search marked — text nodes only. */
+  function marked(text) {
+    if (S.view !== 'search' || !S.q) return String(text == null ? '' : text);
+    return window.GCMailFind.marks(text, S.q).map(function (x) { return x.hit ? h('mark', { class: 'mp-hit', text: x.text }) : x.text; });
+  }
+
   function loadList(keepOpen) {
     if (S.area !== 'mail') return Promise.resolve();
+    if (S.view === 'search' && has('searchLive')) {
+      if (!F.state.on || F.state.q !== S.q || F.state.filter.box !== S.box) F.enter(S.q, { box: S.box }); else F.refresh();
+      return Promise.resolve();
+    }
     S.loading = true;
     var q = S.view === 'search'
       ? api('GET', 'search', null, { q: S.q, box: S.box })
@@ -500,6 +560,7 @@
 
   function loadMore() {
     if (!S.next) return;
+    if (S.view === 'search' && has('searchLive')) { F.more(); return; }
     var q = S.view === 'search'
       ? api('GET', 'search', null, { q: S.q, box: S.box, cursor: S.next })
       : api('GET', 'messages', null, { box: S.box, folder: S.folderId, tab: scopeIsInbox() ? S.tab : null, before: S.next, limit: 50 });
@@ -519,20 +580,39 @@
 
   function renderList() {
     var el = $('mp-list');
-    clear(el);
-    var search = h('input', { type: 'search', placeholder: T('p.search'), value: S.q, attrs: { 'aria-label': T('p.search') } });
-    search.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Enter') return;
-      S.q = search.value.trim();
-      S.view = S.q ? 'search' : 'box';
-      loadList();
-    });
-    el.appendChild(h('div', { class: 'mp-head' }, [
+    var live = S.view === 'search' && has('searchLive');
+    var was = itemsEl();
+    var top = was && live ? was.scrollTop : 0;
+    // one field for good: the list is drawn anew around it, it is never taken out — the person types on (the caret, a phone's keyboard)
+    if (!searchEl) {
+      searchEl = h('input', { type: 'search', placeholder: T('p.search'), attrs: { 'aria-label': T('p.search'), maxlength: '200', autocomplete: 'off', 'aria-describedby': 'mp-find-note' } });
+      searchEl.addEventListener('input', function () { if (has('searchLive')) typed(false); });
+      searchEl.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && has('searchLive') && (searchEl.value || S.view === 'search')) { ev.preventDefault(); searchEl.value = ''; typed(false); return; }
+        if (ev.key !== 'Enter') return;
+        if (has('searchLive')) { typed(true); return; }
+        S.q = searchEl.value.trim();
+        S.view = S.q ? 'search' : 'box';
+        loadList();
+      });
+      searchBox = h('label', { class: 'mp-search' }, [icon('search'), searchEl]);
+    }
+    var focus = document.activeElement === searchEl;
+    if (!focus && searchEl.value !== S.q) searchEl.value = S.q;
+    if (searchBox.parentNode === el) Array.prototype.slice.call(el.childNodes).forEach(function (n) { if (n !== searchBox) el.removeChild(n); });
+    else { clear(el); el.appendChild(searchBox); }
+    el.insertBefore(h('div', { class: 'mp-head' }, [
       ibtn('menu', T('p.menu'), function () { showPane('nav'); }, 'mp-menu-btn'),
       h('div', { class: 'mp-head-tx' }, [h('h2', { text: listTitle() }), h('div', { class: 'mp-sub', text: listSub() })]),
       btn(T('p.new_mail'), function () { compose({}); }, { icon: 'pen', primary: true, small: true }),
+    ]), searchBox);
+    // said to screen readers too; always there, so that a change is heard
+    var note = live ? findNote(F.state) : null;
+    var busy = live && (F.state.busy === 'text' || F.state.busy === 'far');
+    el.appendChild(h('div', { class: 'mp-find' + (live ? '' : ' is-empty') + (busy ? ' is-busy' : ''), id: 'mp-find-note', attrs: { role: 'status', 'aria-live': 'polite' } }, [
+      h('span', { text: note || '' }),
+      live && F.state.error ? btn(T('p.find.retry'), function () { F.retry(); }, { small: true }) : null,
     ]));
-    el.appendChild(h('label', { class: 'mp-search' }, [icon('search'), search]));
     if (S.view === 'box' && scopeIsInbox()) {
       var tabBtn = function (id, label) {
         return h('button', { type: 'button', attrs: { role: 'tab', 'aria-selected': S.tab === id ? 'true' : 'false' }, on: { click: function () { S.tab = id; loadList(); } } }, label);
@@ -543,16 +623,22 @@
       ]));
     }
     if (selCount() > 0) el.appendChild(bulkBar());
-    if (!S.items.length) { el.appendChild(h('div', { class: 'mp-items' }, h('div', { class: 'mp-empty', text: S.loading ? T('p.loading') : T('p.empty') }))); return; }
+    if (!S.items.length) { el.appendChild(h('div', { class: 'mp-items' }, h('div', { class: 'mp-empty', text: S.loading ? T('p.loading') : live ? (F.state.error ? '' : F.state.busy ? T('p.find.going') : T('p.find.none')) : T('p.empty') }))); return; }
     var list = h('div', { class: 'mp-items', attrs: { role: 'list' } });
     var focusEl = null;
+    var part = null;
     S.items.forEach(function (m, i) {
+      // the hits of a later stage below a line of their own: nothing above moves
+      var now = live ? F.state.part.get(m.id) : null;
+      if (live && now !== part && now !== 'own') list.appendChild(h('div', { class: 'mp-find-part', text: T(now === 'far' ? 'p.find.part_far' : 'p.find.part_text') }));
+      part = now;
       var row = itemRow(m, i);
       list.appendChild(row);
       if (S.sel.focus === m.id) focusEl = row.firstChild;
     });
     el.appendChild(list);
-    if (focusEl) { try { focusEl.focus(); } catch (e) { /* gone */ } }
+    if (live && top) list.scrollTop = top;
+    if (focusEl && !focus) { try { focusEl.focus(); } catch (e) { /* gone */ } }
     if (S.next) el.appendChild(h('div', { style: 'display:flex;justify-content:center' }, btn(T('p.more'), loadMore, { small: true })));
   }
 
@@ -575,11 +661,11 @@
       h('span', { class: 'mp-u', attrs: m.unread ? { role: 'img', 'aria-label': T('p.unread') } : { 'aria-hidden': 'true' } }),
       h('span', { class: 'mp-av' }, [initials(who), h('span', { class: 'mp-dot', attrs: { style: 'background:' + (a ? a.color : 'var(--muted)') } })]),
       h('span', { class: 'mp-it' }, [
-        h('span', { class: 'mp-l1' }, [h('span', { class: 'mp-from', text: who }), m.threadCount > 1 ? h('span', { class: 'mp-count-n', text: String(m.threadCount) }) : null,
+        h('span', { class: 'mp-l1' }, [h('span', { class: 'mp-from' }, marked(who)), m.threadCount > 1 ? h('span', { class: 'mp-count-n', text: String(m.threadCount) }) : null,
           h('span', { class: 'mp-marks' }, [m.hasAttachments ? icon('clip', 13) : null, m.flagged ? h('span', { class: 'is-flag' }, icon('flag', 13)) : null]),
           h('span', { class: 'mp-time', text: fmtTime(m.date) })]),
-        h('span', { class: 'mp-subj' }, [m.invite ? h('span', { class: 'mp-tag', text: T('p.c.invitation') }) : null, m.subject || T('p.no_subject')]),
-        h('span', { class: 'mp-snip', text: m.ai && m.ai.summary ? m.ai.summary : m.snippet }),
+        h('span', { class: 'mp-subj' }, [m.invite ? h('span', { class: 'mp-tag', text: T('p.c.invitation') }) : null].concat(m.subject ? marked(m.subject) : T('p.no_subject'))),
+        S.view === 'search' ? h('span', { class: 'mp-snip' }, marked(m.hit || m.snippet)) : h('span', { class: 'mp-snip', text: m.ai && m.ai.summary ? m.ai.summary : m.snippet }),
       ]),
     ]);
   }

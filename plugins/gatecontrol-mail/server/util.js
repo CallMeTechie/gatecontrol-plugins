@@ -38,6 +38,8 @@ const STATUS = {
   undo_expired: 410,
   rate_limited: 429,
   busy: 409,
+  // the live search (live.js): the person typed on, a newer request of the same window took the place of this one
+  superseded: 409,
   // calendars and contacts (1.2.0)
   feature_off: 403,
   read_only: 409,

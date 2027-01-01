@@ -2,6 +2,16 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.21.0
+
+Live-Suche: Treffer schon beim Tippen (`server/live.js`, `server/words.js`, `ui/find.js`).
+
+- `GET search?stage=quick|text|far&sid=…` antwortet in Stufen: eigener Bestand, Mailtexte, Mailserver. Ohne `stage` bleibt die Suche wie bisher, ältere Apps merken nichts. Die Funktion heißt `searchLive`.
+- Alle Wörter müssen vorkommen, in beliebiger Reihenfolge und in verschiedenen Feldern. ä/ae/a, ö/oe/o, ü/ue/u und ß/ss sind gleich, mit und ohne Volltextindex.
+- Überholte Anfragen enden mit `superseded` (409). Je Person läuft eine Suche im Bestand und eine bei den Anbietern, dort höchstens 40 in zehn Minuten.
+- Lange Strecken werden in Schritten gelesen. Gemessen mit 50 000 Mails: erste Antwort unter 0,25 Sekunden, keine Anweisung über 0,2 Sekunden.
+- Im Portal bleibt das Suchfeld beim Neuzeichnen stehen, Esc bringt die vorige Liste samt Rollposition zurück.
+
 ## 1.20.4
 
 Löschen legt Mails zuverlässig in den Papierkorb. Keine neue Berechtigung, keine Migration.

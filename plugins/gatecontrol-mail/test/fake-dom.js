@@ -21,6 +21,14 @@ class Node {
     this.childNodes.push(n);
     return n;
   }
+  insertBefore(n, ref) {
+    if (n.parentNode) n.parentNode.removeChild(n);
+    const i = ref ? this.childNodes.indexOf(ref) : this.childNodes.length;
+    if (i < 0) throw new Error('insertBefore: not a child');
+    this.childNodes.splice(i, 0, n);
+    n.parentNode = this;
+    return n;
+  }
   removeChild(n) {
     const i = this.childNodes.indexOf(n);
     if (i < 0) throw new Error('not a child');
