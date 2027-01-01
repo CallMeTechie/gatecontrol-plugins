@@ -40,11 +40,11 @@ async function dropNodes(gc, ids) {
 
 const teamOf = (id) => Number(String(id).slice(5)) || 0;
 
-/** The number of a new team folder. */
+/** The number of a new team folder: like an entry's. On a storage target there may be folders of numbers nobody here knows of. */
 async function nextTeam(gc) {
   const r = await store.one(gc, `SELECT MAX(COALESCE((SELECT MAX(CAST(substr(id, 6) AS INTEGER)) FROM areas WHERE kind = 'team'), 0),
     COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'team_seq'), 0)) AS n`);
-  return ((r && r.n) || 0) + 1;
+  return Math.max(((r && r.n) || 0) + 1, clock());
 }
 
 /** Inside a transaction: team folder `id` is about to go. */

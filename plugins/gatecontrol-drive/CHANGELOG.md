@@ -2,6 +2,13 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.3
+
+- **Team-Ordner:** Die Nummer eines neuen Team-Ordners nimmt wie die eines Eintrags die Uhr dazu. So ist sie auch auf einem neu
+  aufgesetzten Server höher als jede, zu der es auf einem Speicherziel schon einen Ordner gibt. Vorhandene Nummern bleiben.
+- **Links beenden:** Lehnt GateControl das Beenden eines Links gerade ab, gilt er nicht als beendet. Die Hintergrund-Aufgabe versucht
+  es alle fünf Minuten wieder.
+
 ## 1.37.2
 
 - **Nummern werden nicht wiederverwendet** (`numbers.js`, Migration 028): Ein neuer Eintrag bekommt die höchste aus vorhandener
