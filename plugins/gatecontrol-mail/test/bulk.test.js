@@ -249,7 +249,7 @@ test('all: true — the whole range of a list (every mail, also not loaded), exc
   messages.bulk.allMax = 3;
   try {
     const big = await anna('POST', 'messages/archive', { all: true, box: acc.id });
-    assert.deepEqual([big.status, big.json.error.code, big.json.error.max, big.json.error.count], [413, 'too_large', 3, 6]);
+    assert.deepEqual([big.status, big.json.error.code, big.json.error.max, big.json.error.count], [413, 'too_many', 3, 6]);
     const t = (await anna('GET', 'messages/ids', null, { box: String(acc.id) })).json;
     assert.deepEqual([t.ids.length, t.total, t.truncated, t.max], [3, 6, true, 3]);
     const ok = await anna('POST', 'messages/flags', { all: true, box: acc.id, except: t.ids, flagged: true });

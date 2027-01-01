@@ -267,7 +267,7 @@ async function graph(gc, a, method, path, body, extra = {}) {
     // calendars and contacts (1.2.0): a 403 there means a scope is missing — the mail of the account is fine
     if (r.status === 403 && extra.soft403) return { status: 403, json: null, headers: r.headers || {} };
     if (r.status === 401 || r.status === 403) throw Object.assign(fail('auth_failed'), { auth: r.status === 401 });
-    if (r.status === 429 || r.status === 503) throw fail('busy', { retryAfter: Number((r.headers || {})['retry-after']) || 30 });
+    if (r.status === 429 || r.status === 503) throw Object.assign(fail('busy', { retryAfter: Number((r.headers || {})['retry-after']) || 30 }), { status: r.status });
     if (extra.binary) return { status: r.status, json: null, headers: r.headers || {}, bodyBase64: typeof r.bodyBase64 === 'string' ? r.bodyBase64 : (Buffer.isBuffer(r.body) ? r.body.toString('base64') : null) };
     let json = null;
     if (r.body) { try { json = typeof r.body === 'string' ? JSON.parse(r.body) : r.body; } catch { json = null; } }

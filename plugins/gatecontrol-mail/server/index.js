@@ -44,6 +44,7 @@ const storage = require('./storage');
 const services = require('./services');
 const notizen = require('./notizen');
 const scan = require('./scan');
+const jobs = require('./jobs');
 const searchIndex = require('./search');
 const { t } = require('./text');
 const { STATUS, fail, isKnown } = require('./util');
@@ -61,7 +62,7 @@ function errorResponse(e, lang) {
   // the SMTP check of a new account (accounts.js) has its own words: the IMAP login worked
   const key = extra.server === 'smtp' && ['auth_failed', 'unreachable', 'tls'].includes(code) ? `error.smtp_${code}` : `error.${code}`;
   // 1.20.5: the trash's refusals say more in their hint
-  const own = ['no_trash', 'in_trash'].includes(code) && extra.hint && extra.hint[lang];
+  const own = ['no_trash', 'in_trash', 'too_many'].includes(code) && extra.hint && extra.hint[lang];
   return { status: STATUS[code] || 500, json: { error: { code, message: own || t(lang, key), ...extra } } };
 }
 
@@ -169,6 +170,7 @@ module.exports = {
 
   async stop() {
     notizen.source.stop();
+    jobs.stop();
     compose.stop();
     await engine.stop();
     // results of the virus scan still queued: one more try (scan.js)

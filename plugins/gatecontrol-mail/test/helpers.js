@@ -260,6 +260,30 @@ function fakeFamilie() {
 }
 
 /**
+ * Microsoft's $batch for a fake Graph `fetch(url, { method, json, headers })` (1.21.0): each request of it goes to the fake, four at a
+ * time as Graph does, each with its own status, headers and body. The fake answers '/$batch' itself when it returns something for it.
+ */
+function graphBatch(fetch) {
+  return async (url, o) => {
+    if (!String(url).endsWith('/v1.0/$batch')) return fetch(url, o);
+    const own = fetch.batch && await fetch.batch(url, o);
+    if (own) return own;
+    const list = [...o.json.requests];
+    if (list.length > 20) return { status: 400, headers: {}, body: JSON.stringify({ error: { code: 'BadRequest' } }) };
+    const responses = [];
+    let whole = null;
+    await Promise.all([0, 1, 2, 3].map(async () => {
+      for (let q = list.shift(); q; q = list.shift()) {
+        const r = await fetch(`https://graph.microsoft.com/v1.0${q.url}`, { ...o, method: q.method, json: q.body, headers: { ...o.headers, ...(q.headers || {}) } });
+        if (r.status === 401) whole = r;
+        responses.push({ id: q.id, status: r.status, headers: r.headers || {}, ...(r.body ? { body: JSON.parse(r.body) } : {}) });
+      }
+    }));
+    return whole || { status: 200, headers: {}, body: JSON.stringify({ responses }) };
+  };
+}
+
+/**
  * opts: { settings (admin settings via PUT admin/settings), ai (the mock host's opts.ai), services (more plugins), fetch (Microsoft), fetchImage, gatecontrol,
  *   license, groups, licenseRefresh }
  * fn(host, c): c = { as(user) → (method, path, body, query), admin(method, path, body), mail (FakeMail), tick(), addGmx(user, o) → account,
@@ -277,7 +301,7 @@ async function withMail(opts, fn) {
   const mailHandler = { ...world.handler(), ...(o.dav ? { dav: o.dav.handler() } : {}), ...(o.autoconfig ? { autoconfig: o.autoconfig } : {}) };
   const host = await createHost(DIR, {
     users: USERS, gatecontrol: o.gatecontrol || '1.216.0', mail: mailHandler,
-    services, ...(o.ai ? { ai: o.ai } : {}), ...(o.fetch ? { fetch: o.fetch } : {}),
+    services, ...(o.ai ? { ai: o.ai } : {}), ...(o.fetch ? { fetch: graphBatch(o.fetch) } : {}),
     fetchImage: o.fetchImage || (async () => ({ status: 200, mime: 'image/png', body: Buffer.from('PNGDATA') })),
     // o.license { tier, seats: { included, family, business }, licensed } — the licence's people (seats.js); o.groups: person groups
     license: { required: true, licensed: true, state: 'valid', expiresAt: null, ...(o.license || {}) },
