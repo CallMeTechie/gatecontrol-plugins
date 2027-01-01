@@ -224,13 +224,14 @@ async function fetchFile(gc, b, row, box, maxBytes, now) {
   const bm = meta.bridge && typeof meta.bridge === 'object' ? meta.bridge : {};
   const settle = async (reason, code = null) => {
     await store.tx(gc, async () => {
+      const at = Date.now(); // changed when it is stored, not when the run began: fetching takes its time, and clients ask for „everything since“
       const cur = await store.one(gc, 'SELECT * FROM messages WHERE id = ?', [row.id]);
       if (!cur || cur.ext_media !== 'wait') return;
       const m2 = messages.metaOf(cur) || {};
       // 1.19.0: a reason worth another try keeps what is needed for it (the reference and what was known of the file)
       if (m2.bridge) m2.bridge = RETRY_REASONS.includes(reason) && m2.bridge.ref ? { ...m2.bridge, reason } : { placeholder: m2.bridge.placeholder, name: m2.bridge.name || null, reason };
-      await store.run(gc, 'UPDATE messages SET ext_media = NULL, meta_enc = ?, updated_at = ? WHERE id = ?', [seal.sealJson(m2), now, row.id]);
-      live.queue(box, [row.bridge_owner], 'message.update', { conversationId: row.conv_id, messageId: row.id, editedAt: iso(now), media: true });
+      await store.run(gc, 'UPDATE messages SET ext_media = NULL, meta_enc = ?, updated_at = ? WHERE id = ?', [seal.sealJson(m2), at, row.id]);
+      live.queue(box, [row.bridge_owner], 'message.update', { conversationId: row.conv_id, messageId: row.id, editedAt: iso(at), media: true });
     });
     await log.add(gc, 'bridge_media_failed', code ? `${reason} ${code}` : reason, now);
   };
@@ -260,6 +261,7 @@ async function fetchFile(gc, b, row, box, maxBytes, now) {
   const sc = scan.norm(r.scan);
   const kind = kindOf(bm.placeholder, String(r.mime || ''));
   await store.tx(gc, async () => {
+    const at = Date.now(); // as above
     const cur = await store.one(gc, 'SELECT * FROM messages WHERE id = ?', [row.id]);
     if (!cur || cur.ext_media !== 'wait' || cur.deleted_at) { await deleteFile(gc, r.mediaId); return; }
     await claimFile(gc, r.mediaId);
@@ -275,9 +277,9 @@ async function fetchFile(gc, b, row, box, maxBytes, now) {
       if (/^video\//.test(String(r.mime))) m2.video = { durationMs: b2.durationMs || null, width: b2.w || null, height: b2.h || null };
       else if (b2.durationMs) m2.durationMs = b2.durationMs;
     }
-    await store.run(gc, 'UPDATE messages SET kind = ?, media_id = ?, meta_enc = ?, ext_media = NULL, updated_at = ? WHERE id = ?', [kind, r.mediaId, seal.sealJson(m2), now, cur.id]);
-    await store.run(gc, 'UPDATE conversations SET updated_at = ? WHERE id = ?', [now, cur.conv_id]);
-    live.queue(box, [row.bridge_owner], 'message.update', { conversationId: cur.conv_id, messageId: cur.id, editedAt: iso(now), media: true, ...(sc ? { scan: sc } : {}) });
+    await store.run(gc, 'UPDATE messages SET kind = ?, media_id = ?, meta_enc = ?, ext_media = NULL, updated_at = ? WHERE id = ?', [kind, r.mediaId, seal.sealJson(m2), at, cur.id]);
+    await store.run(gc, 'UPDATE conversations SET updated_at = ? WHERE id = ?', [at, cur.conv_id]);
+    live.queue(box, [row.bridge_owner], 'message.update', { conversationId: cur.conv_id, messageId: cur.id, editedAt: iso(at), media: true, ...(sc ? { scan: sc } : {}) });
     // 1.25.0: a WhatsApp status with its picture or video is ready for the status row now
     if (row.bridge_status) require('./bridgestatus').changed(box, row.bridge_owner, cur.conv_id, cur.id, 'new');
   });
@@ -309,6 +311,7 @@ async function chatPicture(gc, b, conv, box, now) {
   const p = await fetchPicture(gc, b, conv.bridge_owner, conv.bridge_net, ref, 'c' + conv.id, now);
   if (!p) return;
   await store.tx(gc, async () => {
+    const at = Date.now(); // as above
     const cur = await store.one(gc, 'SELECT * FROM conversations WHERE id = ?', [conv.id]);
     if (!cur || cur.bridge_avatar !== ref) { if (p.mediaId) await deleteFile(gc, p.mediaId); return; }
     if (!p.mediaId) { await store.run(gc, 'UPDATE conversations SET bridge_avatar_got = ? WHERE id = ?', [ref, conv.id]); return; }
@@ -316,7 +319,7 @@ async function chatPicture(gc, b, conv, box, now) {
     if (cur.avatar_media_id) await store.run(gc, 'UPDATE media SET orphan = 1 WHERE media_id = ?', [cur.avatar_media_id]);
     await store.run(gc, `INSERT INTO media (media_id, conv_id, msg_id, role, kind, mime, bytes, owner_id, created_at, scan_state, scan_blocked, scan_finding)
       VALUES (?, ?, NULL, 'avatar', 'avatar', ?, ?, ?, ?, ?, ?, ?)`, [p.mediaId, conv.id, p.mime, p.bytes, conv.bridge_owner, now, ...scan.cols(p.scan)]);
-    await store.run(gc, 'UPDATE conversations SET avatar_media_id = ?, bridge_avatar_got = ?, updated_at = ? WHERE id = ?', [p.mediaId, ref, now, conv.id]);
+    await store.run(gc, 'UPDATE conversations SET avatar_media_id = ?, bridge_avatar_got = ?, updated_at = ? WHERE id = ?', [p.mediaId, ref, at, conv.id]);
     if (cur.last_msg_id) live.queue(box, [conv.bridge_owner], 'conversation.update', { conversationId: conv.id, reason: 'avatar' });
   });
 }

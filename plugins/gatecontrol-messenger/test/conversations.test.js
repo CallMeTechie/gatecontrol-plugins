@@ -129,6 +129,7 @@ test('since-sync: only changed conversations, removed ones listed, serverTime', 
     const d = await c.direct(ANNA, MARC);
     await c.send(ANNA, d.id, { text: 'eins' });
     const g = await c.group(ANNA, [MARC]);
+    c.clock.add(MIN); // (a look goes back a little further than asked: catchup.test.js)
     const first = (await c.as(MARC)('GET', 'conversations')).json;
     assert.equal(first.conversations.length, 2);
     assert.deepEqual(first.removed, []);

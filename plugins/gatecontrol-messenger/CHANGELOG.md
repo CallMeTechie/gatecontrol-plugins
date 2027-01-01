@@ -3,6 +3,18 @@
 Chats zwischen den GateControl-Konten – in der GateControl-App (eigener Tab „Chats“), im
 Windows-Client und im Portal (eigener Tab „Chats“). Alles bleibt auf dem eigenen Server.
 
+## 1.28.5
+**Einzelne Änderungen kamen in den Apps erst später oder gar nicht an.** Die Apps fragen nach allem, was seit ihrem
+letzten Abruf neu ist (`GET conversations?since=`, `messages?changedSince=`). Eine Änderung trägt die Zeit, zu der sie
+begann. Entstand sie genau beim Abruf oder war sie erst danach gespeichert, fehlte sie beim nächsten Mal.
+- **Server:** Beide Abfragen (auch `channels` und `persons/:id/messages`) schauen 10 Sekunden weiter zurück als gefragt
+  (`util.OVERLAP_MS`). `serverTime` bleibt die echte Zeit. Die Apps brauchen keine eigene Überlappung.
+- `hasMore` bei `changedSince` zählt nur, was wirklich nach der gefragten Zeit liegt. Die 10 Sekunden davor füllen nur
+  freien Platz auf der Seite, damit keine App den Chat ständig neu lädt.
+- **Dateien und Bilder aus den Brücken** (auch Chatbilder und Bilder von Link-Vorschauen) zählen ab dem Speichern als
+  geändert, nicht ab dem Beginn des Ladens. Reihenfolge, Uhrzeit und „bearbeitet“ der Nachrichten bleiben.
+- Tests in `test/catchup.test.js` und `test/bridgemedia.test.js`.
+
 ## 1.28.4
 **Eine Haus-Aktion, die erst unterwegs ist, hieß schon „Erledigt“.** Mit GateControl ≥ 1.391.0 sagt ein Plugin, wenn eine
 Aktion nur angenommen ist (`pending`, z. B. Fahrzeuge ab 1.8.0 beim Verriegeln). Der Messenger behauptet dann nichts mehr:

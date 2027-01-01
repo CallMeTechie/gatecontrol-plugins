@@ -126,6 +126,54 @@ test('voice message, video, file, sticker, location — each as GateControl show
   });
 });
 
+test('a file, a picture of a chat or of a link that takes long to come: clients that looked meanwhile get it, and nothing moves or counts as edited', async () => {
+  await withHost({ bridges: { ...V4, version: 7 } }, async (host, c) => {
+    const slow = (ref) => { // half a minute, somebody looks (→ looked), another half
+      const f = host.bridges.state.files.get(ref);
+      const data = f.data;
+      const out = {};
+      Object.defineProperty(f, 'data', { get: () => { c.clock.add(30000); out.looked = new Date(Date.now()).toISOString(); c.clock.add(30000); return data; } });
+      return out;
+    };
+    const { chat } = await annaAndKim(c, host);
+    const other = { id: host.bridges.chat(ANNA.id, { kind: 'direct', name: 'Robin' }), kind: 'direct', name: 'Robin' };
+    const [file, pic, face, lost] = [0, 1, 2, 3].map(() => host.bridges.file(ANNA.id, { data: JPEG, mime: 'image/jpeg' }));
+    const since = async (id, t) => (await c.call(app(ANNA), 'GET', `conversations/${id}/messages`, null, { ...B, changedSince: t })).json.messages;
+    const chats = async (t) => (await c.call(app(ANNA), 'GET', 'conversations', null, { ...B, since: t })).json.conversations.map((x) => x.title);
+    const order = async (id) => (await msgs(c, id)).map((m) => [m.id, m.createdAt, m.editedAt]);
+    const post = (o, extra) => ({ userId: ANNA.id, type: 'message', chat, id: eid(), sender: KIM, kind: 'text', text: 'x', replyTo: null, ...extra, ...o });
+    for (const [what, ref, event] of [
+      ['file', file, () => media(chat, { kind: 'image', name: 'a.jpg', ref: file, mime: 'image/jpeg' })],
+      ['preview', pic, () => post({ text: 'https://sicher.example/a', preview: { url: 'https://sicher.example/a', title: 'T', image: { ref: pic, mime: 'image/jpeg', w: 640, h: 360, size: JPEG.length } } })],
+      ['lost', lost, () => media(chat, { kind: 'image', name: 'b.jpg', ref: lost, mime: 'image/jpeg' })],
+    ]) {
+      const s = slow(ref);
+      if (what === 'lost') { const f = host.bridges.state.files.get(ref); Object.defineProperty(f, 'gone', { get: () => { f.data; return true; } }); } // eslint-disable-line no-unused-expressions
+      await host.bridges.deliver([event(), post({ text: 'danach' }), post({ chat: other, text: 'zuletzt' })]);
+      const id = (await list(c)).find((x) => x.title === 'Kim Muster').id;
+      const was = await order(id);
+      c.clock.add(1000);
+      await host.tick();
+      assert.ok(s.looked, `${what}: fetched`);
+      c.clock.add(60000);
+      const now = await since(id, s.looked);
+      assert.deepEqual(now.map((m) => m.id), [was.at(-2)[0]], `${what}: comes with the next look`);
+      assert.equal(now[0].editedAt, null, what);
+      assert.deepEqual(await order(id), was, `${what}: same order, same times, nothing edited`);
+      assert.deepEqual((await list(c)).map((x) => x.title), ['Robin', 'Kim Muster'], `${what}: the list as before`);
+      if (what === 'file') assert.deepEqual(await chats(s.looked), ['Kim Muster']);
+      c.clock.add(60000);
+    }
+    const s = slow(face);
+    await host.bridges.deliver([{ userId: ANNA.id, type: 'chat', chat: { ...chat, avatar: face } }]);
+    await host.tick();
+    c.clock.add(60000);
+    assert.ok(s.looked);
+    assert.deepEqual(await chats(s.looked), ['Kim Muster']);
+    assert.deepEqual((await list(c)).map((x) => x.title), ['Robin', 'Kim Muster']);
+  });
+});
+
 test('what cannot come keeps its placeholder — with the reason; a bridge that is away is asked again later', async () => {
   await withHost({ bridges: V4, scan: (f) => (f.data.includes('EICAR') ? { deleted: true, finding: 'Eicar-Test-Signature' } : null) }, async (host, c) => {
     const { chat } = await annaAndKim(c, host);

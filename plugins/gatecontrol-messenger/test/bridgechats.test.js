@@ -480,9 +480,10 @@ test('logged out and linked again: every chat of the network comes along in the 
     c.clock.add(1000);
     let next = await sync(first.serverTime);
     assert.deepEqual(next.conversations.map((x) => x.bridge.state).sort(), ['logged_out', 'logged_out']);
-    // nothing moved since: nothing again
+    // nothing moved since: nothing again (a look goes back a little further than asked: catchup.test.js)
+    c.clock.add(20000);
+    first = await sync(next.serverTime);
     c.clock.add(1000);
-    first = next;
     assert.equal((await sync(first.serverTime)).conversations.length, 0);
     // linked again (a new login; the old one goes): both chats come along with „ok“ — no new message needed
     c.clock.add(1000);
