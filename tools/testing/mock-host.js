@@ -2263,8 +2263,8 @@ async function createHost(pluginDir, opts = {}) {
     return out;
   };
 
-  const needLinks = () => {
-    if (perms.publicLinks !== true || !publicLinksOn) throw hostError('ERR_PUBLIC_LINKS_DISABLED', 'public links are off for this plugin');
+  const needLinks = (off = false) => {
+    if (perms.publicLinks !== true || (!publicLinksOn && !off)) throw hostError('ERR_PUBLIC_LINKS_DISABLED', 'public links are off for this plugin');
   };
   const publicBase = () => (opts.publicUrl === undefined ? 'https://gc.example.com' : opts.publicUrl);
   /** A link's state as GateControl derives it. */
@@ -2385,7 +2385,8 @@ async function createHost(pluginDir, opts = {}) {
     return l ? linkView(l) : null;
   };
   api['publicLinks.revoke'] = async (args) => {
-    needLinks();
+    // (GateControl ends a link also while the administrator has links switched off)
+    needLinks(true);
     const l = args && typeof args.token === 'string' ? publicLinks.get(args.token) : null;
     if (!l || linkState(l) !== 'active') { if (l) l.revoked = true; return false; }
     l.revoked = true;

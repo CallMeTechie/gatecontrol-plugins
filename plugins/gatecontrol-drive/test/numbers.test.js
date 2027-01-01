@@ -84,6 +84,12 @@ test('a team folder that is removed: its links end, its number is not given agai
     // an area only GateControl knows (a backup was put in) is not taken
     await host.gc.media.areas.ensure('t3', { label: 'von früher' });
     assert.equal(await team(c, 'Vier'), 'team:4');
+    // several at once: each its own
+    const made = await Promise.all(['A', 'B', 'C'].map((label) => c.admin('POST', 'admin/teams', { label, members: [{ principal: `u:${ANNA.id}`, role: 'manage' }] })));
+    assert.deepEqual(made.map((r) => r.status), [200, 200, 200]);
+    const all = (await c.admin('GET', 'admin/teams')).json.teams;
+    assert.deepEqual(all.map((x) => x.label).sort(), ['A', 'B', 'C', 'Vier', 'Zwei']);
+    assert.equal(new Set(all.map((x) => x.id)).size, 5);
     assert.equal((await host.gc.publicLinks.get(link.token)).active, false);
   });
 });
@@ -148,7 +154,7 @@ test('… the same for what devices still have to remove, and for the change log
   });
 });
 
-test('… while links are switched off it waits for them', async () => {
+test('… also while links are switched off; when a link cannot be ended, the next run does it', async () => {
   await withHost(TEAM, async (host, c) => {
     const gc = host.gc;
     await team(c, 'Eins');
@@ -160,5 +166,10 @@ test('… while links are switched off it waits for them', async () => {
     const handle = Object.create(gc, { publicLinks: { value: { ...real, get: off, list: off, revoke: off } } });
     assert.equal((await numbers.tidy(handle, Date.now())).ended, 0);
     assert.equal((await numbers.tidy(gc, Date.now())).ended, 1);
+    // GateControl refuses to show links, and ends them
+    await store.run(gc, "DELETE FROM meta WHERE key = 'numbers_since'");
+    await store.run(gc, 'UPDATE links SET ended_at = NULL');
+    const shut = Object.create(gc, { publicLinks: { value: { ...real, get: off, list: off } } });
+    assert.equal((await numbers.tidy(shut, Date.now())).ended, 1);
   });
 });

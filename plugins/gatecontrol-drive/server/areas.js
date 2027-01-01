@@ -206,8 +206,16 @@ async function setMembers(gc, id, members) {
   for (const [p, r] of members) await store.run(gc, 'INSERT INTO members (area_id, principal, role) VALUES (?, ?, ?)', [id, p, r]);
 }
 
+// one new team folder after the other: each takes the next number
+let making = Promise.resolve();
+
 /** A new team folder { label, members: [{ principal, role }], quota } → its view. */
-async function createTeam(gc, body, now) {
+function createTeam(gc, body, now) {
+  const p = making.then(() => makeTeam(gc, body, now));
+  making = p.catch(() => {});
+  return p;
+}
+async function makeTeam(gc, body, now) {
   const label = labelArg(body && body.label);
   const members = membersArg((body && body.members) || []);
   const quota = quotaArg(body && body.quota);

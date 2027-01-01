@@ -54,7 +54,7 @@ const keepTeam = (gc, id) => keep(gc, 'team_seq', teamOf(id));
 const shown = (id) => (id > 0 ? id : null);
 
 /**
- * Once, at the first start (or with the background run, while links are switched off): numbers from before may have been given twice. What is older than the entry it names belongs to another
+ * Once, at the first start (or with the background run, when a link could not be ended): numbers from before may have been given twice. What is older than the entry it names belongs to another
  * one and lets go of the number; a link that is older than the team folder it leads to ends. → { links, other, ended }
  */
 async function tidy(gc, now) {

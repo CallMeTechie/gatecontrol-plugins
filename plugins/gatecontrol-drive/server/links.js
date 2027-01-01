@@ -532,16 +532,18 @@ async function endArea(gc, a, now) {
 }
 
 /**
- * Links into an area that was made after them (numbers.js tidy): they were made for another one, and end. → how many, null while the
- * administrator has links switched off: they can only be ended when they are on again
+ * Links into an area that was made after them (numbers.js tidy): they were made for another one, and end. GateControl ends them also while
+ * the administrator has links switched off; → how many, null when it does not: the background run tries again
  */
 async function endBefore(gc, now) {
   const rows = await store.all(gc, `SELECT l.token FROM links l JOIN areas a ON a.id = l.area_id
     WHERE l.ended_at IS NULL AND l.kind IN ('folder', 'upload') AND a.created_at > l.created_at`);
   const pl = api(gc);
-  if (!pl || !rows.length) return 0;
-  try { await pl.get(rows[0].token); } catch (e) { if (switchedOff(e)) return null; throw e; }
-  for (const r of rows) await end(gc, r.token, now, 'trashed');
+  if (!pl) return 0;
+  for (const r of rows) {
+    try { await pl.revoke(r.token); } catch (e) { if (switchedOff(e)) return null; throw e; }
+    await end(gc, r.token, now, 'trashed');
+  }
   return rows.length;
 }
 
