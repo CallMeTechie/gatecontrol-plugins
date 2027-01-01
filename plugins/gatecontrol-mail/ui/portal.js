@@ -1688,7 +1688,7 @@
       var list = h('div', { class: 'mp-atts' });
       S.outbox.forEach(function (o) {
         list.appendChild(h('div', { class: 'mp-att' }, [icon(o.state === 'failed' ? 'warn' : 'clock'),
-          h('div', { class: 'mp-att-tx' }, [h('b', { text: o.subject || T('p.no_subject') }), h('span', { class: 'mp-sub', text: o.state === 'failed' ? T('p.send_failed', { code: o.error || '' }) : T('p.planned', { when: fmtFull(o.sendAt) }) })]),
+          h('div', { class: 'mp-att-tx' }, [h('b', { text: o.subject || T('p.no_subject') }), h('span', { class: 'mp-sub', text: o.state === 'failed' ? (o.error === 'attachment_gone' ? T('p.send_gone') : T('p.send_failed', { code: o.error || '' })) : T('p.planned', { when: fmtFull(o.sendAt) }) })]),
           h('div', { class: 'mp-tools' }, [
             btn(T('p.edit'), function () { api('POST', 'outbox/' + o.id + '/cancel').then(function (c) { api('GET', 'drafts/' + c.draftId).then(function (g) { editDraft(g.draft); showOutbox(); }, fail); }, fail); }, { small: true }),
           ])]));

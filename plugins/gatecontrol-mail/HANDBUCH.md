@@ -1,4 +1,4 @@
-<!-- version: 1.20.0 -->
+<!-- version: 1.20.1 -->
 # Mail
 
 ## Was das Plugin kann
@@ -110,6 +110,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.20.1
+
+- **Fehlt ein Anhang, sagt Mail es:** Leitest du eine Mail weiter und die ursprüngliche Mail wird vor dem Senden gelöscht, geht deine Mail nicht ohne den Anhang hinaus. Du bekommst eine Mitteilung mit dem Namen des Anhangs, der Entwurf bleibt. Nimm den Anhang heraus oder füge ihn neu an und sende noch einmal.
 
 ## Neu in 1.20.0
 

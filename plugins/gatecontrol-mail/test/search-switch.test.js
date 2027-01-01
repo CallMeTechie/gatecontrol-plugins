@@ -18,6 +18,7 @@ const search = require('../server/search');
 const ui = require('../server/ui');
 const { t } = require('../server/text');
 const { createWindow } = require('./fake-dom');
+const rowOf = (gc, id) => gc.db.get('SELECT * FROM messages WHERE id = ?', [id]).then((r) => r.row);
 
 async function setSwitch(c, on) {
   const r = await c.admin('PUT', 'admin/settings', { search: { fulltext: on } });
@@ -136,7 +137,7 @@ test('EIN, dann wieder AUS: Trigger sofort weg, der Index geht Tabelle für Tabe
   // mail goes on meanwhile: written without the index, nothing fails
   const fresh = await put(db, f, { subject: 'Bericht während des Abbaus', text: 'Kranich im Abbau' });
   assert.equal((await c.db('SELECT fts FROM messages WHERE id = ?', [fresh]))[0].fts, 0);
-  await require('../server/mailstore').setBody(host.gc, fresh, { html: null, text: 'neuer Text mit Kranich', images: [], trackers: 0 }, Date.now());
+  await require('../server/mailstore').setBody(host.gc, await rowOf(host.gc, fresh), { html: null, text: 'neuer Text mit Kranich', images: [], trackers: 0 }, Date.now());
   await require('../server/mailstore').remove(host.gc, [all[3]]);
   // one step per run (tickMs 0): a table each, then the partial index, then the marks in ranges
   await withLimits({ tickMs: 0 }, async () => {

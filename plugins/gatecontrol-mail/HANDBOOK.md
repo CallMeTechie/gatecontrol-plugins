@@ -1,4 +1,4 @@
-<!-- version: 1.20.0 -->
+<!-- version: 1.20.1 -->
 # Mail
 
 ## What the plugin does
@@ -110,6 +110,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.20.1
+
+- **Mail says when an attachment is missing:** if you forward a mail and the original is deleted before yours is sent, your mail does not go out without the attachment. You get a notification with the name of the attachment, and the draft stays. Remove the attachment or add it again, then send once more.
 
 ## New in 1.20.0
 
