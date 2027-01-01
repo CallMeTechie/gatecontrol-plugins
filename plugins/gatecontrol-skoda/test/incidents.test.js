@@ -513,3 +513,19 @@ test('the wanted state reported long after the command: unknown, somebody may ha
   assert.deepEqual(host.actionReports.map((x) => x.result), ['unknown']);
   assert.deepEqual(told().map((n) => n.title), ['Befehl ans Auto nicht bestätigt']);
 }));
+
+test('an unconfirmed lock nobody heard of does not hold back the next notification', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told, vehicleId }) => {
+  car.lock(true);
+  clock.add(20 * MIN);
+  await sync();
+  await ruleRun(host, id, RUN(1));
+  await asAdmin(host, 'PUT', `/vehicles/${vehicleId}/owners`, { user_ids: [] });
+  clock.add(11 * MIN);
+  await host.tick();
+  assert.deepEqual(told(), [], 'no owner');
+  await asAdmin(host, 'PUT', `/vehicles/${vehicleId}/owners`, { user_ids: [ADA.id] });
+  await ruleRun(host, id, RUN(2));
+  clock.add(11 * MIN);
+  await host.tick();
+  assert.deepEqual(told().map((n) => n.users), [[ADA.id]]);
+}));
