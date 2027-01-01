@@ -2,6 +2,15 @@
 
 Škoda-Fahrzeuge (MySkoda) als GateControl-Plugin – bisher fest in GateControl eingebaut.
 
+## 1.8.0
+
+**Das Ergebnis eines Befehls steht auch im Protokoll der Regel** (GateControl ≥ 1.389.0 und Familie ≥ 1.33.0, sonst wie bisher).
+
+- Löst ein anderes Plugin eine Aktion aus (`runId`), antwortet Fahrzeuge mit `pending`. Hat das Auto den Befehl bestätigt, ist er
+  gescheitert oder bleibt das Ergebnis unbekannt, meldet Fahrzeuge das mit `gc.actions.report`, bei einem Fehler mit dem Grund in einem Satz.
+- Die Mitteilungen aus 1.7.0 bleiben, wie sie sind.
+- Spalte `incidents.run_id` (Migration 008); die Kennung steht in keinem Protokoll und keiner Mitteilung.
+
 ## 1.7.0
 
 **Mitteilung, wenn etwas erst später scheitert:** drei neue Themen, Standard an, je Person abschaltbar.

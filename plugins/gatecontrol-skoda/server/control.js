@@ -178,6 +178,7 @@ async function runCommand(gc, vehicleId, action, args, by = null) {
 
   const incident = by && cmd.expects ? await incidents.begin(gc, v, action, cmd.expects, by) : null;
   if (by) by.incident = incident;
+  if (incident) incidents.flush(gc); // reports the command this one replaced, if a rule waits for it
   await service.withAccountLock(accountId, async () => {
     // read again under the lock: a command queued behind one whose S-PIN Škoda just refused sends nothing
     const spin = cmd.needsSpin ? await usableSpin(gc, accountId) : null;

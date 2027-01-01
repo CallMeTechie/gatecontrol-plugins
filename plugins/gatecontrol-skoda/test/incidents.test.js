@@ -288,3 +288,65 @@ test('texts: every notification exists in German and English; without a name nev
   }
   for (const id of ['command_failed', 'spin_rejected', 'account_signed_out']) assert.equal(manifest.notifyTopics.find((x) => x.id === id).default, true);
 });
+
+// ─── 1.8.0: the result for the log of a rule ─────
+
+const ruleRun = (host, id, runId, target = 'on') => host.plugin.runQuickAction({ user: { ...ADA, loggedIn: true, automation: true }, lang: 'de', id, target, automation: true, via: 'gatecontrol-familie', runId }, host.gc);
+const RUN = (n) => String(n).repeat(32);
+
+test('a rule\'s command is under way, and how it ended is reported once: confirmed, failed with the reason, unknown, replaced', scene({ gatecontrol: '1.389.0' }, async ({ host, clock, car, sync, restart, id, told, command }) => {
+  const reports = () => host.actionReports.map((x) => [x.runId, x.result, x.message]);
+  const step = async (n) => { const r = await ruleRun(host, id, RUN(n)); assert.deepEqual([r.ok, r.pending], [true, true]); };
+  await step(1);
+  clock.add(1 * MIN);
+  car.lock(true);
+  await sync();
+  assert.deepEqual(reports(), [[RUN(1), 'ok', null]]);
+  car.lock(false);
+  await step(2);
+  await restart();
+  clock.add(3 * MIN);
+  car.lock(false);
+  await sync();
+  await sync();
+  assert.deepEqual(reports().slice(1), [[RUN(2), 'failed', 'Das Auto meldet: nicht verriegelt.']]);
+  assert.deepEqual(told().map((n) => n.users), [[ADA.id, BOB.id]], 'the owners are told as before');
+  await step(3);
+  clock.add(11 * MIN);
+  await host.tick();
+  assert.deepEqual(reports()[2], [RUN(3), 'unknown', null]);
+  await step(4);
+  clock.add(16 * MIN); // the limit of five locks in 15 minutes
+  await command(BOB, 'unlock');
+  await until(() => reports().length === 4, 'the replaced one');
+  assert.deepEqual([reports()[3][0], reports()[3][1]], [RUN(4), 'unknown']);
+  clock.add(20 * MIN);
+  await host.tick();
+  assert.equal(reports().length, 4);
+  for (const n of [1, 2, 3, 4]) assert.ok(!JSON.stringify([host.logs, told()]).includes(RUN(n)), 'no runId outside');
+}));
+
+test('a rule\'s command refused late: reported with the reason, also a refused S-PIN; refused at once: no pending, no report', scene({ gatecontrol: '1.389.0' }, async ({ host, cloud, accountId, id }) => {
+  host.plugin._setQuickActionBudgetForTest(30);
+  cloud.fail['/stop-window-heating'] = 422;
+  let release = hold(accountId);
+  assert.equal((await ruleRun(host, id.replace('lock', 'windowheat'), RUN(1), 'off')).pending, true);
+  release();
+  await until(() => host.actionReports.length === 1, 'refused');
+  assert.deepEqual([host.actionReports[0].result, host.actionReports[0].message], ['failed', 'Škoda hat den Befehl abgelehnt.']);
+  cloud.fail['/vehicle-access/'] = REFUSED;
+  release = hold(accountId);
+  await ruleRun(host, id, RUN(2));
+  release();
+  await until(() => host.actionReports.length === 2, 'the S-PIN');
+  assert.deepEqual([host.actionReports[1].result, host.actionReports[1].message], ['failed', 'Škoda hat die gespeicherte S-PIN abgelehnt.']);
+  const r = await ruleRun(host, id, RUN(3));
+  assert.deepEqual([r.ok, 'pending' in r], [false, false]);
+  await settle();
+  assert.equal(host.actionReports.length, 2);
+}));
+
+test('an older GateControl or a person\'s tap: no pending', scene({}, async ({ host, id }) => {
+  assert.ok(!('pending' in await ruleRun(host, id, RUN(1))));
+  assert.ok(!('pending' in await ruleRun(host, id, undefined)));
+}));
