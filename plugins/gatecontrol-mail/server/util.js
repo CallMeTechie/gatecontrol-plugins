@@ -24,9 +24,9 @@ const STATUS = {
   familie_unavailable: 409,
   drive_unavailable: 409,
   no_folder: 409,
-  // 1.20.4: deleting without a trash folder; deleting for good what was put there just now
+  // 1.20.4: deleting without a trash folder; an app without `purge` names only mail that is in the trash already
   no_trash: 409,
-  just_trashed: 409,
+  in_trash: 409,
   not_waiting: 409,
   microsoft_off: 409,
   attachments_unsupported: 409,

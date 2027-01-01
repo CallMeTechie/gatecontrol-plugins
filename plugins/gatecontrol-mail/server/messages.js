@@ -14,7 +14,6 @@ const mailstore = require('./mailstore');
 const classify = require('./classify');
 const push = require('./push');
 const undo = require('./undo');
-const trash = require('./trash');
 const { t: words } = require('./text');
 const searchIndex = require('./search');
 const { fail, posInt, parse, clip } = require('./util');
@@ -193,8 +192,6 @@ async function list(gc, userId, q) {
     const ids = sc.folders.map((f) => f.id);
     for (const r of await store.all(gc, `SELECT tab, COUNT(*) AS n FROM messages WHERE folder_id IN (${store.marks(ids.length)}) AND unread = 1 GROUP BY tab`, ids)) counts[r.tab === 'other' ? 'other' : 'relevant'] = r.n;
   }
-  // 1.20.4: what the person saw in the trash (trash.js)
-  if (f1 && f1.role === 'trash') trash.listed(userId, res.rows.map((r) => r.id));
   return { items: res.rows.map((r) => mailstore.summary(r)), next: res.next, counts };
 }
 
@@ -525,19 +522,18 @@ function filterOf(sc, q) {
 }
 
 /** 1.13.0: the ids of a list's whole range (every mail, no conversations) → { ids (newest first, ≤ max), total }. */
-async function rangeIds(gc, userId, q, max, seen = false) {
+async function rangeIds(gc, userId, q, max) {
   const sc = await scope(gc, userId, q);
   if (!sc.folders.length) return { ids: [], total: 0 };
   const { where, args } = filterOf(sc, q);
   const total = (await store.one(gc, `SELECT COUNT(*) AS n FROM messages m WHERE ${where.join(' AND ')}`, args)).n;
   const rows = await store.all(gc, `SELECT m.id FROM messages m WHERE ${where.join(' AND ')} ORDER BY m.date DESC, m.id DESC LIMIT ?`, [...args, max]);
-  if (seen && sc.folders.length === 1 && sc.folders[0].role === 'trash') trash.listed(userId, rows.map((r) => r.id));
   return { ids: rows.map((r) => r.id), total };
 }
 
 /** GET messages/ids?box=&folder=&tab=&unread=&flagged=&attachments= → { ids, total, max, truncated } (1.13.0) */
 async function idsOf(gc, userId, q) {
-  const r = await rangeIds(gc, userId, q || {}, bulk.allMax, true);
+  const r = await rangeIds(gc, userId, q || {}, bulk.allMax);
   return { ids: r.ids, total: r.total, max: bulk.allMax, truncated: r.total > r.ids.length };
 }
 
@@ -738,9 +734,10 @@ async function trashOf(gc, a) {
 }
 
 /**
- * POST messages/delete { ids | all…, threads?, purge? } — into the trash. What lies there already goes for good only when the person
- * chose it there (trash.js): `purge: true` says so (1.20.4; then nothing else of the call is touched), `purge: false` never; without
- * the field the plugin decides. What stays in the trash: `kept` of the answer.
+ * POST messages/delete { ids | all…, threads?, purge? } — into the trash. What lies there already goes for good only when the call says
+ * that the person chose it there (1.20.4): `purge: true` (then nothing else of the call is touched), or the trash folder itself as the
+ * range (`all: true`, `folder`). Otherwise it stays (`kept` of the answer): an app that does not know the field may name a mail a second
+ * time (the next part of a selection with its conversations, the button pressed again, an old list on another device).
  */
 async function remove(gc, userId, b) {
   const purge = b && b.purge;
@@ -751,9 +748,6 @@ async function remove(gc, userId, b) {
   const purged = [];
   const kept = [];
   const entries = [];
-  let fresh = 0;
-  const ticked = Array.isArray(b.ids) ? new Set(b.ids.map(posInt)) : new Set();
-  const roots = rows.filter((m) => ticked.has(m.id));
   // the accounts and their trash first: without one nothing of the call is done
   const work = [];
   for (const [accountId, list] of byAccount(rows)) {
@@ -763,20 +757,10 @@ async function remove(gc, userId, b) {
   for (const { a, list, to } of work) {
     const inTrash = list.filter((m) => m.folder_id === to.id);
     const rest = purge === true ? [] : list.filter((m) => m.folder_id !== to.id);
-    // „Papierkorb leeren“ (the whole trash folder as the range) is chosen in the trash too
-    const whole = b.all === true && posInt(b.folder) === to.id;
-    const may = (m) => {
-      if (purge !== undefined || whole) return purge !== false;
-      const r = trash.may(userId, m, roots);
-      if (r === 'fresh') fresh++;
-      return r === 'yes';
-    };
-    if (inTrash.length) {
-      const gone = purge === false ? [] : await engine.destroy(gc, a, inTrash, may);
-      const g = new Set(gone);
-      purged.push(...gone);
-      kept.push(...inTrash.filter((m) => !g.has(m.id)).map((m) => m.id));
-    }
+    const chosen = purge === true || (purge === undefined && b.all === true && posInt(b.folder) === to.id);
+    const gone = new Set(chosen && inTrash.length ? await engine.destroy(gc, a, inTrash) : []);
+    purged.push(...gone);
+    kept.push(...inTrash.filter((m) => !gone.has(m.id)).map((m) => m.id));
     if (rest.length) {
       const done = await engine.move(gc, a, rest, to);
       moved.push(...done.filter((d) => d.kept).map((d) => d.id));
@@ -784,7 +768,8 @@ async function remove(gc, userId, b) {
       t.get(a.id).add(to.id);
     }
   }
-  if (fresh && !purged.length && !entries.length) throw fail('just_trashed', { hint: hintOf('error.just_trashed') });
+  // nothing but mail that is in the trash already, from an app that does not know the field: it says what to do
+  if (purge === undefined && kept.length && !purged.length && !entries.length) throw fail('in_trash', { hint: hintOf('error.in_trash') });
   const done = purge === true ? rows.filter((m) => purged.includes(m.id)) : rows;
   return answer(gc, userId, [...moved, ...kept], t, done, { undo: await undo.keep(gc, userId, 'delete', entries), purged, kept });
 }
@@ -827,7 +812,7 @@ async function unread(gc, userId) {
   return { all, byAccount: by };
 }
 
-function reset() { secret = null; imgCache.clear(); trash.reset(); }
+function reset() { secret = null; imgCache.clear(); }
 
 module.exports = {
   reset, folders, list, search, get, thread, allowImages, image, attachment, cid, flags, move, copy, archive, remove, junk, tab, unread, own, full, attachmentRow,

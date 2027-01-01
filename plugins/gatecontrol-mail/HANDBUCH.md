@@ -113,8 +113,9 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 
 ## Neu in 1.20.4
 
-- **Löschen legt Mails zuverlässig in den Papierkorb**, auch viele auf einmal und mit ganzen Unterhaltungen. Endgültig gelöscht wird nur, was du im Papierkorb auswählst. Mit einer älteren App geht das zwei Minuten, nachdem die Mail dort angekommen ist.
-- **Konto ohne Papierkorb:** Mail löscht dann nichts und sagt es dir. Lege beim Anbieter einen Ordner „Papierkorb“ an, Mail findet ihn beim nächsten Löschen.
+- **Löschen legt Mails zuverlässig in den Papierkorb**, auch viele auf einmal und mit ganzen Unterhaltungen. Endgültig gelöscht wird nur, was du im Papierkorb auswählst. Ältere Apps lassen Mails im Papierkorb liegen: Aktualisiere dann die App oder öffne Mail im Browser.
+- **Konto ohne Papierkorb:** Mail löscht dann nichts und sagt es dir. Lege beim Anbieter auf oberster Ebene einen Ordner „Papierkorb“ an, Mail findet ihn beim nächsten Löschen. Das gilt auch, wenn es zwei gleich gute Ordner gibt, etwa „Trash“ und „Papierkorb“: Dann wählt Mail keinen.
+- **„Rückgängig“ nach Kopieren** entfernt nur, was sicher die Kopie ist.
 
 ## Neu in 1.20.3
 

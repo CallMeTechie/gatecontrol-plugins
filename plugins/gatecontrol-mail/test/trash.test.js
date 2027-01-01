@@ -1,14 +1,13 @@
 'use strict';
 
-// 1.20.4 „Löschen legt in den Papierkorb“ (server/trash.js): what lies in the trash goes for good only when the person chose it there —
-// `purge: true`, or (apps without the field) listed in the trash and there for two minutes. Two parts of one selection with their
-// conversations, the button pressed again, two calls at the same time, an old list: never for good. No trash folder: known names,
-// the folders read again, else refused (no_trash) and nothing happens. Undo of a copy takes the copy only.
+// 1.20.4 „Löschen legt in den Papierkorb“: what lies in the trash goes for good only when the call says the person chose it there
+// (`purge: true`, or the whole trash folder as the range). Two parts of one selection with their conversations, the button pressed
+// again, two calls at the same time, an old list: never. Which folder is the trash (and any other role), none: refused (no_trash)
+// and nothing happens. Undo of a copy takes the copy only, or nothing.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const trash = require('../server/trash');
-const { withMail, settle, ANNA, MARC } = require('./helpers');
+const { withMail, ANNA } = require('./helpers');
 
 const USER = 'anna@gmx.de';
 const size = (c, p) => c.mail.box(USER, p).msgs.size;
@@ -32,13 +31,6 @@ async function setup(c, { convs = 3, per = 1, login = {}, rounds = 1 } = {}) {
   return { acc, fs, folder, ids, del };
 }
 
-/** The clock of trash.js `ms` ahead while fn runs. */
-async function later(ms, fn) {
-  const was = trash.clock.now;
-  trash.clock.now = () => was() + ms;
-  try { return await fn(); } finally { trash.clock.now = was; }
-}
-
 test('a selection in parts of 500 with its conversations: the second part names mail the first one moved — all of it is in the trash', () => withMail({}, async (host, c) => {
   const { ids, del } = await setup(c, { convs: 34, per: 18, rounds: 6 });
   const all = await ids();
@@ -54,60 +46,40 @@ test('a selection in parts of 500 with its conversations: the second part names 
   assert.deepEqual([size(c, 'INBOX'), size(c, 'Papierkorb')], [612, 0]);
 }));
 
-test('pressed again — right after, hours later, at the same time, while another device looks at the trash: never for good', () => withMail({}, async (host, c) => {
+test('an app without `purge`: mail in the trash stays there — pressed again, at the same time, with the trash open elsewhere; it says what to do', () => withMail({}, async (host, c) => {
   const { ids, del, folder } = await setup(c, { convs: 4 });
   const all = await ids();
   // at the same time: the second call waits in the account's line and finds the mail moved
   const two = await Promise.all([del({ ids: all.slice(0, 2) }), del({ ids: all.slice(0, 2) })]);
-  assert.deepEqual(two.map((r) => [r.status, r.purged]), [[200, []], [200, []]]);
-  assert.equal((await del({ ids: all.slice(0, 2) })).status, 200);
-  await later(5 * 3600000, async () => assert.deepEqual((await del({ ids: all.slice(0, 2) })).purged, []));
+  assert.ok(two.every((r) => r.status === 200 && !r.purged.length));
   assert.deepEqual([size(c, 'INBOX'), size(c, 'Papierkorb')], [2, 2]);
-  assert.equal((await c.list(ANNA, { box: 'all' })).items.length, 2);
-  // the trash open somewhere else, the old list here: refused with words, nothing happens
-  await c.list(ANNA, { folder: String(folder('trash').id) });
-  const r = await del({ ids: all.slice(0, 2) });
-  assert.deepEqual([r.status, r.error.code], [409, 'just_trashed']);
-  assert.match(r.error.hint.de, /zwei Minuten/);
-  assert.match(r.error.hint.en, /two minutes/);
-  assert.equal(size(c, 'Papierkorb'), 2);
-}));
-
-test('without `purge`: for good only what was listed in the trash after it came there, two minutes later; the whole conversation shown as one row', () => withMail({}, async (host, c) => {
-  const { ids, del, folder, fs } = await setup(c, { convs: 2, per: 3 });
-  const all = await ids();
   const bin = { folder: String(folder('trash').id) };
   await c.list(ANNA, bin);
-  await del({ ids: all });
-  await later(3 * 60000, async () => {
-    assert.deepEqual((await del({ ids: all })).purged, [], 'the trash was listed before they came');
-    const rows = (await c.list(ANNA, bin)).items;
-    assert.equal(rows.length, 2, 'one row per conversation');
-    // someone else sees nothing of it and deletes nothing
-    assert.equal((await c.as(MARC)('POST', 'messages/delete', { ids: [rows[0].id] })).status, 404);
-    const r = await del({ ids: [rows[0].id], threads: true });
-    assert.equal(r.purged.length, 3);
-    assert.equal(r.undo, null);
-    assert.equal(size(c, 'Papierkorb'), 3);
-    // back in the posteingang and deleted again: the list of before does not count any more
-    const rest = await ids(bin);
-    const inbox = fs.find((f) => f.role === 'inbox').id;
-    await c.as(ANNA)('POST', 'messages/move', { ids: rest, folderId: inbox });
-    await del({ ids: rest });
-    assert.deepEqual((await del({ ids: rest })).purged, []);
-    assert.equal(size(c, 'Papierkorb'), 3);
-  });
+  await ids(bin);
+  const r = await del({ ids: all.slice(0, 2), threads: true });
+  assert.deepEqual([r.status, r.error.code], [409, 'in_trash']);
+  assert.match(r.error.hint.de, /App aktualisieren/);
+  assert.match(r.error.hint.en, /update the app/);
+  // together with others: those go into the trash, the rest stays there
+  const mixed = await del({ ids: all.slice(0, 3) });
+  assert.deepEqual([mixed.status, mixed.purged, mixed.kept.length, mixed.undo.count], [200, [], 2, 1]);
+  assert.deepEqual([size(c, 'INBOX'), size(c, 'Papierkorb')], [1, 3]);
+  // moved there by hand, taken out and put back by „Rückgängig“: the same
+  const inbox = folder('inbox').id;
+  const out = (await c.as(ANNA)('POST', 'messages/move', { ids: [all[0]], folderId: inbox })).json;
+  await c.as(ANNA)('POST', 'messages/undo', { token: out.undo.token });
+  assert.equal((await del({ ids: [all[0]] })).status, 409);
+  assert.equal(size(c, 'Papierkorb'), 3);
 }));
 
-test('moving into the trash counts like deleting; spam and mail put there elsewhere; „Papierkorb leeren“ (all with the trash folder)', () => withMail({}, async (host, c) => {
+test('the whole trash folder as the range is emptied; spam goes into the trash first', () => withMail({}, async (host, c) => {
   const { ids, del, folder } = await setup(c, { convs: 3 });
   const all = await ids();
-  await c.as(ANNA)('POST', 'messages/move', { ids: [all[0]], folderId: folder('trash').id });
-  assert.deepEqual((await del({ ids: [all[0]] })).purged, []);
   await c.as(ANNA)('POST', 'messages/junk', { ids: [all[1]] });
   const s = await del({ ids: [all[1]] });
-  assert.deepEqual([s.purged, s.undo.count], [[], 1]);
-  assert.deepEqual([size(c, 'Spam'), size(c, 'Papierkorb')], [0, 2]);
+  assert.deepEqual([s.purged, s.undo.count, size(c, 'Spam'), size(c, 'Papierkorb')], [[], 1, 0, 1]);
+  await c.as(ANNA)('POST', 'messages/move', { ids: [all[0]], folderId: folder('trash').id });
+  assert.deepEqual((await del({ all: true, folder: folder('trash').id, purge: false })).purged, []);
   const r = await del({ all: true, folder: folder('trash').id });
   assert.equal(r.purged.length, 2);
   assert.deepEqual([size(c, 'INBOX'), size(c, 'Papierkorb')], [1, 0]);
@@ -147,27 +119,82 @@ test('no trash folder: refused before anything happens, also for the mail of the
   assert.deepEqual([size(c, 'INBOX'), size(c, 'INBOX.Trash')], [0, 2]);
 }));
 
-test('the trash by its name where the server marks none; the marked one wins whatever the order', async () => {
-  for (const name of ['Trash', 'Papierkorb', 'Deleted Items', 'Deleted Messages', 'Deleted', 'Gelöschte Objekte', 'Gelöschte Elemente', 'Geloeschte Objekte', 'Gelo\u0308schte Elemente', 'INBOX/Trash']) {
-    await withMail({}, async (host, c) => {
-      const { folder } = await setup(c, { convs: 1, login: { folders: { Gesendet: '\\Sent', [name]: null } } });
-      assert.ok(folder('trash'), name);
-    });
-  }
-  await withMail({}, async (host, c) => {
-    const { ids, del } = await setup(c, { convs: 1, login: { folders: { 'Projekt/Deleted': null, Muell: '\\Trash' } } });
-    await del({ ids: await ids() });
-    assert.deepEqual([size(c, 'Projekt/Deleted'), size(c, 'Muell')], [0, 1]);
+/** The roles Anna's folders get: { role: path } — `login`: the folders in the order the server lists them. */
+async function rolesOf(folders, { guess = {} } = {}) {
+  return withMail({}, async (host, c) => {
+    c.mail.login(USER, 'geheim-123', { folders });
+    for (const [p, use] of Object.entries(guess)) c.mail.box(USER, p).guess = use;
+    await c.addGmx(ANNA);
+    await c.tick();
+    const rows = await c.db('SELECT path, role FROM folders WHERE role IS NOT NULL');
+    return Object.fromEntries(rows.map((r) => [r.role, r.path]));
   });
+}
+
+test('which folder is the trash: the server\'s mark, then a usual name on top or right below INBOX, then a rarer one; never a subfolder, never one of two', async () => {
+  const S = { Gesendet: '\\Sent' };
+  for (const name of ['Trash', 'Papierkorb', 'Deleted Items', 'Deleted Messages', 'Deleted', 'Gelöschte Objekte', 'Gelöschte Nachrichten', 'Gelo\u0308schte Elemente', 'INBOX/Trash']) assert.equal((await rolesOf({ ...S, [name]: null })).trash, name);
+  for (const [folders, want] of [
+    [{ 'Deleted Messages': null, Trash: null }, 'Trash'],
+    [{ 'Projekte/Deleted': null, Trash: null }, 'Trash'],
+    [{ 'Kunden/Gelöscht': null, Papierkorb: null }, 'Papierkorb'],
+    [{ 'Kunden/Gelöscht': null }, undefined],
+    [{ 'Alt/Papierkorb': null }, undefined],
+    [{ Trash: null, Papierkorb: null }, undefined],
+    [{ Trash: null, Muell: '\\Trash' }, 'Muell'],
+    [{ Trash: null, '[Gmail]/Bin': '\\Trash' }, '[Gmail]/Bin'],
+    [{ A: '\\Trash', B: '\\Trash', Trash: null }, undefined],
+  ]) assert.equal((await rolesOf({ ...S, ...folders })).trash, want, JSON.stringify(folders));
+  // what gc.mail guesses by the name on a server without marks (a language not in the lists) counts on top only
+  assert.equal((await rolesOf({ Corbeille: null }, { guess: { Corbeille: '\\Trash' } })).trash, 'Corbeille');
+  assert.equal((await rolesOf({ 'Projekte/Deleted': null }, { guess: { 'Projekte/Deleted': '\\Trash' } })).trash, undefined);
+  // the other roles alike
+  const r = await rolesOf({ 'Alt/Sent': null, Gesendet: null, 'Alt/Spam': null, Archiv: null, Archive: null, Drafts: null, Entwurf: '\\Drafts' });
+  assert.deepEqual([r.sent, r.junk, r.archive, r.drafts], ['Gesendet', undefined, undefined, 'Entwurf']);
 });
 
-test('undo of a copy without new UIDs takes the copy, not the same mail moved there afterwards', () => withMail({}, async (host, c) => {
-  const { ids, folder } = await setup(c, { convs: 1 });
-  c.mail.noUidPlus = true;
-  const [id] = await ids();
-  const cp = (await c.as(ANNA)('POST', 'messages/copy', { ids: [id], folderId: folder('archive').id })).json;
-  await c.as(ANNA)('POST', 'messages/move', { ids: [id], folderId: folder('archive').id });
-  assert.equal(size(c, 'Archiv'), 2);
-  assert.equal((await c.as(ANNA)('POST', 'messages/undo', { token: cp.undo.token })).json.restored, 1);
-  assert.deepEqual(subjects(c, 'Archiv'), ['M0-0']);
+test('a second folder of the same name kind comes later: the one in use stays the trash', () => withMail({}, async (host, c) => {
+  const { ids, del, folder } = await setup(c, { convs: 2, login: { folders: { Papierkorb: null } } });
+  const was = folder('trash').id;
+  const boxes = c.mail.logins.get(USER).boxes;
+  const more = new Map([...boxes].map(([k, v]) => [k, v]));
+  boxes.clear();
+  boxes.set('Trash', { ...more.get('Papierkorb'), path: 'Trash', msgs: new Map() });
+  for (const [k, v] of more) boxes.set(k, v);
+  await c.db('UPDATE folders SET role = NULL WHERE id <> ? AND role = ?', [was, 'trash']);
+  const engine = require('../server/engine');
+  const [a] = await c.db('SELECT * FROM accounts');
+  await engine.relist(host.gc, a);
+  await del({ ids: await ids() });
+  assert.deepEqual([size(c, 'Papierkorb'), size(c, 'Trash')], [2, 0]);
 }));
+
+test('undo of a copy: the copy goes, never the original — what is not certain stays and counts as failed', async () => {
+  for (const noUid of [false, true]) {
+    await withMail({}, async (host, c) => {
+      const { ids, folder } = await setup(c, { convs: 1 });
+      c.mail.noUidPlus = noUid;
+      const [id] = await ids();
+      const archive = folder('archive').id;
+      const post = async (p, b) => (await c.as(ANNA)('POST', `messages/${p}`, b)).json;
+      const copies = async () => post('copy', { ids: [id], folderId: archive });
+      // the copy alone
+      let cp = await copies();
+      assert.deepEqual([(await post('undo', { token: cp.undo.token })).restored, size(c, 'INBOX'), size(c, 'Archiv')], [1, 1, 0]);
+      // the copy removed elsewhere, the original moved there
+      cp = await copies();
+      c.mail.box(USER, 'Archiv').msgs.clear();
+      const mv = await post('move', { ids: [id], folderId: archive });
+      let u = await post('undo', { token: cp.undo.token });
+      assert.deepEqual([u.restored, u.failed, size(c, 'INBOX'), size(c, 'Archiv')], [0, 1, 0, 1], `without UIDs: ${noUid}`);
+      await post('undo', { token: mv.undo.token });
+      // copied, then the original moved there too: two of them
+      const [now] = await ids();
+      cp = await post('copy', { ids: [now], folderId: archive });
+      await post('move', { ids: [now], folderId: archive });
+      u = await post('undo', { token: cp.undo.token });
+      assert.ok(size(c, 'Archiv') >= 1);
+      assert.deepEqual([u.restored, u.failed], noUid ? [0, 1] : [1, 0]);
+    });
+  }
+});

@@ -41,7 +41,6 @@ const mailstore = require('./mailstore');
 const push = require('./push');
 const storage = require('./storage');
 const scan = require('./scan');
-const trash = require('./trash');
 const { fail, MONTH } = require('./util');
 
 const MAX_SESSIONS = 90;
@@ -958,7 +957,6 @@ async function move(gc, a, list, to) {
           const [m] = await still(gc, folderId, [old]);
           if (!m) continue;
           const nid = await graph.move(gc, a, m, to);
-          trash.went(m.id, to.role === 'trash');
           let kept = true;
           await store.run(gc, 'UPDATE messages SET folder_id = ?, remote_id = ? WHERE id = ?', [to.id, nid || m.remote_id, m.id]).catch(async () => { kept = false; await mailstore.remove(gc, [m.id]); });
           moved.push({ id: m.id, fromFolderId: folderId, kept, uid: null, remoteId: nid || m.remote_id, hint: null });
@@ -971,7 +969,6 @@ async function move(gc, a, list, to) {
       if (!valid.length) continue;
       const res = await s.move(valid.map((r) => r.uid), to.path);
       const map = (res && res.uidMap) || {};
-      for (const m of valid) trash.went(m.id, to.role === 'trash');
       for (const m of valid) {
         const nu = map[m.uid] != null ? Number(map[m.uid]) : null;
         let kept = !!nu;
@@ -1006,7 +1003,7 @@ async function copy(gc, a, list, to) {
       const map = (res && res.uidMap) || {};
       for (const m of valid) {
         const nu = map[m.uid] != null ? Number(map[m.uid]) : null;
-        out.push({ id: m.id, uid: nu, remoteId: null, hint: nu ? null : { ...(before || {}), messageId: m.message_id || null } });
+        out.push({ id: m.id, uid: nu, remoteId: null, hint: { ...(before || {}), messageId: m.message_id || null } });
       }
     }
   });
@@ -1089,6 +1086,36 @@ async function moveBack(gc, a, entries) {
   return { restored, done, failed: Math.max(0, entries.length - done) };
 }
 
+/**
+ * 1.20.4 (undo of a copy, IMAP): the uids in folder `at` of the copies that are beyond doubt, as locate() gives them. With the server's
+ * new uid: the mail there has the same Message-ID. Without one: exactly one mail with it came there since, and the original still lies
+ * where it was copied from — else that one may be the original. What is not certain stays.
+ */
+async function certainCopies(gc, a, s, x, at, entries) {
+  const out = [];
+  for (const e of entries) {
+    const h = e.hint || {};
+    const mid = h.messageId || e.messageId;
+    await openFolder(s, x, at);
+    if (h.uidValidity != null && Number(x.openSt && x.openSt.uidValidity) !== Number(h.uidValidity)) continue;
+    let uid = null;
+    if (Number.isSafeInteger(e.uid)) {
+      if (!mid || (await findAgain(s, mid, e.uid)).includes(e.uid)) uid = e.uid;
+    } else if (mid && h.uidNext) {
+      const hits = await findAgain(s, mid, h.uidNext);
+      const from = await store.one(gc, 'SELECT f.* FROM folders f JOIN messages m ON m.folder_id = f.id WHERE m.id = ? AND f.id = ? AND f.account_id = ?', [e.id, e.fromFolderId, a.id]);
+      if (hits.length !== 1 || !from || from.id === at.id) continue;
+      const orig = await store.one(gc, 'SELECT uid FROM messages WHERE id = ?', [e.id]);
+      await openFolder(s, x, from);
+      if (orig && Number.isSafeInteger(orig.uid) && (await findAgain(s, mid, orig.uid)).includes(orig.uid)) uid = hits[0];
+    }
+    if (uid == null) continue;
+    const row = await store.one(gc, 'SELECT * FROM messages WHERE folder_id = ? AND uid = ?', [at.id, uid]);
+    out.push({ e, row, uid });
+  }
+  return out;
+}
+
 /** 1.13.0 (undo of a copy): the copies of `entries` ({ id, newId, toFolderId, uid, remoteId, hint }) deleted for good. */
 async function dropCopies(gc, a, entries) {
   let done = 0;
@@ -1099,7 +1126,7 @@ async function dropCopies(gc, a, entries) {
     for (const [folderId, list] of groups) {
       const at = await store.one(gc, 'SELECT * FROM folders WHERE id = ? AND account_id = ?', [folderId, a.id]);
       if (!at) continue;
-      const found = await locate(gc, a, s, x, at, list);
+      const found = isGraph(a) ? await locate(gc, a, s, x, at, list) : await certainCopies(gc, a, s, x, at, list);
       if (isGraph(a)) {
         for (const w of found) { await graph.destroy(gc, a, { remote_id: w.remoteId }); done++; if (w.row) gone.push(w.row.id); }
         const rids = found.filter((w) => !w.row).map((w) => w.remoteId);
@@ -1125,10 +1152,9 @@ async function dropCopies(gc, a, entries) {
 }
 
 /**
- * Delete rows `list` for good — only what lies in the account's trash folder at that moment (1.20.4) and, `may`, what that function still
- * allows for the row as it is then. → the ids that went
+ * Delete rows `list` for good — only what lies in the account's trash folder at that moment (1.20.4). → the ids that went
  */
-async function destroy(gc, a, list, may = () => true) {
+async function destroy(gc, a, list) {
   const gone = [];
   await change(gc, a, async (s, x) => {
     for (const [folderId, rows] of byFolder(list)) {
@@ -1137,7 +1163,7 @@ async function destroy(gc, a, list, may = () => true) {
       if (isGraph(a)) {
         for (const old of rows) {
           const [m] = await still(gc, folderId, [old]);
-          if (!m || !may(m)) continue;
+          if (!m) continue;
           await graph.destroy(gc, a, m);
           await mailstore.remove(gc, [m.id]);
           gone.push(m.id);
@@ -1145,7 +1171,7 @@ async function destroy(gc, a, list, may = () => true) {
         continue;
       }
       await openFolder(s, x, f);
-      const now = (await still(gc, folderId, rows)).filter((m) => Number.isSafeInteger(m.uid) && may(m));
+      const now = (await still(gc, folderId, rows)).filter((m) => Number.isSafeInteger(m.uid));
       const uids = now.map((m) => m.uid);
       if (!uids.length) continue;
       await s.flags(uids, { add: ['\\Deleted'] });

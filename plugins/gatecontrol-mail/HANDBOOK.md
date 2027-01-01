@@ -113,8 +113,9 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 
 ## New in 1.20.4
 
-- **Deleting reliably puts mail in the trash**, also many at once and with whole conversations. Only what you pick in the trash is deleted for good. With an older app that works two minutes after the mail arrived there.
-- **An account without a trash:** Mail then deletes nothing and tells you. Create a folder “Trash” at your provider and Mail finds it the next time you delete.
+- **Deleting reliably puts mail in the trash**, also many at once and with whole conversations. Only what you pick in the trash is deleted for good. Older apps leave mail in the trash: update the app then, or open Mail in the browser.
+- **An account without a trash:** Mail then deletes nothing and tells you. Create a folder “Trash” on the top level at your provider and Mail finds it the next time you delete. The same goes for two equally good folders, such as “Trash” and “Papierkorb”: Mail then picks neither.
+- **“Undo” after copying** only removes what is certainly the copy.
 
 ## New in 1.20.3
 

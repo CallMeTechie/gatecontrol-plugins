@@ -345,7 +345,7 @@ test('Microsoft: move, delete and copy with undo — the new Graph ids from move
     assert.deepEqual(w.inFolder('F-deleteditems'), ['Termin']);
     // 1.20.4: again — it stays in the trash, nothing is deleted at Microsoft
     const d2 = (await anna('POST', 'messages/delete', { ids: [termin.id] })).json;
-    assert.deepEqual([d2.purged, d2.kept, w.inFolder('F-deleteditems')], [[], [termin.id], ['Termin']]);
+    assert.deepEqual([d2.error.code, w.inFolder('F-deleteditems')], ['in_trash', ['Termin']]);
     assert.ok(!w.calls.some((x) => x.method === 'DELETE'));
     assert.equal((await anna('POST', 'messages/undo', { token: d.undo.token })).json.restored, 1);
     assert.deepEqual(w.inFolder('F-deleteditems'), []);
