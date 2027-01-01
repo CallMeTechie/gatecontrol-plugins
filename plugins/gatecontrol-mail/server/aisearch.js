@@ -13,6 +13,7 @@
 const store = require('./store');
 const config = require('./config');
 const ai = require('./ai');
+const aijobs = require('./aijobs');
 const { fail, line } = require('./util');
 
 const PER_HOUR = 20;      // sentences a person and hour
@@ -101,7 +102,6 @@ function aiError(e) {
 }
 
 const asked = new Map();   // user id → [times]
-const running = new Map(); // user id → { key, p }
 
 /** One more of `max` an hour for the person, or rate_limited — counted before anything is awaited: requests side by side do not get past. */
 function count(map, userId, max) {
@@ -112,20 +112,25 @@ function count(map, userId, max) {
   map.set(userId, list);
 }
 
-/** POST search/understand { q, today? } → { filters, recipients } | 409 nothing_understood when no filter comes out of it */
+/** The person's own day (their zone), never far from the server's. */
+function todayOf(v) {
+  const own = dayOf(v);
+  return own && Math.abs(Date.parse(`${own}T12:00:00Z`) - Date.now()) < 2 * DAY ? own : new Date().toISOString().slice(0, 10);
+}
+
+/** For GET me: { recipients, accounts: [ids whose mail may go to the AI], answerMax } — what an app shows before anything goes out. */
+async function view(gc, cfg, userId) {
+  return { recipients: await recipients(gc), accounts: (await accountsFor(gc, cfg, userId)).map((a) => a.id), answerMax: 5 };
+}
+
+/** POST search/understand { q, today? } → { filters, recipients } | { pending } (aijobs.js) | 409 nothing_understood when no filter comes out of it */
 async function understand(gc, ctx, b) {
   const userId = ctx.userId;
   const q = line(b && b.q);
   if ([...q].length < 3 || q.length > SENTENCE_MAX) throw fail('invalid', { field: 'q' });
-  // the person's own day (their zone), never far from the server's
-  const own = dayOf(b.today);
-  const today = own && Math.abs(Date.parse(`${own}T12:00:00Z`) - Date.now()) < 2 * DAY ? own : new Date().toISOString().slice(0, 10);
+  const today = todayOf(b.today);
   const key = `${today} ${q}`;
-  const now = running.get(userId);
-  if (now) { if (now.key === key) return now.p; throw fail('busy'); }
-  const p = ask(gc, ctx, q, today).finally(() => running.delete(userId));
-  running.set(userId, { key, p });
-  return p;
+  return aijobs.start(userId, 'understand', key, () => ask(gc, ctx, q, today));
 }
 
 async function ask(gc, ctx, q, today) {
@@ -145,6 +150,6 @@ async function ask(gc, ctx, q, today) {
   return { filters, recipients: to };
 }
 
-function reset() { asked.clear(); running.clear(); }
+function reset() { asked.clear(); aijobs.reset(); }
 
-module.exports = { understand, on, accountsFor, recipients, aiError, count, filtersOf, reset, LIMITS, PER_HOUR };
+module.exports = { understand, view, todayOf, on, accountsFor, recipients, aiError, count, filtersOf, reset, LIMITS, PER_HOUR };
