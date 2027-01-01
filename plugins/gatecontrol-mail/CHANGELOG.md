@@ -10,10 +10,13 @@ Ordner bleiben beim Abgleich nicht mehr stehen, langsame Mailserver kommen mit (
   (`ERR_INVALID`), der Ordner kam bei jedem Abgleich nur bis dorthin. Jetzt sucht Mail erst, was sich geändert hat, und liest es in
   Teilen. Hängende Ordner holen das beim nächsten Abgleich nach. Dabei entstehen auch keine leeren Einträge mehr für Mails, die hier
   nicht gespeichert sind.
-- **Eine unbrauchbare Mail** wird ausgelassen statt den Ordner aufzuhalten, höchstens 20 je Abgleich. Kommen Tausende neue Mails auf
-  einmal, bleibt Erledigtes bei einem Abbruch erledigt.
-- **Protokoll:** `ERR_INVALID` nennt, was ungültig war, und den Schritt des Abgleichs; `mails left out of a folder` die Zahl der
-  ausgelassenen; `mail change incomplete` Zahl und Grund, wenn ein Auftrag nicht alles geschafft hat. Nie Inhalte oder Adressen.
+- **Eine Mail, die sich nicht lesen lässt,** hält den Ordner nicht auf: Die übrigen kommen, sie selbst versucht der nächste Abgleich
+  wieder. Erst nach vier Versuchen über mindestens 30 Minuten wird sie ausgelassen (lehnt schon `gc.mail` sie ab, sofort). Sind es mehr
+  als 20 auf einmal, scheitert der Ordner wie bisher. Kommen Tausende neue Mails, bleibt Erledigtes bei einem Abbruch erledigt.
+- **Abgelehnte Suche:** `gc.mail` meldet sie wie „nichts gefunden“. Sagt der Server, dass Mails da sind, schließt Mail daraus nichts mehr
+  (vorher verschwanden bekannte Mails aus der Liste, bis sie wiederkamen).
+- **Protokoll:** `ERR_INVALID` nennt, was ungültig war, und den Schritt des Abgleichs. Neu sind `mails of a folder not readable, tried
+  again`, `mails left out of a folder` und `mail change incomplete` mit Zahl und Grund, ohne Inhalte und ohne Worte des Mailservers.
 - **Gruppen nach Tempo** (`server/jobs.js`): zuerst 25 Mails je Befehl, danach so viele, wie der Server in etwa zehn Sekunden schafft
   (5 bis 200). Für Verschieben, Kopieren und endgültiges Löschen gelten 5 Minuten je Befehl statt einer.
 - **Abgelehntes Verschieben, Kopieren oder Löschen** (volles Postfach, keine Rechte) zählte als erledigt, die Mails kamen mit dem

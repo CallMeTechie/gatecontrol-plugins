@@ -207,6 +207,7 @@ function headerOf(x) {
 
 const FETCH_OPTS = { envelope: true, flags: true, size: true, internalDate: true, bodyStructure: true, headers: HEAD_FIELDS };
 
+const clock = { now: () => Date.now() }; // a test puts its own in
 const PRESENT_MAX = 80;             // uids in one search (gc.mail takes 1000 characters)
 const BAD_MAX = 20;                 // more mails than this refused one by one: not the mails' fault
 
@@ -232,11 +233,37 @@ async function fetchUids(s, uids, opts = FETCH_OPTS, bad = null) {
   return out;
 }
 
-/** Which of `uids` the open folder still has → Set. */
-async function present(s, uids) {
+/**
+ * Did the server refuse to search the open folder? gc.mail answers a refusal with no uids, as if nothing was there: no mail at all in a
+ * folder that says it has some (`exists`; or asked by STATUS of `path`).
+ */
+async function searchRefused(s, { exists = null, path = null }) {
+  if (((await s.search({ uid: '1:*' })) || []).length) return false;
+  if (exists == null) { try { exists = Number((await s.status(path, { messages: true })).messages); } catch { return true; } }
+  return Number(exists) > 0;
+}
+
+/** Which of `uids` the open folder `path` still has → Set; all of them when the server does not say. */
+async function present(s, uids, path) {
   const out = new Set();
   for (const part of store.chunks(uids, PRESENT_MAX)) for (const u of (await s.search({ uid: part.join(',') })) || []) out.add(Number(u));
-  return out;
+  return !out.size && uids.length && await searchRefused(s, { path }) ? new Set(uids) : out;
+}
+
+const LEAVE_TRIES = 4;               // a mail that cannot be read is left out after this many syncs …
+const LEAVE_MS = 30 * 60000;         // … over at least this time: a server may refuse for a while
+const trouble = new Map();           // `${folder}:${uid}` → { n, since }
+
+/** One more sync in which mail `uid` of folder `id` could not be read: enough to leave it out? gc.mail's own refusal (ERR_INVALID) at once. */
+function leaveOut(id, uid, e, now) {
+  if (e && e.code === 'ERR_INVALID') return true;
+  const k = `${id}:${uid}`;
+  const t = trouble.get(k) || { n: 0, since: now };
+  t.n++;
+  if (t.n >= LEAVE_TRIES && now - t.since >= LEAVE_MS) { trouble.delete(k); return true; }
+  if (trouble.size > 5000) trouble.clear();
+  trouble.set(k, t);
+  return false;
 }
 
 const sinceArg = (ms) => new Date(ms).toISOString();
@@ -250,7 +277,7 @@ async function syncFolder(gc, a, s, f, o) {
   const at = { step: 'open' };
   try {
     const out = await syncSteps(gc, a, s, f, o, bad, at);
-    // 1.24.1: mails left out — one of them never holds up its folder
+    // 1.24.1: mails that could not be read — one of them never holds up its folder: `left` are left out, the others tried again
     if (bad.length) out.bad = bad;
     return out;
   } catch (e) {
@@ -261,17 +288,31 @@ async function syncFolder(gc, a, s, f, o) {
 
 /** Write one fetched entry; what is unusable about it (its data, not the database) is noted in `bad`. → upsert's answer or null */
 async function put(gc, a, f, x, header, o, bad) {
-  try { return await mailstore.upsert(gc, a, f, header(x), o); } catch (e) {
+  try {
+    const r = await mailstore.upsert(gc, a, f, header(x), o);
+    trouble.delete(`${f.id}:${x.uid}`);
+    return r;
+  } catch (e) {
     const own = e instanceof TypeError || e instanceof RangeError || (e && (e.code === 'ERR_INVALID' || /constraint/i.test(String(e.message))));
     if (!own || bad.length >= BAD_MAX) throw e;
-    bad.push({ uid: x && x.uid, e });
+    bad.push({ uid: x && x.uid, e: Object.assign(new Error('unusable'), { code: 'unusable' }) });
     return null;
   }
 }
+/** The server does not let the folder be searched: nothing is concluded from it. */
+const refused = () => Object.assign(new Error('search refused'), { code: 'ERR_MAIL_PROTOCOL' });
 const flagsOf = (x) => { const fl = x.flags || []; return { uid: x.uid, unread: !fl.includes('\\Seen'), flagged: fl.includes('\\Flagged'), answered: fl.includes('\\Answered') }; };
 
 async function syncSteps(gc, a, s, f, o, bad, at) {
-  const now = Date.now();
+  const now = clock.now();
+  /** The uids read in vain since `from` that are to be tried again (noted once per sync). */
+  const again = (from) => bad.slice(from).filter((b) => { b.left = leaveOut(f.id, b.uid, b.e, now); return !b.left && Number.isSafeInteger(b.uid); }).map((b) => b.uid);
+  /** `uids` without those stored here already. */
+  const unknown = async (uids) => {
+    const have = new Set();
+    for (const part of store.chunks(uids)) for (const x of await store.all(gc, `SELECT uid FROM messages WHERE folder_id = ? AND uid IN (${store.marks(part.length)})`, [f.id, ...part])) have.add(x.uid);
+    return uids.filter((u) => !have.has(u));
+  };
   const st = await s.open(f.path, { readOnly: false });
   const out = { created: [], changed: false, st };
   if (f.uid_validity != null && st.uidValidity != null && Number(st.uidValidity) !== Number(f.uid_validity)) {
@@ -295,34 +336,45 @@ async function syncSteps(gc, a, s, f, o, bad, at) {
       const r = await put(gc, a, f, x, headerOf, { arrival: false, now }, bad);
       if (r && r.created) out.created.push(r.id);
     }
+    if (!all.length && Number(st.exists) > 0 && await searchRefused(s, { exists: st.exists })) throw refused();
     uidNext = Number(st.uidNext) || ((all[0] || 0) + 1);
     lowUid = all.length > take.length ? take[take.length - 1] : 0;
+    // what is to be tried again counts to the rest of the first sync
+    lowUid = Math.max(lowUid, ...again(0).map((u) => u + 1));
   } else if (Number(st.uidNext) > uidNext || st.uidNext == null) {
-    const found = ((await s.search({ uid: `${uidNext}:*` })) || []).filter((u) => Number.isSafeInteger(u) && u >= uidNext).sort((x, y) => x - y);
+    const raw = (await s.search({ uid: `${uidNext}:*` })) || [];
+    if (!raw.length && Number(st.exists) > 0 && await searchRefused(s, { exists: st.exists })) throw refused();
+    const all = raw.filter((u) => Number.isSafeInteger(u) && u >= uidNext).sort((x, y) => x - y);
+    const found = await unknown(all);
+    let wait = Infinity; // the first one to be tried again: uid_next stays there
     for (const part of store.chunks(found, FETCH_MAX)) {
+      const was = bad.length;
       for (const x of await fetchUids(s, part, FETCH_OPTS, bad)) {
         const r = await put(gc, a, f, x, headerOf, { arrival: o.arrival, now }, bad);
         if (r && r.created) out.created.push(r.id);
       }
       // thousands at once (a whole folder moved here): what is done stays done, should it break off
-      if (found.length > FETCH_MAX) await store.run(gc, 'UPDATE folders SET uid_next = ? WHERE id = ?', [part[part.length - 1] + 1, f.id]);
+      wait = Math.min(wait, ...again(was));
+      if (found.length > FETCH_MAX) await store.run(gc, 'UPDATE folders SET uid_next = ? WHERE id = ?', [Math.min(wait, part[part.length - 1] + 1), f.id]);
     }
-    uidNext = Math.max(Number(st.uidNext) || 0, (found[found.length - 1] || 0) + 1, uidNext);
+    uidNext = Math.min(wait, Math.max(Number(st.uidNext) || 0, (all[all.length - 1] || 0) + 1, uidNext));
   }
   // 2. the rest of the first sync, below low_uid
   at.step = 'older mail';
   if (lowUid && lowUid > 1 && out.created.length < budget) {
-    const older = ((await s.search(since ? { since: sinceArg(since), uid: `1:${lowUid - 1}` } : { uid: `1:${lowUid - 1}` })) || [])
-      .filter((u) => Number.isSafeInteger(u) && u < lowUid).sort((x, y) => y - x);
+    const older = await unknown(((await s.search(since ? { since: sinceArg(since), uid: `1:${lowUid - 1}` } : { uid: `1:${lowUid - 1}` })) || [])
+      .filter((u) => Number.isSafeInteger(u) && u < lowUid).sort((x, y) => y - x));
+    const was = bad.length;
     const take = older.slice(0, budget - out.created.length);
     for (const x of await fetchUids(s, take, FETCH_OPTS, bad)) {
       const r = await put(gc, a, f, x, headerOf, { arrival: false, now }, bad);
       if (r && r.created) out.created.push(r.id);
     }
-    lowUid = older.length > take.length ? take[take.length - 1] : 0;
+    lowUid = Math.max(older.length > take.length ? take[take.length - 1] : 0, ...again(was).map((u) => u + 1));
   }
   // 3. flags of the known ones
   at.step = 'flags';
+  const before = bad.length;
   const condstore = st.highestModseq != null && f.modseq != null;
   let known = [];
   if (condstore && String(st.highestModseq) !== String(f.modseq)) {
@@ -337,12 +389,15 @@ async function syncSteps(gc, a, s, f, o, bad, at) {
     const r = await put(gc, a, f, x, flagsOf, { now }, bad);
     if (r && r.changed) out.changed = true;
   }
+  const flagsAgain = again(before).length > 0; // then the changes since the same point once more
   // 4. mail that went (another device moved or deleted it)
   at.step = 'mail that went';
   if (o.reconcile) {
-    const present = new Set(((await s.search(since ? { since: sinceArg(since) } : { uid: '1:*' })) || []).map(Number));
+    const seen = new Set(((await s.search(since ? { since: sinceArg(since) } : { uid: '1:*' })) || []).map(Number));
+    // nothing at all: refused, or is it so? Else every mail here would go
+    if (!seen.size && Number(st.exists) > 0 && await searchRefused(s, { exists: st.exists })) throw refused();
     const rows = await store.all(gc, 'SELECT id, uid FROM messages WHERE folder_id = ? AND uid IS NOT NULL AND date >= ?', [f.id, since ? since + 86400000 : 0]);
-    const gone = rows.filter((r) => !present.has(r.uid) && (!lowUid || r.uid >= lowUid)).map((r) => r.id);
+    const gone = rows.filter((r) => !seen.has(r.uid) && (!lowUid || r.uid >= lowUid)).map((r) => r.id);
     if (gone.length) { await mailstore.remove(gc, gone); out.changed = true; }
   }
   // 1.13.1: a folder as it was (the usual sync — every folder every 15 minutes, the posteingang every 5) writes nothing:
@@ -351,7 +406,7 @@ async function syncSteps(gc, a, s, f, o, bad, at) {
   // `complete` (nothing older on the server than what is here): without a retention once the first sync is through;
   // with one as older() found it — 1.17.2: before, every sync with a retention wrote 0 again (the list asked the server
   // for older mail at its end each time and showed „more“ where nothing was)
-  const row = [st.uidValidity == null ? null : Number(st.uidValidity), uidNext, lowUid || 0, st.highestModseq == null ? null : String(st.highestModseq),
+  const row = [st.uidValidity == null ? null : Number(st.uidValidity), uidNext, lowUid || 0, st.highestModseq == null ? null : String(flagsAgain && condstore ? f.modseq : st.highestModseq),
     Number(st.exists) || 0, lowUid ? 0 : (since ? (f.complete ? 1 : 0) : 1)];
   const same = f.synced_at && now - f.synced_at < SYNCED_WRITE_MS && (f.uid_validity == null ? null : Number(f.uid_validity)) === row[0] && f.uid_next === row[1]
     && (f.low_uid || 0) === row[2] && (f.modseq == null ? null : String(f.modseq)) === row[3] && (f.remote_total || 0) === row[4] && (f.complete || 0) === row[5];
@@ -496,4 +551,4 @@ async function searchWords(s, f, words, { after, before, stale } = {}) {
 /** 1.13.1: the last sync of folder `id` this process did not write (0: none). */
 const syncedAt = (id) => synced.get(id) || 0;
 
-module.exports = { present, unsure, filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => synced.clear(), syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS, searchWords };
+module.exports = { clock, present, unsure, filesOf, openSame, sameNumbers, syncedAt, forgetSynced: () => { synced.clear(); trouble.clear(); }, syncFolders, syncFolder, older, message, download, search, headerOf, roleOf, hasAttachment, unsubOf, fetchUids, FETCH_OPTS, HEAD_FIELDS, searchWords };

@@ -536,7 +536,11 @@ async function folderStep(gc, a, s, x, f, o) {
   const r = await imap.syncFolder(gc, a, s, f, { since: o.since, arrival: o.arrival, reconcile: o.reconcile, budget });
   x.openPath = f.path;
   x.openSt = r.st;
-  if (r.bad) gc.log.warn('mails left out of a folder', logName(a), `folder ${f.id}${f.role ? ` (${f.role})` : ''}`, `${r.bad.length} unusable`, reasonOf(r.bad[0].e));
+  // without what the server said: it may name a folder or an address
+  for (const [left, text] of [[true, 'mails left out of a folder'], [false, 'mails of a folder not readable, tried again']]) {
+    const l = (r.bad || []).filter((b) => b.left === left);
+    if (l.length) gc.log.warn(text, logName(a), `folder ${f.id}${f.role ? ` (${f.role})` : ''}`, String(l.length), l[0].e.code === 'ERR_INVALID' ? reasonOf({ code: l[0].e.code, message: l[0].e.message }) : l[0].e.code);
+  }
   return { created: r.created, changed: r.changed, more: false };
 }
 
@@ -989,7 +993,7 @@ async function nextUid(s, to) {
 }
 
 /** IMAP: the uids of `rows` the open folder still has → Set (1.24.1). */
-const stillHere = async (s, rows) => (rows.length ? imap.present(s, rows.map((m) => m.uid)) : new Set());
+const stillHere = async (s, rows, path) => (rows.length ? imap.present(s, rows.map((m) => m.uid), path) : new Set());
 
 /** IMAP: the UIDs in the open folder of mail with Message-ID `mid` from `from` on (what a move or copy without new UIDs made). */
 async function findAgain(s, mid, from) {
@@ -1035,7 +1039,7 @@ async function move(gc, a, list, to, o = {}) {
       const res = await s.move(valid.map((m) => m.uid), to.path);
       const map = (res && res.uidMap) || {};
       // 1.24.1: the server refused it (a full mailbox, no right to the folder) or some of them — gc.mail then just names no new uids
-      const rest = await stillHere(s, valid.filter((m) => map[m.uid] == null));
+      const rest = await stillHere(s, valid.filter((m) => map[m.uid] == null), f.path);
       out.failed.push(...valid.filter((m) => rest.has(m.uid)).map((m) => ({ id: m.id, code: 'refused' })));
       const gone = [];
       for (const m of valid) {
@@ -1062,7 +1066,7 @@ async function move(gc, a, list, to, o = {}) {
 async function afterBreak(gc, s, x, f, to, before, rows, out) {
   const now = await nextUid(s, to);
   if (before && now && now.uidNext === before.uidNext && now.uidValidity === before.uidValidity) return rows; // nothing came there
-  const here = await stillHere(s, rows);
+  const here = await stillHere(s, rows, f.path);
   const sure = before && now && now.uidValidity === before.uidValidity;
   const todo = [];
   await openFolder(s, x, to);
@@ -1188,7 +1192,7 @@ async function moveBack(gc, a, entries, { again = false } = {}) {
       if (!found.length) continue;
       await openFolder(s, x, at);
       // 1.23.0: only what the server still has there — a mail deleted for good meanwhile is not back
-      const there = await stillHere(s, found);
+      const there = await stillHere(s, found, at.path);
       found = found.filter((w) => there.has(w.uid));
       if (again && found.length) {
         await openFolder(s, x, back);
@@ -1200,7 +1204,7 @@ async function moveBack(gc, a, entries, { again = false } = {}) {
       if (!found.length) continue;
       const res = await s.move(found.map((w) => w.uid), back.path);
       const map = (res && res.uidMap) || {};
-      const rest = await stillHere(s, found.filter((w) => map[w.uid] == null));
+      const rest = await stillHere(s, found.filter((w) => map[w.uid] == null), at.path);
       for (const w of found) {
         if (rest.has(w.uid)) continue;
         done++;
@@ -1273,7 +1277,7 @@ async function dropCopies(gc, a, entries) {
       await openFolder(s, x, at);
       let uids = found.map((w) => w.uid);
       await s.flags(uids, { add: ['\\Deleted'] });
-      const rest = (await s.expunge(uids)) === false ? await imap.present(s, uids) : new Set();
+      const rest = (await s.expunge(uids)) === false ? await imap.present(s, uids, at.path) : new Set();
       uids = uids.filter((u) => !rest.has(u));
       done += uids.length;
       for (const w of found) if (w.row && !rest.has(w.uid)) gone.push(w.row.id);
@@ -1311,7 +1315,7 @@ async function destroy(gc, a, list, o = {}) {
       const uids = now.map((m) => m.uid);
       if (!uids.length) continue;
       await s.flags(uids, { add: ['\\Deleted'] });
-      const rest = (await s.expunge(uids)) === false ? await imap.present(s, uids) : new Set();
+      const rest = (await s.expunge(uids)) === false ? await imap.present(s, uids, f.path) : new Set();
       const gone = now.filter((m) => !rest.has(m.uid)).map((m) => m.id);
       out.failed.push(...now.filter((m) => rest.has(m.uid)).map((m) => ({ id: m.id, code: 'refused' })));
       await mailstore.remove(gc, gone);
