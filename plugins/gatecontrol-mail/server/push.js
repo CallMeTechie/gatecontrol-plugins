@@ -57,4 +57,17 @@ async function sendFailed(gc, userId, outboxId, subject, gone = null) {
   } catch (e) { gc.log.warn('failed push failed', (e && (e.code || e.message)) || 'error'); }
 }
 
-module.exports = { changed, newMail, sendFailed, langOf };
+const noSentAt = new Map(); // account id → when its person was told last
+/** 1.20.5: a mail is out, its copy is missing: account `a` has no folder „Gesendet“. At most once a day per account. */
+async function noSent(gc, userId, a, subject) {
+  const now = Date.now();
+  if (now - (noSentAt.get(a.id) || 0) < 86400000) return;
+  noSentAt.set(a.id, now);
+  const lang = await langOf(gc, userId);
+  try {
+    await gc.notify({ topic: 'mail_failed', users: [userId], title: t(lang, 'push.no_sent_title'),
+      body: t(lang, 'push.no_sent', { subject: clip(subject || t(lang, 'push.no_subject'), 150), account: clip(a.name || a.email, 100) }) });
+  } catch (e) { gc.log.warn('sent hint failed', (e && (e.code || e.message)) || 'error'); }
+}
+
+module.exports = { changed, newMail, sendFailed, noSent, reset: () => noSentAt.clear(), langOf };

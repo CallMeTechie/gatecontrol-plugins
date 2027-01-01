@@ -1190,8 +1190,11 @@ async function relist(gc, a) {
 
 /** The sent mail (raw media) into the account's Sent folder (IMAP; Gmail and Microsoft keep it themselves). */
 async function appendSent(gc, a, rawMediaId) {
-  const sent = await store.one(gc, "SELECT * FROM folders WHERE account_id = ? AND role = 'sent'", [a.id]);
-  if (!sent) return;
+  const find = () => store.one(gc, "SELECT * FROM folders WHERE account_id = ? AND role = 'sent'", [a.id]);
+  let sent = await find();
+  // 1.20.5: the folders read again, then said (compose.js) — before, the copy was missing without a word
+  if (!sent) { await relist(gc, a); sent = await find(); }
+  if (!sent) throw fail('no_folder', { role: 'sent' });
   await withAccount(gc, a, async (s, x) => {
     await s.append(sent.path, rawMediaId, { flags: ['\\Seen'] });
     x.openPath = null;

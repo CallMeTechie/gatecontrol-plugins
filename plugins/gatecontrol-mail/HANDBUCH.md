@@ -1,4 +1,4 @@
-<!-- version: 1.20.4 -->
+<!-- version: 1.20.5 -->
 # Mail
 
 ## Was das Plugin kann
@@ -110,6 +110,11 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.20.5
+
+- **Kopie in „Gesendet“:** Der bisherige Ordner bleibt es, auch wenn er weiter unten liegt oder es zwei passende gibt. Hat ein Konto gar keinen, sagt Mail nach dem Senden, dass die Kopie fehlt.
+- **Papierkorb nicht eindeutig:** Mail nennt dir die Ordner, die es sein könnten.
 
 ## Neu in 1.20.4
 
