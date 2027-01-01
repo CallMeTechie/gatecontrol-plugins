@@ -121,6 +121,12 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 - **Fewer traces:** What you search for in the browser no longer stands in the server's access log.
 - **What it costs (for administrators):** Under Settings › Plugins › Mail › “AI” both switches say what the last sentences and questions cost. GateControl works the amounts out. Where it does not know the price of the model, it assumes a deliberately high one. Before the first question there is no number, because the price depends on the AI model and on how long the mails are. An AI at home costs nothing per question.
 
+## New in 1.24.1
+
+- **Folders no longer get stuck:** when more than 500 mails in a folder changed at once, for example in the trash after deleting very many mails, Mail stopped syncing it with some providers. Mail now catches up by itself.
+- **Slow providers:** Mail moves and deletes in smaller groups and waits longer for the answer.
+- **If the provider refuses a move,** for instance because the mailbox is full, the mails stay in the list and Mail says so.
+
 ## New in 1.24.0
 
 - **“Answer from the results”:** Ask a question about the mails found, for example “When does my contract end?”. The AI answers and names the mail and the place in it for every statement. The apps show the button after their next update, the portal from version 1.25.0.

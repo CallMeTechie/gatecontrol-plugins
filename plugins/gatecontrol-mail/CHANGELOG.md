@@ -16,6 +16,26 @@ KI-Suche in der Weboberfläche: „Mit KI“ und „Antwort aus den Treffern“ 
 - „1 Konto“ statt „1 Konten“.
 - Beim Schalter steht, was die letzten höchstens 20 Sätze und Fragen laut GateControl gekostet haben (`server/aicosts.js`, `ai.costs` in `GET admin/settings`). Gespeichert werden nur Betrag und Modell. Bei einem anderen Modell beginnt die Spanne von vorn.
 
+## 1.24.1
+
+Ordner bleiben beim Abgleich nicht mehr stehen, langsame Mailserver kommen mit (IMAP). Keine neue Berechtigung, keine Migration.
+
+- **Mehr als 500 Änderungen auf einmal** (Server mit CONDSTORE): `gc.mail` gibt je Abruf höchstens 500 Mails heraus und lehnte ab
+  (`ERR_INVALID`), der Ordner kam bei jedem Abgleich nur bis dorthin. Jetzt sucht Mail erst, was sich geändert hat, und liest es in
+  Teilen. Hängende Ordner holen das beim nächsten Abgleich nach. Dabei entstehen auch keine leeren Einträge mehr für Mails, die hier
+  nicht gespeichert sind.
+- **Eine Mail, die sich nicht lesen lässt,** hält den Ordner nicht auf: Die übrigen kommen, sie selbst versucht der nächste Abgleich
+  wieder. Erst nach vier Versuchen über mindestens 30 Minuten wird sie ausgelassen (lehnt schon `gc.mail` sie ab, sofort). Sind es mehr
+  als 20 auf einmal, scheitert der Ordner wie bisher. Kommen Tausende neue Mails, bleibt Erledigtes bei einem Abbruch erledigt.
+- **Abgelehnte Suche:** `gc.mail` meldet sie wie „nichts gefunden“. Sagt der Server, dass Mails da sind, schließt Mail daraus nichts mehr
+  (vorher verschwanden bekannte Mails aus der Liste, bis sie wiederkamen).
+- **Protokoll:** `ERR_INVALID` nennt, was ungültig war, und den Schritt des Abgleichs. Neu sind `mails of a folder not readable, tried
+  again`, `mails left out of a folder` und `mail change incomplete` mit Zahl und Grund, ohne Inhalte und ohne Worte des Mailservers.
+- **Gruppen nach Tempo** (`server/jobs.js`): zuerst 25 Mails je Befehl, danach so viele, wie der Server in etwa zehn Sekunden schafft
+  (5 bis 200). Für Verschieben, Kopieren und endgültiges Löschen gelten 5 Minuten je Befehl statt einer.
+- **Abgelehntes Verschieben, Kopieren oder Löschen** (volles Postfach, keine Rechte) zählte als erledigt, die Mails kamen mit dem
+  nächsten Abgleich wieder. Jetzt stehen sie in `partial` mit `refused`.
+
 ## 1.24.0
 
 „Antwort aus den Treffern“ (`server/aianswer.js`).

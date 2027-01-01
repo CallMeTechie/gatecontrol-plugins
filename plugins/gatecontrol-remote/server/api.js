@@ -56,6 +56,7 @@
 //   POST devices/<id>/tmux/kill-detached { sessions: [{ id, name, created }] } → { killed: [ids], skipped: [{ id, reason }], sessions, … }
 
 const devices = require('./devices');
+const updates = require('./update');
 const rights = require('./rights');
 const connect = require('./connect');
 const maintenance = require('./maintenance');
@@ -144,8 +145,11 @@ async function overview(gc, user, o = {}) {
   const v3 = !!(gc.remote && gc.remote.version >= 3);
   const views = [];
   for (const d of shown) views.push(deviceView(d, names, { gc, recording: v3 ? await rights.policyFor(gc, user, d, { rights: r }) : null, files: o.app && !o.appDevice ? null : await files.forDevice(gc, o.cfg, user, d, r, o.app ? 'app' : 'browser') }));
+  // 1.17: the one line that sets an own Linux computer up (confirmed by an administrator) or updates one — not for the apps
+  const line = r.share && o.app !== true ? await updates.core(gc) : null;
   return {
     rights: { rdp: r.rdp, ssh: r.ssh, support: r.support, share: r.share },
+    ...(line ? { agentLine: line.wget } : {}),
     devices: views,
     recordings: v3 ? { watch: user.role === 'admin' || shown.some((d) => d.kind === 'host' && d.host.owner === user.id) } : null,
     hasRemote: !!gc.remote,

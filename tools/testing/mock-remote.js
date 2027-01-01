@@ -143,6 +143,7 @@ const HUB = '10.8.0.1';
 // GateControl with gc.remote version 15 (opt-in opts.remote.v15 — implies v14): session({ engine: 'files', files: { mode, sudo? } }) — ssh
 //   only, no mode and no record —, files beside engine term; end({ files: true, user?, target?, reason? }): the files go (a ticket of
 //   engine files with them), a terminal stays. File areas take no place of the limits. host.remoteFilesOpen(ref): the area opens → row
+// GateControl with gc.remote version 17 (opt-in opts.remote.v17 — implies v16): enrollment.agent() — the version /agent.sh installs, one line
 // GateControl with gc.remote version 16 (opt-in opts.remote.v16 — implies v15): session({ …, device }) — engine term or files, an app
 //   device of `user` (opts.devices; ERR_REMOTE_NOT_ALLOWED): the ticket is this app's (host.remote.tickets.get(ref).device)
 
@@ -175,7 +176,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
   const next = !!(o && (o.gateways || o.pools || o.connectHost)) || atLeast(283);
   const v2 = !!(o && o.v2) || atLeast(284);
   const v3 = !!(o && o.v3) || atLeast(285);
-  const v16 = !!(o && o.v16);
+  const v17 = !!(o && o.v17);
+  const v16 = v17 || !!(o && o.v16);
   const v15 = v16 || !!(o && o.v15);
   const v14 = v15 || !!(o && o.v14);
   const v13 = v14 || !!(o && o.v13);
@@ -831,6 +833,13 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
         if (e.state === 'waiting') e.state = 'revoked';
         return { revoked: e.state === 'revoked', state: e.state };
       },
+      // v17: the agent /agent.sh installs, and the line without a code — null without an https address
+      'remote.enrollment.agent': async () => {
+        need();
+        if (!v17) throw hostError('ERR_UNKNOWN_API', 'unknown host API');
+        const url = ((o && o.serverUrl) || 'https://gate.example.test') + '/agent.sh';
+        return url.startsWith('https://') ? { version: (o && o.agentVersion) || '1.7.0', url, wget: `wget -qO- ${url} | sh`, curl: `curl -fsSL ${url} | sh` } : null;
+      },
       // v12: the one line (GateControl services/remote/agentScript) — null without an https address
       'remote.enrollment.installer': async (a) => {
         need();
@@ -1071,7 +1080,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
     listener.remove = (key) => call('remote.listener.remove', { key });
     const ob = (x) => (x && typeof x === 'object' ? x : {});
     return Object.freeze({
-      version: v16 ? 16 : v15 ? 15 : v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
+      version: v17 ? 17 : v16 ? 16 : v15 ? 15 : v14 ? 14 : v13 ? 13 : v12 ? 12 : v11 ? 11 : v10 ? 10 : v9 ? 9 : v7 ? 7 : v6 ? 6 : (v5 ? 5 : (v4 ? 4 : (v3 ? 3 : (v2 ? 2 : 1)))),
       ...(v4 ? { screen: (x) => call('remote.screen', ob(x)) } : {}),
       session: (x) => call('remote.session', ob(x)),
       end: (x) => call('remote.end', ob(x)),
@@ -1114,6 +1123,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, license, person
           status: (ticket) => call('remote.enrollment.status', { ticket }),
           revoke: (ticket) => call('remote.enrollment.revoke', { ticket }),
           ...(v12 ? { installer: (x) => call('remote.enrollment.installer', ob(x)) } : {}),
+          ...(v17 ? { agent: () => call('remote.enrollment.agent', {}) } : {}),
         }),
       } : {}),
       probe: (target) => call('remote.probe', { target: ob(target) }),

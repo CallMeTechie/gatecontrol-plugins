@@ -121,6 +121,12 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 - **Weniger Spuren:** Was du im Browser suchst, steht nicht mehr im Zugriffsprotokoll des Servers.
 - **Was es kostet (für Administratoren):** Unter Einstellungen › Plugins › Mail › „KI“ steht bei beiden Schaltern, was die letzten Sätze und Fragen gekostet haben. Die Beträge rechnet GateControl aus. Kennt es den Preis des Modells nicht, nimmt es einen absichtlich hohen Wert an. Vor der ersten Frage steht dort noch keine Zahl, denn der Preis hängt vom KI-Modell und von der Länge der Mails ab. Eine KI zu Hause kostet nichts je Frage.
 
+## Neu in 1.24.1
+
+- **Ordner bleiben nicht mehr stehen:** Haben sich in einem Ordner auf einen Schlag mehr als 500 Mails geändert, zum Beispiel im Papierkorb nach dem Löschen sehr vieler Mails, hat Mail ihn bei manchen Anbietern nicht mehr abgeglichen. Das holt Mail jetzt von selbst nach.
+- **Langsame Anbieter:** Mail verschiebt und löscht in kleineren Gruppen und wartet länger auf die Antwort.
+- **Lehnt der Anbieter das Verschieben ab,** etwa weil das Postfach voll ist, bleiben die Mails in der Liste, und Mail sagt es.
+
 ## Neu in 1.24.0
 
 - **„Antwort aus den Treffern“:** Stell eine Frage zu den gefundenen Mails, zum Beispiel „Wann läuft mein Vertrag aus?“. Die KI antwortet und nennt zu jeder Aussage die Mail und die Stelle darin. Die Apps zeigen den Knopf nach ihrem nächsten Update, das Portal ab Version 1.25.0.
