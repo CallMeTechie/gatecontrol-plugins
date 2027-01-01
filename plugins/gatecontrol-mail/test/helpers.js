@@ -65,7 +65,7 @@ class FakeMail {
         messageId: m.messageId || `<m${uid}.${Math.random().toString(36).slice(2, 8)}@example.com>`,
       },
       headers: m.headers || {},
-      bodyStructure: m.attachments && m.attachments.length ? { type: 'multipart/mixed', childNodes: [{ type: 'text/plain' }, ...m.attachments.map((a) => ({ type: a.contentType, disposition: a.inline ? 'inline' : 'attachment', dispositionParameters: { filename: a.filename } }))] } : { type: 'text/plain' },
+      bodyStructure: m.attachments && m.attachments.length ? { type: 'multipart/mixed', childNodes: [{ type: 'text/plain' }, ...m.attachments.map((a) => ({ type: a.contentType, disposition: a.inline ? 'inline' : 'attachment', dispositionParameters: { filename: a.filename }, size: a.data ? Buffer.byteLength(a.data) : (a.size || 0) }))] } : { type: 'text/plain' },
       html: m.html || null, text: m.text || null, attachments: (m.attachments || []).map((a, i) => ({ partId: String(i + 2), ...a, size: a.data ? Buffer.byteLength(a.data) : (a.size || 0) })),
       // GateControl ≥ 1.219.0: the text/calendar parts (iMIP) — [{ partId, method, text }]
       calendar: m.calendar || null,

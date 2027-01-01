@@ -67,4 +67,16 @@ async function tick(gc, left = () => 1) {
   return true;
 }
 
-module.exports = { tick, KEY };
+/** Mail row `m` is about to get another text: what was made of the one before goes, its attachments too (not those put into Drive). */
+async function forget(gc, m) {
+  for (const t of await store.all(gc, 'SELECT * FROM attachments WHERE message_id = ?', [m.id])) {
+    if (!t.saved_node) { await mailstore.dropAttachment(gc, t); continue; }
+    if (t.media_id) { try { await gc.media.delete(t.media_id); } catch { /* gone */ } }
+    await store.run(gc, 'UPDATE attachments SET media_id = NULL, media_bytes = NULL, checksum = NULL WHERE id = ?', [t.id]);
+  }
+  for (const table of ['ai_results', 'image_once', 'filing', 'todo_done', 'todo_taken']) await store.run(gc, `DELETE FROM ${table} WHERE message_id = ?`, [m.id]);
+  const was = await store.run(gc, 'UPDATE invitations SET message_id = NULL WHERE message_id = ?', [m.id]);
+  await store.run(gc, `UPDATE messages SET filed = 0, snippet = CASE WHEN remote_id IS NULL THEN '' ELSE snippet END${was.changes ? ', invite = NULL' : ''} WHERE id = ?`, [m.id]);
+}
+
+module.exports = { forget, tick, KEY };

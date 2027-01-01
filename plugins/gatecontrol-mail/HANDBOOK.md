@@ -1,4 +1,4 @@
-<!-- version: 1.20.2 -->
+<!-- version: 1.20.3 -->
 # Mail
 
 ## What the plugin does
@@ -110,6 +110,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.20.3
+
+- **Check in the background:** where several people use Mail, it slowly compares stored texts with the mail server once and loads again what does not match. You can go on working as usual. Nothing changes in your mailbox.
 
 ## New in 1.20.2
 

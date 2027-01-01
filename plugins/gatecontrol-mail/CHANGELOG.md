@@ -2,6 +2,17 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.20.3
+
+Nachprüfung im Hintergrund, einmal nach dem Update (`server/recheck.js`): Nutzen mehrere Personen Mail, werden Texte, die kurz nach der
+Ankunft ihrer Mail gespeichert wurden, vom Mailserver noch einmal gelesen und verglichen. Das gilt für Mails der letzten 30 Tage.
+
+- Anhänge werden dabei nicht geladen: Hat eine Mail Dateien, genügen deren Namen und Größen.
+- Weicht etwas ab, werden Text und Anhänge ersetzt; KI-Ergebnis, Aufgaben und Einladung dazu entstehen neu. Bis dahin bleibt der
+  gespeicherte Text, auch für die Suche.
+- Höchstens eine Mail je Lauf (alle 15 Sekunden), neueste zuerst, die Konten abwechselnd. Ein Neustart macht an derselben Stelle weiter.
+- Auf dem Mailserver ändert sich nichts. Hat er die Mail nicht mehr, bleibt der Text, nur das KI-Ergebnis geht.
+
 ## 1.20.2
 
 Jede Nummer wird nur einmal vergeben, und was zu einer Mail gespeichert ist, geht mit ihr (Migration 019).

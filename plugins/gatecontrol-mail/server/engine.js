@@ -777,8 +777,8 @@ function once(map, key, fn) {
   return p;
 }
 
-/** The body of row `m` from the server with session `s` (IMAP) / state `x`. */
-async function bodyNow(gc, a, s, x, m, person = false) {
+/** Mail row `m` as its server has it now, with session `s` (IMAP) / state `x`: parsed, nothing stored. */
+async function parsedNow(gc, a, s, x, m) {
   const f = await store.one(gc, 'SELECT * FROM folders WHERE id = ?', [m.folder_id]);
   if (!f) throw fail('not_found');
   let p;
@@ -795,7 +795,12 @@ async function bodyNow(gc, a, s, x, m, person = false) {
     x.openPath = null;
   }
   if (!p) throw fail('not_found');
-  await storeParsed(gc, a, m, p, s, x, person);
+  return p;
+}
+
+/** The body of row `m` from the server, stored. */
+async function bodyNow(gc, a, s, x, m, person = false) {
+  await storeParsed(gc, a, m, await parsedNow(gc, a, s, x, m), s, x, person);
 }
 
 /** In the line (arrivals, the background): the body of row `m` — unless a person's load of it runs already. */
@@ -1323,7 +1328,7 @@ function adopt(gc, a, s0) {
 }
 
 module.exports = {
-  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, loadBody, attachment, filesLater, setFlags, move, destroy, appendSent, remoteSearch,
+  clock, run, withAccount, direct, syncInbox, syncAll, syncOne, loadOlder, parsedNow, storeParsed, loadBody, attachment, filesLater, setFlags, move, destroy, appendSent, remoteSearch,
   retention, tick, start, stop, forget, probe, adopt, setState, isGraph, mailError, smtpError, stateOf, backfill, MONTH, copy, moveBack, dropCopies,
   limits, deadline, folderSynced, responseCodeOf, AUTH_CONFIRM_MS, AUTH_RECHECK_MS, AUTH_RETRY_MS,
 };

@@ -26,6 +26,7 @@ const engine = require('./engine');
 const compose = require('./compose');
 const mailstore = require('./mailstore');
 const tidy = require('./tidy');
+const recheck = require('./recheck');
 const ai = require('./ai');
 const messages = require('./messages');
 const drive = require('./drive');
@@ -123,6 +124,8 @@ async function parts(gc, run) {
   // per run (search.js); off and nothing there: no statement
   if (left() > 0) await part('search index', async () => searchIndex.tick(gc, (await config.get(gc)).search.fulltext, left), 'search index failed');
   if (left() > 0) await part('ai', () => ai.tick(gc, left), 'ai sorting failed');
+  // 1.20.3: once after the update, a few mails a run
+  if (left() > 0) await part('recheck', () => recheck.tick(gc, Date.now(), left, skip), 'recheck failed');
   if (left() > 0) await part('filing', () => drive.tick(gc, Date.now(), left), 'filing failed');
   // since 1.5.0 (Speicherorte, storage.js): the prefetch that waited for room at GateControl; the attachments of 1.4
   // and older into the area `attachments`, a batch per run
@@ -146,6 +149,7 @@ module.exports = {
     cardmerge.reset();
     overlays.reset();
     storage.reset();
+    recheck.reset();
     // 1.11.0: „Notizen & Aufgaben“ — a fresh push state; is the hub there (asks nobody)?
     notizen.source.reset();
     notizen.resetHub();
