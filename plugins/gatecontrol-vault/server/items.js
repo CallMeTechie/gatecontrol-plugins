@@ -232,6 +232,8 @@ async function syncIn(ctx, since, limit, vault) {
     more,
     next: more ? rows[rows.length - 1].seq : seq,
     epoch: await store.epochOf(gc), // 1.8.1: another one when the data came back from a backup
+    // 1.8.2: the vaults that ended for this person; a vault missing in both lists is missing for another reason
+    ended: (await store.all(gc, 'SELECT vault_id AS id, at FROM endings WHERE user_id = ? ORDER BY at, vault_id', [viewer])).map((r) => ({ id: r.id, at: iso(r.at) })),
   };
 }
 

@@ -2,6 +2,12 @@
 
 Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüsselt.
 
+## 1.8.2
+
+- **Der Abgleich sagt, welche Tresore für die Person beendet sind** (`GET sync` → `ended: [{ id, at }]`, Migration 004, Tabelle
+  `endings`): gelöscht, oder kein Mitglied mehr. Nur Kennung und Zeitpunkt, nur für die Person selbst, 400 Tage lang. Fehlt ein
+  Tresor ohne diese Angabe, zum Beispiel nach dem Einspielen einer älteren Sicherung, behalten die Apps ihre Kopie.
+
 ## 1.8.1
 
 - **Der persönliche Tresor behält seinen Schlüssel**, geteilte Tresore wechseln ihn nur nachvollziehbar: Ein neuer

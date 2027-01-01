@@ -77,6 +77,7 @@ async function create(ctx, body) {
     const seq = await store.nextSeq(gc);
     await store.run(gc, `INSERT INTO vaults (id, kind, owner_id, name_enc, key_rev, seq, created_at, updated_at) VALUES (?, 'shared', ?, ?, 1, ?, ?, ?)`, [id, viewer, nameEnc, seq, now, now]);
     await store.run(gc, `INSERT INTO members (vault_id, user_id, role, sealed_key, added_by, added_at, seq) VALUES (?, ?, 'manage', ?, ?, ?, ?)`, [id, viewer, sealed, viewer, now, seq]);
+    await store.run(gc, 'DELETE FROM endings WHERE vault_id = ?', [id]);
     await store.event(gc, now, viewer, 'vault.create', id);
   });
   return { vault: await one(ctx, id) };
@@ -103,7 +104,7 @@ async function remove(ctx, id) {
     const m = await needRole(gc, id, viewer, 'manage');
     if (m.kind !== 'shared') throw fail('forbidden');
     await store.nextSeq(gc);
-    await account.dropVault(gc, id);
+    await account.dropVault(gc, id, now);
     await store.event(gc, now, viewer, 'vault.delete', id);
   });
   return { removed: id };
@@ -129,6 +130,7 @@ async function addMember(ctx, id, body) {
     const seq = await store.nextSeq(gc);
     await store.run(gc, 'INSERT INTO members (vault_id, user_id, role, sealed_key, added_by, added_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?)', [id, uid, r, sealed, viewer, now, seq]);
     await store.run(gc, 'UPDATE vaults SET seq = ?, updated_at = ? WHERE id = ?', [seq, now, id]);
+    await store.run(gc, 'DELETE FROM endings WHERE user_id = ? AND vault_id = ?', [uid, id]); // a member again
     await store.event(gc, now, viewer, 'member.add', id);
   });
   await people.push(gc, uid, 'share', 'shared', { name: ctx.user.name }, { vault: id });
@@ -180,10 +182,11 @@ async function removeMember(ctx, id, uidRaw) {
     const count = (await store.one(gc, 'SELECT COUNT(*) AS n FROM members WHERE vault_id = ?', [id])).n;
     const seq = await store.nextSeq(gc);
     if (count === 1) {
-      await account.dropVault(gc, id);
+      await account.dropVault(gc, id, now);
       gone = true;
     } else {
       if (target.role === 'manage' && (await managers(gc, id)).length <= 1) throw fail('last_manager');
+      await store.endFor(gc, now, id, uid);
       await store.run(gc, 'DELETE FROM members WHERE vault_id = ? AND user_id = ?', [id, uid]);
       await store.run(gc, 'UPDATE vaults SET needs_rekey = 1, seq = ?, updated_at = ? WHERE id = ?', [seq, now, id]);
     }

@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { withHost, kiosk, fake, ANNA, MARC, LENA, OMA, WALL } = require('./helpers');
+const { withHost, kiosk, fake, ANNA, MARC, LENA, OMA, WALL, DAY } = require('./helpers');
 
 async function family(c) {
   const anna = await c.setup(ANNA);
@@ -179,5 +179,34 @@ test('key change stuck for a day with no entry on the new key may start again â€
     const again = keys();
     assert.equal((await start(again)).json.vault.pending.sealedKey, again[0].sealedKey, 'stuck for a day: a new key');
     assert.equal((await start(keys())).json.code, 'rekeying', 'the day counts from the latest start');
+  });
+});
+
+test('sync `ended` (1.8.2): a vault deleted or a membership ended is named to the person, ids and time only, until 400 days later', async () => {
+  await withHost({}, async (host, c) => {
+    const { fam, anna } = await family(c);
+    const ended = async (u) => (await c.as(u)('GET', 'sync')).json.ended;
+    for (const u of [ANNA, MARC, LENA]) assert.deepEqual(await ended(u), []);
+    await c.as(ANNA)('DELETE', `vaults/${fam}/members/${MARC.id}`);
+    assert.deepEqual((await ended(MARC)).map((e) => [e.id, Object.keys(e).sort()]), [[fam, ['at', 'id']]]);
+    for (const u of [ANNA, LENA]) assert.deepEqual(await ended(u), [], 'only to the person');
+    // a member again: nothing ended
+    await c.as(ANNA)('POST', `vaults/${fam}/members`, { userId: MARC.id, role: 'read', sealedKey: fake.sealed() });
+    assert.deepEqual(await ended(MARC), []);
+    // leaving, then the vault deleted
+    await c.as(LENA)('DELETE', `vaults/${fam}/members/${LENA.id}`);
+    assert.equal((await c.as(ANNA)('DELETE', `vaults/${fam}`)).status, 200);
+    for (const u of [ANNA, MARC, LENA]) assert.deepEqual((await ended(u)).map((e) => e.id), [fam]);
+    assert.deepEqual(await ended(ANNA).then((l) => l.some((e) => e.id === anna.personalId)), false);
+    // over a restart, and 400 days
+    await host.stop();
+    await host.start();
+    assert.equal((await ended(MARC)).length, 1);
+    c.clock.add(399 * DAY);
+    await host.tick();
+    assert.equal((await ended(MARC)).length, 1);
+    c.clock.add(2 * DAY);
+    await host.tick();
+    assert.deepEqual(await ended(MARC), []);
   });
 });

@@ -140,11 +140,14 @@ the trash state. The new revision is `baseRev + 1` (1 for a new entry) — the a
   "items": [Item, …],                      // changed entries (tombstones too), by seq, ≤ limit (200, max 500)
   "more": false, "next": 1240,             // more pages: call again with since = next
   "epoch": "q1x…" }                        // 1.8.1: 16 characters without a meaning, another value when the data came back from a backup
+  // "ended": [{ "id", "at" }]                1.8.2: vaults that ended for the caller, ids and time only, kept 400 days
 ```
 
 The app stores `next` of the last page as its new `since`. A vault in `vaults` it does not know yet (just shared with
-the person): `vault=<id>&since=0` for its entries. A vault missing from `vaults` is gone for the caller — drop its
-copy. An entry of a vault in a key change may still use the old `keyRev` (both keys are in the vault).
+the person): `vault=<id>&since=0` for its entries. A vault missing from `vaults` and named in `ended` (1.8.2: deleted, or the caller is no
+member any more) is gone for the caller — drop its copy, but show changes never sent before they go. One missing without
+that (the data came back from a backup older than the vault, a plugin before 1.8.2) stays on the device: readable, with a
+hint, to be taken over into a new vault. An entry of a vault in a key change may still use the old `keyRev` (both keys are in the vault).
 
 ### Notfallzugriff (emergency access)
 
