@@ -2,6 +2,12 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.7
+
+- **Neuer Schlüssel eines Tresors im Portal nur nach Vergleich:** Vorher zeigt die Seite jedes andere freigegebene Gerät mit seiner
+  Sicherheitsnummer und einem leeren Häkchen. Der neue Schlüssel geht genau an diese Geräte. Der Wiederherstellungsschlüssel
+  wird einmal eingegeben oder neu erzeugt.
+
 ## 1.37.6
 
 - **Neuer Tresorschlüssel schließt an den bisherigen an:** Beim Wechsel im Portal entstehen die Umschläge der Geräte so,

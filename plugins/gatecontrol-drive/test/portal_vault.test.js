@@ -196,6 +196,39 @@ test('portal: a vault from „Neu“ (who may open it), only in the menu, a file
         await until('unlock button', () => textOf($2('dp-main')).includes('Tresor gesperrt'));
         click($2('dp-main'), 'Entsperren');
         await until('names in browser 2', () => byText($2('dp-main'), 'span', 'Beleg Oktober.pdf') && navItem($2('dp-nav'), 'Steuer'));
+        // someone left: a new key, only for devices compared here, and with the vault's recovery key
+        await host.gc.db.run('UPDATE vaults SET needs_rotation = 1 WHERE id = ?', [vaults[0].id]);
+        const version = async () => (await a('GET', 'vaults')).json.vaults[0].keyVersion;
+        navItem($('dp-nav'), 'Meine Dateien').click();
+        await until('back again', () => textOf($('dp-crumbs')).replace(/\s+/g, '') === 'MeineDateien');
+        navItem($('dp-nav'), 'Steuer').click();
+        await until('the hint', () => byText($('dp-main'), 'span', 'Schlüssel erneuern'));
+        click($('dp-main'), 'Schlüssel erneuern');
+        const dlg = await until('the devices', () => textOf($('dp-dialog')).includes('Vergleiche ihre Nummern') && $('dp-dialog'));
+        assert.deepEqual(dlg.querySelectorAll('p').filter((p) => p.className === 'dp-safety').map(textOf), [textOf(num2)], 'the other browser only');
+        const go = () => { let b = byText($('dp-dialog'), 'span', 'Erzeugen'); while (b.localName !== 'button') b = b.parentNode; return b; };
+        const box1 = dlg.querySelectorAll('input').find((i) => i.type === 'checkbox');
+        const keyIn = dlg.querySelectorAll('input').find((i) => i.type !== 'checkbox');
+        const typeKey = (x) => { keyIn.value = x; keyIn.dispatchEvent({ type: 'input', target: keyIn }); };
+        assert.ok(textOf(dlg).includes('in den Drive-Einstellungen bei „Sicherheitszahl“'), 'where to find it there');
+        assert.equal(!!box1.checked, false, 'nothing ticked beforehand');
+        assert.equal(go().disabled, true);
+        typeKey(recovery);
+        assert.equal(go().disabled, true, 'the number first');
+        box1.checked = true;
+        box1.dispatchEvent({ type: 'change', target: box1 });
+        typeKey(VC.newRecoveryKey().text);
+        go().click();
+        await until('not this key', () => textOf($('dp-dialog')).includes('passt nicht zu diesem Tresor'));
+        assert.equal(await version(), 1);
+        typeKey(recovery);
+        go().click();
+        await until('the new key', () => textOf($('dp-toast')).includes('Der neue Schlüssel gilt jetzt'));
+        assert.equal(await version(), 2);
+        const rec = (await a('GET', `vaults/${vaults[0].id}/recovery`)).json;
+        assert.equal(rec.recoveryPub, vaults[0].recoveryPub);
+        const tks = await Promise.all(rec.keys.map((k) => VC.unwrapKey(k.wrap, rk.privateKey, rk.publicRaw, vaults[0].id, k.keyVersion)));
+        assert.equal(tks.length, 2, 'the recovery key opens both');
       } finally { w2.stop(); }
     } finally { w1.stop(); }
   });
