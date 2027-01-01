@@ -174,7 +174,9 @@ test('loops: a sure one (A switches X off, B on again, no NUR WENN) is refused; 
   assert.deepEqual([c.loop, c.shared], [null, [{ device: 'Lüfter', chains: ['Lüfter aus', 'Lüfter morgens an'] }]]);
 }));
 
-test('protocol: runs come with the event and after an absence; the brake switches a chain off with why; "Wieder starten"', () => withEdge({}, async (host, calls, state) => {
+test('protocol: runs come with the event and after an absence; the brake switches a chain off with why; "Wieder starten"', (t) => withEdge({}, async (host, calls, state) => {
+  // noon: "today" (runs_today) is counted from local midnight, the runs below are up to an hour old
+  t.mock.timers.enable({ apis: ['Date'], now: new Date().setHours(12, 0, 0, 0) });
   const h = await house(host);
   const def = { version: 2, triggers: [{ kind: 'button', deviceId: h.dev('Taster Flur'), input: 0, event: 'single' }], conditions: { mode: 'all', list: [] }, steps: [{ kind: 'action', resourceId: h.id('Flurlicht'), set: { on: true } }] };
   const id = (await post(host, 'Flur', def)).json.rule.id;
