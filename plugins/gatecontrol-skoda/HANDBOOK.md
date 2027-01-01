@@ -82,7 +82,7 @@ The mileage does not fit the calculated route (detour, stops), or the routing se
 
 ## New in 1.8.1
 
-- **“Lock” not confirmed:** you now also get a notification when the car was already locked according to its last report. Check whether it is really locked. If a rule locks very often, the same notification comes at most every 12 hours.
+- **“Lock” not confirmed:** you now also get a notification when the car was already locked according to its last report. Check whether it is really locked. If a rule locks very often, this notification comes at most every 12 hours. If the car was open according to its last report, it still comes every time.
 
 ## New in 1.8.0
 

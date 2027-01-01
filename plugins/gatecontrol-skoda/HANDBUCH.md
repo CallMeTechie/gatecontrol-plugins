@@ -82,7 +82,7 @@ Der Kilometerstand passt nicht zum berechneten Weg (Umweg, Zwischenstopps), oder
 
 ## Neu in 1.8.1
 
-- **„Verriegeln“ nicht bestätigt:** Du bekommst jetzt auch dann eine Mitteilung, wenn das Auto laut letzter Meldung schon verriegelt war. Sieh dann nach, ob es wirklich zu ist. Verriegelt eine Regel sehr oft, kommt dieselbe Mitteilung höchstens alle 12 Stunden.
+- **„Verriegeln“ nicht bestätigt:** Du bekommst jetzt auch dann eine Mitteilung, wenn das Auto laut letzter Meldung schon verriegelt war. Sieh dann nach, ob es wirklich zu ist. Verriegelt eine Regel sehr oft, kommt diese Mitteilung höchstens alle 12 Stunden. War das Auto laut letzter Meldung offen, kommt sie weiterhin jedes Mal.
 
 ## Neu in 1.8.0
 

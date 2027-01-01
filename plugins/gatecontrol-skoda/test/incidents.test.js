@@ -427,7 +427,7 @@ test('everything but locking: quiet when the last known state was the wanted one
   assert.deepEqual(told(), []);
 }));
 
-test('a rule that locks again and again: one notification, again after 12 hours, a confirmed lock or another last state; a person is told each time', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told, command, restart }) => {
+test('a rule that locks again and again: one notification while the car was last known as locked, again after a confirmed lock or 12 hours; every time while it was open; a person each time', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id, told, command, restart }) => {
   car.lock(true);
   clock.add(20 * MIN);
   await sync();
@@ -460,17 +460,21 @@ test('a rule that locks again and again: one notification, again after 12 hours,
   clock.add(20 * MIN);
   await unheard();
   assert.equal(told().length, 4);
-  // the last known state is another one now
+  await unheard();
+  assert.equal(told().length, 4);
+  clock.add(12 * 60 * MIN);
+  await unheard();
+  assert.equal(told().length, 5, 'after 12 hours');
+  // last known as open: every run, each replaces the one before
   car.lock(false);
   await sync();
   clock.add(20 * MIN);
-  await unheard();
-  await unheard();
-  assert.equal(told().length, 5);
-  assert.match(told()[4].body, /ist nicht bekannt/);
-  clock.add(12 * 60 * MIN);
-  await unheard();
-  assert.equal(told().length, 6);
+  for (let i = 1; i <= 3; i++) {
+    await unheard();
+    assert.equal(told().length, 5 + i);
+  }
+  for (const x of told().slice(5)) assert.match(x.body, /ist nicht bekannt/);
+  assert.equal(new Set(told().map((x) => x.collapseKey)).size, 1);
 }));
 
 test('the vehicle\'s clock a little behind still counts as after the command', scene({ gatecontrol: '1.391.0' }, async ({ host, clock, car, sync, id }) => {

@@ -6,8 +6,9 @@
 
 - **Nicht bestätigtes „Verriegeln“ wird immer gemeldet,** auch wenn das Auto laut letzter Meldung schon verriegelt war: Es kann seitdem von
   Hand geöffnet worden sein. Die Mitteilung sagt „nicht bestätigt“ und bittet nachzusehen. Bei allen anderen Befehlen bleibt es ohne Mitteilung.
-- Verriegelt eine Regel immer wieder, kommt dieselbe Mitteilung höchstens alle 12 Stunden oder nachdem ein „Verriegeln“ bestätigt wurde. Das
-  gilt auch, wenn das Auto laut letzter Meldung offen ist. Wechselt dieser letzte Stand, kommt sie sofort. Im Protokoll der Regel steht jeder Lauf.
+- Verriegelt eine Regel ein laut letzter Meldung verriegeltes Auto immer wieder, kommt diese Mitteilung höchstens alle 12 Stunden, früher nur,
+  wenn das Schloss dazwischen einen Befehl bestätigt hat. Ist das Auto laut letzter Meldung offen oder der Stand unbekannt, kommt sie wie
+  bisher bei jedem Lauf und ersetzt die vorige. Im Protokoll der Regel steht jeder Lauf.
 
 ## 1.8.0
 

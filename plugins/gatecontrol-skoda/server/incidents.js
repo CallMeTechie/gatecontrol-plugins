@@ -20,7 +20,8 @@
 //   - has not told either way after DECIDE_MS                        → 'unknown' ("not confirmed"); when the last known
 //     state is the wanted one all the same (the climate was on already) 'quiet': no notification, nothing is wrong to look at
 //   - but locking (1.8.1): 'unconfirmed', told as well — somebody may have opened the car by hand since that last report.
-//     A rule that locks again and again tells the same once in AGAIN_MS (or after a lock that was confirmed)
+//     A rule that locks again and again tells this once in AGAIN_MS (or after a command the lock confirmed); a car last
+//     known as open stays 'unknown' and is told for every run
 // An older report says nothing about the command: the car may have been opened since. Nor does a later one: somebody may
 // have locked it by hand.
 // A command another plugin ran (a rule, GateControl ≥ 1.391.0: runId) is answered as `pending`, and how it ended is reported
@@ -165,7 +166,7 @@ async function onSynced(gc, accountId, startedAt) {
       if (j === 'gone') { await endSilently(gc, row); continue; }
       if (j === 'confirmed') {
         // an unconfirmed one from now on is news again
-        await run(gc, "UPDATE incidents SET outcome = 'quiet' WHERE vehicle_id = ? AND kind = ? AND outcome IN ('unknown', 'unconfirmed') AND told_at IS NOT NULL", [row.vehicle_id, row.kind]);
+        await run(gc, "UPDATE incidents SET outcome = 'quiet' WHERE vehicle_id = ? AND kind = ? AND outcome = 'unconfirmed' AND told_at IS NOT NULL", [row.vehicle_id, row.kind]);
       }
       if (j === 'confirmed' && row.run_id) await run(gc, "UPDATE incidents SET outcome = 'confirmed', told_at = ? WHERE id = ? AND outcome IS NULL", [Date.now(), row.id]);
       else if (j === 'confirmed') await run(gc, 'DELETE FROM incidents WHERE id = ? AND outcome IS NULL', [row.id]);
@@ -187,9 +188,9 @@ function worthTelling(row, v) {
   return row.action === 'lock' ? 'unconfirmed' : 'quiet';
 }
 
-/** Did a rule's locking end the same way a short while ago? The owners know then. */
+/** Did a rule's locking end 'unconfirmed' a short while ago? The owners know then. Open or unknown ('unknown') is told every time. */
 async function toldBefore(gc, row, outcome, now) {
-  if (!row.automation || row.action !== 'lock') return false;
+  if (!row.automation || outcome !== 'unconfirmed') return false;
   return (await all(gc, "SELECT id FROM incidents WHERE type = 'command' AND automation = 1 AND vehicle_id = ? AND action = 'lock' AND outcome = ? AND at > ? LIMIT 1", [row.vehicle_id, outcome, now - AGAIN_MS])).length > 0;
 }
 
