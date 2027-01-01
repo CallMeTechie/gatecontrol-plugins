@@ -704,7 +704,7 @@ Reconciliations only for people who opened the hub within 30 days. A source the 
 |---|---|---|
 | `todo_changed` | Familie, Mail, Drive, Schule, Alltag | `{ v: 1, upsert: [Item] ≤ 200, remove: [id] ≤ 500 }` → `{ ok, accepted, removed, rejected }` |
 | `notes_bind` | Familie | `{ key, title, kind: 'notes'|'checklists', members, area? }` → `{ ok, notebookId }` |
-| `notes_list` | Familie (with the person) | `{ key, cursor?, since? }` → `{ ok, notes, cursor, removed? }` (≤ 16 KB) |
+| `notes_list` | Familie (with the person) | `{ key, cursor?, since?, parts? }` → `{ ok, notes, cursor, removed? }` (≤ 16 KB); since 1.9.2 long checklists in parts (docs/notes-sources-contract.md) |
 | `note_save` · `note_check` · `note_delete` | Familie | see the contract § 3 |
 | `notes_import` | Familie | the one-time move of the Pinnwand and the packing lists (idempotent per `ref`) |
 | `shopping_bind` · `shopping_put` · `shopping_list` | Familie | 1.4.0: the family's shopping lists live here (see „1.4.0“) |

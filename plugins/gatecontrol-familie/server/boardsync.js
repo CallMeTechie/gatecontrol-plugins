@@ -30,6 +30,10 @@ const PULL_EVERY_MS = 15 * 60000;
 const FULL_EVERY_MS = 24 * 3600000;
 const AVAILABLE_TTL_MS = 60000;
 const IMPORT_CHUNK = 100;
+const IMPORT_BYTES = 256 * 1024; // GateControl takes calls of up to 512 KB
+const IMPORT_CALLS = 600;
+const PARTS_MAX = 50;       // calls for the rest of one long checklist
+const LONG_LIST = 12000;    // bytes of a checklist an older hub cannot answer
 const CALLS_MAX = 60;
 const PAGES_MAX = 30;
 const OVERLAP_MS = 10000;
@@ -90,7 +94,7 @@ class HubError extends Error { constructor(code, field) { super(code); this.code
 
 /** One call of the hub's notes services → its answer; a refusal throws HubError(code), a host error its ERR_*. */
 async function call(gc, budget, service, userId, payload) {
-  if (budget.n >= CALLS_MAX) throw new HubError('budget');
+  if (budget.n >= (budget.max || CALLS_MAX)) throw new HubError('budget');
   budget.n++;
   const res = await gc.services.call({ plugin: HUB, service, ...(userId ? { userId } : {}), payload });
   if (!res || res.ok !== true) throw new HubError((res && res.code) || 'failed', res && res.field);
@@ -100,10 +104,29 @@ async function call(gc, budget, service, userId, payload) {
 const membersKey = (ids) => [...ids].sort((a, b) => a - b).join(',');
 const say = (cfg, k) => (TITLES[cfg.lang] || TITLES.de)[k];
 
+/** → does the hub give long checklists in parts (Notizen ≥ 1.9.2)? */
 async function bindBoth(gc, cfg, budget, ids) {
+  let parts = true;
   for (const key of ['pinnwand', 'packlisten']) {
-    await call(gc, budget, 'notes_bind', null, { key, title: say(cfg, key), kind: key === 'pinnwand' ? 'notes' : 'checklists', members: ids, area: 'private' });
+    const res = await call(gc, budget, 'notes_bind', null, { key, title: say(cfg, key), kind: key === 'pinnwand' ? 'notes' : 'checklists', members: ids, area: 'private' });
+    if (res.parts !== true) parts = false;
   }
+  return parts;
+}
+
+/** A note whose checklist came in parts, with all of it; null: changed or deleted meanwhile (then it comes with the next pull). */
+async function whole(gc, who, key, note) {
+  if (!note || !Number.isSafeInteger(note.checklistNext)) return note;
+  const budget = { n: 0, max: PARTS_MAX };
+  const checklist = [...note.checklist];
+  let next = note.checklistNext;
+  while (Number.isSafeInteger(next) && next === checklist.length) {
+    const res = await call(gc, budget, 'notes_list', who, { key, id: note.id, from: next, parts: true });
+    if (!res.note || res.note.updatedAt !== note.updatedAt || !Array.isArray(res.note.checklist)) return null;
+    checklist.push(...res.note.checklist);
+    next = res.note.checklistNext;
+  }
+  return { ...note, checklist };
 }
 
 /** The person a call is made as: `prefer` when a member, else the first parent, else the first member. */
@@ -121,36 +144,53 @@ async function itemsOf(gc, listId) {
 
 const noteImport = (n) => ({ ref: `board:${n.id}`, text: n.text, color: n.color, pinned: !!n.pinned, expiresAt: n.expires_at || null, authorId: n.author_id || null, createdAt: n.created_at });
 
-/** The move: bind, import every note and checklist, map them. Then mode 'hub'. */
-async function migrate(gc, fam, cfg, now, budget, ids) {
-  await bindBoth(gc, cfg, budget, ids);
-  const notes = await store.all(gc, 'SELECT * FROM board_notes WHERE expires_at IS NULL OR expires_at > ? ORDER BY id', [now]);
+/**
+ * The move: bind, import every note and checklist, map them. Then mode 'hub' — until that Familie's board is the one that counts.
+ * In calls the host takes. The mapping is kept as it goes: when the move breaks off, the next try sends everything again (the hub
+ * knows what it has by its ref, and a fresh hub gets it all), and the run after it brings what was changed (updated_at > synced_at)
+ * or deleted (reconcile) in between.
+ */
+async function migrate(gc, fam, cfg, now, ids) {
+  const budget = { n: 0, max: IMPORT_CALLS };
+  const parts = await bindBoth(gc, cfg, budget, ids);
   const lists = await store.all(gc, 'SELECT * FROM checklists ORDER BY id');
-  const maps = [];
-  for (let i = 0; i < notes.length; i += IMPORT_CHUNK) {
-    const part = notes.slice(i, i + IMPORT_CHUNK);
-    const res = await call(gc, budget, 'notes_import', null, { key: 'pinnwand', notes: part.map(noteImport) });
-    for (const n of part) { const hid = res.ids && res.ids[`board:${n.id}`]; if (Number.isSafeInteger(hid)) maps.push(['note', n.id, hid, n.updated_at]); }
+  // an older hub would take a long list and never be able to give it back: nothing moves until it is updated
+  if (!parts) for (const c of lists) if (Buffer.byteLength(JSON.stringify((await itemsOf(gc, c.id)).map((x) => ({ id: '000.000000', text: x.text, done: !!x.done }))), 'utf8') > LONG_LIST) throw new HubError('hub_too_old');
+  let moved = 0;
+  let part = [];
+  let size = 0;
+  const send = async (kind) => {
+    if (!part.length) return;
+    const res = await call(gc, budget, 'notes_import', null, { key: KEYS[kind], notes: part.map((x) => x.out) });
+    await store.tx(gc, async () => {
+      for (const { out, row } of part) {
+        const hid = res.ids && res.ids[out.ref];
+        if (!Number.isSafeInteger(hid)) continue;
+        await store.run(gc, `INSERT INTO hub_notes (kind, local_id, hub_id, hub_at, synced_at) VALUES (?, ?, ?, 0, ?)
+          ON CONFLICT(kind, local_id) DO UPDATE SET synced_at = CASE WHEN hub_id = excluded.hub_id THEN synced_at ELSE excluded.synced_at END, hub_id = excluded.hub_id`, [kind, row.id, hid, row.updated_at]);
+        moved++;
+      }
+    });
+    part = [];
+    size = 0;
+  };
+  const add = async (kind, row, out) => {
+    const s = Buffer.byteLength(JSON.stringify(out), 'utf8') + 1;
+    if (part.length >= IMPORT_CHUNK || size + s > IMPORT_BYTES) await send(kind);
+    part.push({ row, out });
+    size += s;
+  };
+  for (const n of await store.all(gc, 'SELECT * FROM board_notes WHERE expires_at IS NULL OR expires_at > ? ORDER BY id', [now])) await add('note', n, noteImport(n));
+  await send('note');
+  for (const c of lists) {
+    const items = await itemsOf(gc, c.id);
+    await add('checklist', c, { ref: `checklist:${c.id}`, title: c.title, checklist: items.map((x) => ({ text: x.text, done: !!x.done })), authorId: c.created_by || null, createdAt: c.created_at });
   }
-  for (let i = 0; i < lists.length; i += IMPORT_CHUNK) {
-    const part = lists.slice(i, i + IMPORT_CHUNK);
-    const payload = [];
-    for (const c of part) {
-      const items = await itemsOf(gc, c.id);
-      payload.push({ ref: `checklist:${c.id}`, title: c.title, checklist: items.map((x) => ({ text: x.text, done: !!x.done })), authorId: c.created_by || null, createdAt: c.created_at });
-    }
-    const res = await call(gc, budget, 'notes_import', null, { key: 'packlisten', notes: payload });
-    for (const c of part) { const hid = res.ids && res.ids[`checklist:${c.id}`]; if (Number.isSafeInteger(hid)) maps.push(['checklist', c.id, hid, c.updated_at]); }
-  }
-  await store.tx(gc, async () => {
-    for (const [kind, localId, hubId, at] of maps) {
-      await store.run(gc, `INSERT INTO hub_notes (kind, local_id, hub_id, hub_at, synced_at) VALUES (?, ?, ?, 0, ?)
-        ON CONFLICT(kind, local_id) DO UPDATE SET hub_id = excluded.hub_id, synced_at = excluded.synced_at`, [kind, localId, hubId, at]);
-    }
-  });
+  await send('checklist');
   Object.assign(state.st, { mode: 'hub', members: membersKey(ids), since: {}, rest: {}, pulledAt: 0, fullAt: 0, pending: false, migratedAt: now });
   await save(gc);
-  gc.log.info('board moved to Notizen & Aufgaben', maps.length);
+  gc.log.info('board moved to Notizen & Aufgaben', moved);
+  return budget.n;
 }
 
 /**
@@ -186,10 +226,12 @@ async function pushChanges(gc, fam, now, budget) {
   for (const c of lists) {
     const items = await itemsOf(gc, c.id);
     const payload = { key: 'packlisten', title: c.title, checklist: items.map((x) => ({ ...(x.hub_item ? { id: x.hub_item } : {}), text: x.text, done: !!x.done })) };
-    const res = await saveNote(gc, budget, actor(fam, c.by_user, c.created_by), payload, c.hub_id);
+    const by = actor(fam, c.by_user, c.created_by);
+    const res = await saveNote(gc, budget, by, { ...payload, parts: true }, c.hub_id);
+    const saved = await whole(gc, by, 'packlisten', res.note);
     await store.tx(gc, async () => {
       await store.run(gc, 'UPDATE hub_notes SET hub_id = ?, hub_at = ?, synced_at = ?, dirty = MAX(0, dirty - ?) WHERE kind = ? AND local_id = ?', [res.note.id, res.note.updatedAt || 0, c.updated_at, c.dirty, 'checklist', c.id]);
-      await itemIds(gc, c.id, res.note.checklist);
+      if (saved) await itemIds(gc, c.id, saved.checklist);
     });
     n++;
   }
@@ -346,11 +388,16 @@ async function pull(gc, fam, cfg, now, budget, full) {
     const read = async (since, cursor) => {
       while (pages < PAGES_MAX && budget.n < CALLS_MAX) {
         pages++;
-        const res = await call(gc, budget, 'notes_list', who, { key, ...(since ? { since } : {}), ...(cursor ? { cursor } : {}) });
+        const res = await call(gc, budget, 'notes_list', who, { key, parts: true, ...(since ? { since } : {}), ...(cursor ? { cursor } : {}) });
+        const notes = [];
+        for (const x of Array.isArray(res.notes) ? res.notes : []) {
+          if (!x || !Number.isSafeInteger(x.id)) continue;
+          seen.add(x.id);
+          const note = await whole(gc, who, key, x);
+          if (note) notes.push(note);
+        }
         await store.tx(gc, async () => {
-          for (const note of Array.isArray(res.notes) ? res.notes : []) {
-            if (!note || !Number.isSafeInteger(note.id)) continue;
-            seen.add(note.id);
+          for (const note of notes) {
             // deleted in Familie while the hub answered: the hub hears it with the next run, and here it does not come back
             if (await store.one(gc, 'SELECT 1 AS x FROM hub_gone WHERE kind = ? AND hub_id = ?', [kind, note.id])) continue;
             if (kind === 'note') await applyNote(gc, fam, note); else await applyChecklist(gc, fam, cfg, note);
@@ -416,11 +463,11 @@ async function sync(gc, fam, cfg, now = Date.now(), opts = {}) {
     const budget = { n: 0 };
     try {
       if (st.mode !== 'hub') {
-        await migrate(gc, fam, cfg, now, budget, ids);
+        const calls = await migrate(gc, fam, cfg, now, ids);
         await reconcile(gc);
         await pushChanges(gc, fam, now, budget);
         const pulled = await pull(gc, fam, cfg, now, budget, true);
-        return { migrated: true, pulled, calls: budget.n };
+        return { migrated: true, pulled, calls: calls + budget.n };
       }
       if (st.members !== membersKey(ids)) {
         await bindBoth(gc, cfg, budget, ids);

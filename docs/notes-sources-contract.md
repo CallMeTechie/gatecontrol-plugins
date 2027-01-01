@@ -112,7 +112,7 @@ A *bound notebook* is identified by the calling plugin plus a `key` (`[a-z][a-z0
 | Service | `userId` | Payload | Answer |
 |---|---|---|---|
 | `notes_bind` | none | `{ key, title (≤ 60), kind: 'notes' \| 'checklists', members: [userId…] (1…50), area?: 'private' }` | `{ ok, notebookId }` — creates or updates the notebook; members (the family) may read and write it, nobody else. Call again when the family changes. |
-| `notes_list` | a member | `{ key, cursor?, since? (ms) }` | `{ ok, notes: [Note…], cursor \| null, removed?: [id…] }` — ≤ 16 KB per page (about 30 notes), newest first; with `since`: only notes changed after it plus `removed` ids |
+| `notes_list` | a member | `{ key, cursor?, since? (ms) }` | `{ ok, notes: [Note…], cursor \| null, removed?: [id…] }` — ≤ 16 KB per page (about 30 notes), newest first; with `since`: only notes changed after it plus `removed` ids. Notizen ≥ 1.9.2 (`notes_bind` answers `parts: true`): with `parts: true` a note whose checklist is too long comes with the items that fit and `checklistNext`; the rest with `{ key, id, from, parts: true }` → `{ ok, note \| null }` — take it only when `updatedAt` is the same. `note_save` takes `parts: true` as well |
 | `note_save` | a member | `{ key, id?, title?, text?, color?, pinned?, expiresAt?, due?, checklist?: [{ id?, text, done }] }` | `{ ok, note: Note }` — without `id` a new note; with `id` the given fields change (checklist: the whole list) |
 | `note_check` | a member | `{ key, noteId, itemId, done }` | `{ ok, note: { id, progress } }` |
 | `note_delete` | a member | `{ key, id }` | `{ ok }` |

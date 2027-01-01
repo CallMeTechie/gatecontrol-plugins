@@ -3,6 +3,16 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.33.3
+
+**Umzug von Pinnwand und Packlisten nach „Notizen & Aufgaben“ mit vielen oder sehr langen Packlisten** (Notizen ≥ 1.9.2).
+
+- Der Umzug geht in Aufrufen bis 256 KB. Vorher war ein Aufruf zu groß, GateControl lehnte ihn ab.
+- Eine Packliste, die nicht in eine Antwort passt, holt Familie in Teilen und übernimmt sie nur ganz.
+- Bricht der Umzug ab, gilt weiter Familie. Der nächste Versuch nimmt den Stand von dann: Geändertes, Gelöschtes und Neues.
+- Mit Notizen vor 1.9.2 und einer zu langen Packliste zieht nichts um.
+- Tests gegen das echte Notizen-Plugin in `test/boardmany.test.js`.
+
 ## 1.33.2
 
 **Pinnwand und Packlisten in „Notizen & Aufgaben“:** Eine Änderung, die vor anderen begann und erst nach ihnen gespeichert

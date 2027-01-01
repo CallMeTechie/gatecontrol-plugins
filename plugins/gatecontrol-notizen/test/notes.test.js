@@ -194,6 +194,34 @@ test('Familie: Pinnwand and Packlisten live here and are shown back (notes_* ser
   } finally { await h.close(); clock.set(T0); }
 });
 
+test('a checklist too long for one answer: in parts for an owner that asks so, complete and in order', async () => {
+  const fam = require('./helpers').fakeSource(FAM);
+  const h = await withHost({ sources: [fam] });
+  try {
+    const bound = await svc(h, 'notes_bind', null, { key: 'packlisten', title: 'Packlisten', kind: 'checklists', members: [ANNA.id] });
+    assert.equal(bound.parts, true);
+    const items = Array.from({ length: 200 }, (_, k) => ({ text: `${k} `.padEnd(80, 'ü'), done: k % 3 === 0 }));
+    const made = (await svc(h, 'note_save', ANNA, { key: 'packlisten', title: 'Lang', checklist: items, parts: true })).note;
+    const listed = (await svc(h, 'notes_list', ANNA, { key: 'packlisten', parts: true })).notes;
+    assert.deepEqual([listed.length, listed[0].checklistNext, made.checklistNext > 0], [1, made.checklistNext, true]);
+    const all = [...made.checklist];
+    for (let next = made.checklistNext; next != null;) {
+      assert.equal(next, all.length);
+      const { note } = await svc(h, 'notes_list', ANNA, { key: 'packlisten', id: made.id, from: next, parts: true });
+      assert.equal(note.updatedAt, made.updatedAt);
+      all.push(...note.checklist);
+      next = note.checklistNext;
+    }
+    assert.deepEqual(all.map((x) => ({ text: x.text, done: x.done })), items);
+    assert.equal(new Set(all.map((x) => x.id)).size, 200);
+    // a short one is whole, as before; one that is not there; not for strangers
+    const short = (await svc(h, 'note_save', ANNA, { key: 'packlisten', title: 'Kurz', checklist: [{ text: 'a' }], parts: true })).note;
+    assert.equal('checklistNext' in short, false);
+    assert.deepEqual(await svc(h, 'notes_list', ANNA, { key: 'packlisten', id: 999999, parts: true }), { ok: true, note: null });
+    assert.equal((await svc(h, 'notes_list', BOB, { key: 'packlisten', id: made.id, parts: true })).code, 'forbidden');
+  } finally { await h.close(); clock.set(T0); }
+});
+
 test('notes_list stays within 16 KB per page', async () => {
   const fam = require('./helpers').fakeSource(FAM);
   const h = await withHost({ sources: [fam] });

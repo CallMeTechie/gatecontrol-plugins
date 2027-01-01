@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.2
+
+**Lange Packlisten aus Familie:** Passt eine Liste nicht in eine Antwort (16 KB), gibt es sie in Teilen.
+
+- `notes_list` und `note_save` mit `parts: true`: die Punkte, die passen, und `checklistNext`. Den Rest liefert
+  `notes_list { key, id, from, parts: true }`. Ohne `parts` bleibt alles wie bisher. `notes_bind` antwortet `parts: true`.
+- Die Größe einer Seite zählt jetzt in Bytes, Umlaute zählen doppelt.
+- Test in `test/notes.test.js`.
+
 ## 1.9.1
 
 **Einkaufsliste:** Eine Änderung, die vor einem Abgleich begann und erst danach gespeichert war, fehlte auf den anderen

@@ -26,6 +26,7 @@ async function linked(o, fn) {
     nz('config.js').reset();
     nz('people.js').reset();
     let hubHost = null;
+    const x = { onCall: null }; // onCall(call): before the hub hears it; throws → the hub was not reached
     const start = async () => {
       hubHost = await createHost(NZ_DIR, {
         gatecontrol: '1.216.0', users: USERS, license: { required: true, licensed: true, state: 'valid', expiresAt: null },
@@ -33,21 +34,21 @@ async function linked(o, fn) {
       });
       await hubHost.start();
       nz('shopping.js').state.noTimer = true;
-      entry.service = (c) => hubHost.callService(c.name, { caller: c.caller, user: c.user, payload: c.payload });
+      entry.service = async (c) => { if (x.onCall) await x.onCall(c); return hubHost.callService(c.name, { caller: c.caller, user: c.user, payload: c.payload }); };
     };
     if (o.hub !== false) await start();
     const req = (host) => (user) => async (method, p, body, query) => {
       const r = await host.request({ method, path: p, body: body === undefined ? null : body, query: query || {}, user: app(user), lang: 'de' });
       return r;
     };
-    const x = {
+    Object.assign(x, {
       famHost, clock: ctx.clock, admin: ctx.admin, fam: req(famHost), hub: (user) => req(hubHost)(user), hubHost: () => hubHost,
       async both() { if (hubHost && entry.service) await hubHost.tick(); await famHost.tick(); if (hubHost && entry.service) await hubHost.tick(); },
       hubOff() { entry.saved = entry.service; entry.service = null; shopsync.state.hub = null; },
       hubOn() { entry.service = entry.saved; shopsync.state.hub = null; },
       async freshHub() { await hubHost.close(); await start(); shopsync.state.hub = null; },
       hubCalls: () => famHost.serviceCalls.filter((c) => c.plugin === HUB && /^shopping_/.test(c.service)),
-    };
+    });
     try {
       return await fn(x);
     } finally {

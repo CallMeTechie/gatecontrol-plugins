@@ -237,6 +237,13 @@ test('a change in the hub that began before others and was stored after them com
   assert.equal((await syncBoard(host, { pull: true })).pulled, 0, 'nothing comes again and again');
 }));
 
+test('a packing list too long for an older hub: nothing moves, Familie keeps its board', () => run({}, async (host, { as }, hub) => {
+  const { c } = await board(as);
+  for (let k = 0; k < 180; k++) await host.gc.db.run('INSERT INTO checklist_items (checklist_id, text, done, sort, created_at) VALUES (?, ?, 0, ?, ?)', [c.id, `${k} `.padEnd(80, 'x'), k + 10, Date.now()]);
+  assert.equal((await syncBoard(host)).error, 'hub_too_old');
+  assert.deepEqual([(await as(LENA)('GET', '/board')).json.home.home, hub.calls.filter((x) => x.name === 'notes_import').length], ['familie', 0]);
+}));
+
 test('a note deleted in Familie while the hub answers does not come back', async () => {
   let gone = null;
   const hub = fakeHub({ notes: true, answer: async (c) => { if (c.name === 'notes_list' && gone) { const f = gone; gone = null; await f(); } return undefined; } });
