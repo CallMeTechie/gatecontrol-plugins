@@ -1,5 +1,9 @@
-<!-- version: 1.33.3 -->
+<!-- version: 1.33.4 -->
 # Family
+
+## New in 1.33.4
+
+- **Places for rules:** when you delete a place and add a new one, no phone takes the new one for the old one any more, even before it knows about the change. There is nothing to set.
 
 ## New in 1.33.3
 

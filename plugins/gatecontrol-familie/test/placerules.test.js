@@ -298,3 +298,26 @@ test('events: repeats within 60 s and late events run nothing; the 10-minute thr
     assert.equal(presence.EVENT_DEDUPE_MS, MIN);
   });
 });
+
+test('a place that is gone keeps its number: a phone that still reports it starts no rule of a later place', () => {
+  const log = [];
+  return withFamily(ON(log), async (host, { as }) => {
+    const old = await place(as, SCHULE);
+    await agree(as, MARC);
+    assert.equal((await as(ANNA)('DELETE', `/presence/places/${old.id}`)).status, 200);
+    const later = await place(as, HOME);
+    assert.ok(later.id > old.id);
+    await rule(as, { trigger: 'place_enter', placeId: later.id, actions: [QA] });
+    assert.equal((await as(MARC)('POST', `/presence/places/${old.id}/event`, { transition: 'enter' })).status, 404);
+    assert.equal(log.length, 0);
+    assert.equal((await as(MARC)('POST', `/presence/places/${later.id}/event`, { transition: 'enter' })).json.fired, 1);
+    // above every one that was removed, whatever the clock says
+    const real = Date.now;
+    await as(ANNA)('GET', '/presence/places');
+    try {
+      Date.now = () => Date.UTC(1990, 0, 1);
+      const r = await require('../server/store').add(host.gc, 'INSERT INTO rule_places (name, lat, lon, radius) VALUES (?, ?, ?, ?)', ['x', 1, 1, 100]);
+      assert.equal(Number(r.lastInsertRowid), later.id + 1);
+    } finally { Date.now = real; }
+  });
+});
