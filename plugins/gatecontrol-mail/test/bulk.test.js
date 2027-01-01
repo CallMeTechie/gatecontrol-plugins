@@ -118,7 +118,7 @@ test('IMAP: delete into the trash and undo back to where each came from; in the 
   const d1 = (await anna('POST', 'messages/delete', { ids: [ids[0]] })).json;
   const trashed = d1.items[0];
   assert.equal(trashed.folderId, folder('trash').id);
-  const d2 = (await anna('POST', 'messages/delete', { ids: [trashed.id] })).json;
+  const d2 = (await anna('POST', 'messages/delete', { ids: [trashed.id], purge: true })).json;
   assert.deepEqual([d2.purged, d2.undo, d2.items], [[trashed.id], null, []]);
   assert.deepEqual(subjects(c.mail.box('anna@gmx.de', 'Papierkorb')), []);
 }));
@@ -343,6 +343,10 @@ test('Microsoft: move, delete and copy with undo — the new Graph ids from move
     // delete (into deleteditems) + undo
     const d = (await anna('POST', 'messages/delete', { ids: [termin.id] })).json;
     assert.deepEqual(w.inFolder('F-deleteditems'), ['Termin']);
+    // 1.20.4: again — it stays in the trash, nothing is deleted at Microsoft
+    const d2 = (await anna('POST', 'messages/delete', { ids: [termin.id] })).json;
+    assert.deepEqual([d2.error.code, w.inFolder('F-deleteditems')], ['in_trash', ['Termin']]);
+    assert.ok(!w.calls.some((x) => x.method === 'DELETE'));
     assert.equal((await anna('POST', 'messages/undo', { token: d.undo.token })).json.restored, 1);
     assert.deepEqual(w.inFolder('F-deleteditems'), []);
     assert.deepEqual(w.inFolder('F-inbox'), ['Rechnung', 'Termin', 'Vertrag']);
@@ -357,5 +361,9 @@ test('Microsoft: move, delete and copy with undo — the new Graph ids from move
     assert.deepEqual(w.inFolder('F-archive'), []);
     assert.ok(w.calls.some((x) => x.method === 'DELETE'), 'the copy deleted');
     assert.equal((await c.list(ANNA, { folder: String(folder('archive').id) })).items.length, 0);
+    // 1.20.4: chosen in the trash
+    await anna('POST', 'messages/delete', { ids: [termin.id] });
+    const p = (await anna('POST', 'messages/delete', { ids: [termin.id], purge: true })).json;
+    assert.deepEqual([p.purged, w.inFolder('F-deleteditems')], [[termin.id], []]);
   });
 });

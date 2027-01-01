@@ -1,4 +1,4 @@
-<!-- version: 1.20.3 -->
+<!-- version: 1.20.4 -->
 # Mail
 
 ## Was das Plugin kann
@@ -55,7 +55,7 @@ Die Zugangsdaten werden verschlüsselt gespeichert. Die erste Synchronisierung h
 
 - **Mehrere Mails auf einmal:** In der App lange auf eine Mail drücken, im Portal das Kästchen vor der Mail anklicken (Umschalt-Klick wählt einen Bereich). Dann gelten Archivieren, Löschen, Verschieben, Kopieren, Gelesen/Ungelesen, Markieren und Spam für alle ausgewählten. **„Alle N auswählen“** nimmt jede Mail des Ordners, auch die noch nicht geladenen (bis 2000). Danach holt **„Rückgängig“** im Hinweis unten alles zurück – zwei Minuten lang.
 - **Verschieben und Kopieren** in einen Ordner desselben Kontos; zuletzt benutzte Ordner stehen oben. In Ordner anderer Konten kopieren kommt später.
-- **Löschen:** Die Mails kommen in den Papierkorb. Mit **„Vor dem Löschen fragen“** (Einstellungen) fragt Mail vorher, sonst gibt es „Rückgängig“. Im Papierkorb wird endgültig gelöscht – das fragt Mail immer.
+- **Löschen:** Die Mails kommen in den Papierkorb. Mit **„Vor dem Löschen fragen“** (Einstellungen) fragt Mail vorher, sonst gibt es „Rückgängig“. Im Papierkorb wird endgültig gelöscht – das fragt Mail immer. Hat ein Konto keinen Papierkorb, löscht Mail nichts und sagt es.
 - **Wischen / Schnellaktionen:** In den Einstellungen für jede Richtung eine von sieben Aktionen: Archivieren, Löschen, Gelesen/Ungelesen, Markieren, Verschieben, In Spam oder Nichts. Das gilt für alle deine Geräte; ältere Apps zeigen die drei neuen Aktionen als „Nichts“.
 - **Relevant / Sonstige:** Newsletter und automatische Mails landen meist in „Sonstige“, Mails von Leuten, denen du schreibst, in „Relevant“. Ordnest du einen Absender um, merkt sich Mail das.
 - **Unterhaltungen und Filter:** Mit „Mit Anhang“ (oder in Relevant/Sonstige) steht eine Unterhaltung mit ihrer neuesten Mail, die zum Filter passt.
@@ -110,6 +110,12 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.20.4
+
+- **Löschen legt Mails zuverlässig in den Papierkorb**, auch viele auf einmal und mit ganzen Unterhaltungen. Endgültig gelöscht wird nur, was du im Papierkorb auswählst. Ältere Apps lassen Mails im Papierkorb liegen: Aktualisiere dann die App oder öffne Mail im Browser.
+- **Konto ohne Papierkorb:** Mail löscht dann nichts und sagt es dir. Lege beim Anbieter auf oberster Ebene einen Ordner „Papierkorb“ an, Mail findet ihn beim nächsten Löschen. Das gilt auch, wenn es zwei gleich gute Ordner gibt, etwa „Trash“ und „Papierkorb“: Dann wählt Mail keinen.
+- **„Rückgängig“ nach Kopieren** entfernt nur, was sicher die Kopie ist.
 
 ## Neu in 1.20.3
 

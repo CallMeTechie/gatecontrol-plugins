@@ -42,7 +42,7 @@ class FakeMail {
     const boxes = new Map();
     // a folder's use '\\Noselect': listed, but no mailbox of its own (a parent only); o.delimiter: '/' unless given (null: none)
     const mk = (p, use) => boxes.set(p, {
-      path: p, specialUse: use && use !== '\\Noselect' ? use : null, flags: use === '\\Noselect' ? ['\\Noselect'] : [],
+      path: p, specialUse: use && use !== '\\Noselect' ? use : null, flags: use ? [use] : [], guess: null,
       uidValidity: 7, uidNext: 1, modseq: o.condstore ? 1 : null, msgs: new Map(),
     });
     mk('INBOX', '\\Inbox');
@@ -139,7 +139,7 @@ class FakeMail {
           list: async () => [...l.boxes.values()].map((b) => {
             const d = l.delimiter;
             const i = d ? b.path.lastIndexOf(d) : -1;
-            return { path: b.path, name: i >= 0 ? b.path.slice(i + d.length) : b.path, delimiter: d, parent: i > 0 ? b.path.slice(0, i) : null, specialUse: b.specialUse, flags: b.flags, subscribed: true };
+            return { path: b.path, name: i >= 0 ? b.path.slice(i + d.length) : b.path, delimiter: d, parent: i > 0 ? b.path.slice(0, i) : null, specialUse: b.specialUse || b.guess, flags: b.flags, subscribed: true };
           }),
           status: async (p) => { const b = l.boxes.get(p); return { messages: b.msgs.size, uidNext: b.uidNext, uidValidity: b.uidValidity }; },
           open: async (p) => {

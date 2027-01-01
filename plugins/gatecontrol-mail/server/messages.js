@@ -14,6 +14,7 @@ const mailstore = require('./mailstore');
 const classify = require('./classify');
 const push = require('./push');
 const undo = require('./undo');
+const { t: words } = require('./text');
 const searchIndex = require('./search');
 const { fail, posInt, parse, clip } = require('./util');
 
@@ -719,27 +720,58 @@ async function archive(gc, userId, b) {
   return moveTo(gc, userId, rows, (a) => folderOfRole(gc, a.id, ['archive', 'all']), 'archive');
 }
 
-/** POST messages/delete { ids | all…, threads? } — into the trash; what is in the trash (or without one) goes for good. */
+/** An error's words in both languages: apps that do not know its code show them. */
+const hintOf = (key) => ({ de: words('de', key), en: words('en', key) });
+
+/** The trash of account `a`; not known: its folders are read again once. None: refused, nothing is ever deleted for good instead (1.20.4). */
+async function trashOf(gc, a) {
+  const have = await folderOfRole(gc, a.id, ['trash']);
+  if (have) return have;
+  await engine.relist(gc, a);
+  const now = await folderOfRole(gc, a.id, ['trash']);
+  if (!now) throw fail('no_trash', { accountId: a.id, hint: hintOf('error.no_trash') });
+  return now;
+}
+
+/**
+ * POST messages/delete { ids | all…, threads?, purge? } — into the trash. What lies there already goes for good only when the call says
+ * that the person chose it there (1.20.4): `purge: true` (then nothing else of the call is touched), or the trash folder itself as the
+ * range (`all: true`, `folder`). Otherwise it stays (`kept` of the answer): an app that does not know the field may name a mail a second
+ * time (the next part of a selection with its conversations, the button pressed again, an old list on another device).
+ */
 async function remove(gc, userId, b) {
+  const purge = b && b.purge;
+  if (purge !== undefined && typeof purge !== 'boolean') throw fail('invalid', { field: 'purge' });
   const rows = await selection(gc, userId, b);
   const t = touch(rows);
   const moved = [];
   const purged = [];
+  const kept = [];
   const entries = [];
+  // the accounts and their trash first: without one nothing of the call is done
+  const work = [];
   for (const [accountId, list] of byAccount(rows)) {
     const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [accountId]);
-    const trash = await folderOfRole(gc, a.id, ['trash']);
-    const inTrash = trash ? list.filter((m) => m.folder_id === trash.id) : list;
-    const rest = trash ? list.filter((m) => m.folder_id !== trash.id) : [];
-    if (inTrash.length) { await engine.destroy(gc, a, inTrash); purged.push(...inTrash.map((m) => m.id)); }
+    work.push({ a, list, to: await trashOf(gc, a) });
+  }
+  for (const { a, list, to } of work) {
+    const inTrash = list.filter((m) => m.folder_id === to.id);
+    const rest = purge === true ? [] : list.filter((m) => m.folder_id !== to.id);
+    const chosen = purge === true || (purge === undefined && b.all === true && posInt(b.folder) === to.id);
+    const gone = new Set(chosen && inTrash.length ? await engine.destroy(gc, a, inTrash) : []);
+    purged.push(...gone);
+    kept.push(...inTrash.filter((m) => !gone.has(m.id)).map((m) => m.id));
     if (rest.length) {
-      const done = await engine.move(gc, a, rest, trash);
+      const done = await engine.move(gc, a, rest, to);
       moved.push(...done.filter((d) => d.kept).map((d) => d.id));
-      entries.push(...undoEntries(a, rest, trash, done));
-      t.get(accountId).add(trash.id);
+      entries.push(...undoEntries(a, rest, to, done));
+      t.get(a.id).add(to.id);
     }
   }
-  return answer(gc, userId, moved, t, rows, { undo: await undo.keep(gc, userId, 'delete', entries), purged });
+  // nothing but mail that is in the trash already, from an app that does not know the field: it says what to do
+  if (purge === undefined && kept.length && !purged.length && !entries.length) throw fail('in_trash', { hint: hintOf('error.in_trash') });
+  const done = purge === true ? rows.filter((m) => purged.includes(m.id)) : rows;
+  return answer(gc, userId, [...moved, ...kept], t, done, { undo: await undo.keep(gc, userId, 'delete', entries), purged, kept });
 }
 
 /** POST messages/junk { ids | all…, threads? } */

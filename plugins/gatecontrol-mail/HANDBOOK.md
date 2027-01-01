@@ -1,4 +1,4 @@
-<!-- version: 1.20.3 -->
+<!-- version: 1.20.4 -->
 # Mail
 
 ## What the plugin does
@@ -56,7 +56,7 @@ Credentials are stored encrypted. The first sync fetches the newest mail first.
 
 - **Several mails at once:** in the app press and hold a mail, in the portal click the box in front of it (Shift-click picks a range). Archive, delete, move, copy, read/unread, flag and spam then apply to all selected ones. **“Select all N”** takes every mail of the folder, including the ones not loaded yet (up to 2000). Afterwards **“Undo”** in the note at the bottom brings everything back – for two minutes.
 - **Move and copy** into a folder of the same account; folders used last are on top. Copying into folders of other accounts comes later.
-- **Delete:** the mails go to the trash. With **“Ask before deleting”** (settings) Mail asks first, otherwise there is “Undo”. In the trash they are deleted for good – Mail always asks then.
+- **Delete:** the mails go to the trash. With **“Ask before deleting”** (settings) Mail asks first, otherwise there is “Undo”. In the trash they are deleted for good – Mail always asks then. If an account has no trash, Mail deletes nothing and says so.
 - **Swipe / quick actions:** in the settings one of seven actions per direction: archive, delete, read/unread, flag, move, to spam or nothing. It applies to all your devices; older apps show the three new actions as “nothing”.
 - **Relevant / Other:** newsletters and automatic mail usually go to “Other”, mail from people you write to goes to “Relevant”. When you move a sender, Mail remembers it.
 - **Conversations and filters:** with “With attachment” (or in Relevant/Other) a conversation shows with its newest mail that matches the filter.
@@ -110,6 +110,12 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.20.4
+
+- **Deleting reliably puts mail in the trash**, also many at once and with whole conversations. Only what you pick in the trash is deleted for good. Older apps leave mail in the trash: update the app then, or open Mail in the browser.
+- **An account without a trash:** Mail then deletes nothing and tells you. Create a folder “Trash” on the top level at your provider and Mail finds it the next time you delete. The same goes for two equally good folders, such as “Trash” and “Papierkorb”: Mail then picks neither.
+- **“Undo” after copying** only removes what is certainly the copy.
 
 ## New in 1.20.3
 

@@ -23,14 +23,39 @@ const NAME_ROLE = [
   [/^inbox$/i, 'inbox'], [/^(sent|gesendet|sent items|gesendete (objekte|elemente))$/i, 'sent'], [/^(drafts|entw(ü|ue)rfe)$/i, 'drafts'],
   [/^(archive|archiv)$/i, 'archive'], [/^(junk|spam|junk-e-mail|unerw(ü|ue)nscht)$/i, 'junk'], [/^(trash|papierkorb|gel(ö|oe)schte (objekte|elemente)|deleted items)$/i, 'trash'],
 ];
+// 1.20.4: only when no folder has one of the names above
+const MORE_ROLE = [[/^(gel(ö|oe)scht(e (nachrichten|mails|e-mails))?|deleted( (messages|objects|mails?))?)$/i, 'trash']];
 
-/** The role of a listed folder (special-use flag, else the usual names). */
+/**
+ * What a listed folder may be → { role, rank } or null: 0 the server marks it itself (LIST flags — gc.mail's `specialUse` is a guess
+ * by the name on servers without marks), 1 a usual name, 2 another name or that guess. Names count on top or right below INBOX only:
+ * „Projekte/Deleted“ is the person's own folder.
+ */
 function roleOf(x) {
-  if (x.specialUse && ROLE[x.specialUse]) return ROLE[x.specialUse];
-  if (String(x.path).toUpperCase() === 'INBOX') return 'inbox';
-  const name = String(x.name || x.path || '').split(x.delimiter || '/').pop();
-  for (const [re, role] of NAME_ROLE) if (re.test(name)) return role;
-  return null;
+  if (String(x.path).toUpperCase() === 'INBOX') return { role: 'inbox', rank: 0 };
+  const marked = (x.flags || []).map((f) => Object.keys(ROLE).find((k) => k.toLowerCase() === String(f).toLowerCase())).find(Boolean);
+  if (marked) return { role: ROLE[marked], rank: 0 };
+  const parent = parentPathOf(x);
+  if (parent && parent.toUpperCase() !== 'INBOX') return null;
+  // „INBOX.Trash“ of a server that names no delimiter too; an ö may come as o and two dots
+  const name = String(x.name || x.path || '').split(x.delimiter || '/').pop().replace(/^INBOX[./]/i, '').normalize('NFC').trim();
+  for (const [re, role] of NAME_ROLE) if (re.test(name)) return { role, rank: 1 };
+  for (const [re, role] of MORE_ROLE) if (re.test(name)) return { role, rank: 2 };
+  return x.specialUse && ROLE[x.specialUse] ? { role: ROLE[x.specialUse], rank: 2 } : null;
+}
+
+/**
+ * One folder per role (1.20.4, whatever the order of the list): the best rank; of several equal ones the folder that has the role
+ * already, else none — the person's mail never goes into a folder picked by chance.
+ */
+function giveRoles(keep, rows) {
+  for (const role of new Set(keep.map((k) => k.role).filter(Boolean))) {
+    const all = keep.filter((k) => k.role === role);
+    const best = Math.min(...all.map((k) => k.rank));
+    const first = all.filter((k) => k.rank === best);
+    const one = first.length === 1 ? first[0] : first.find((k) => rows.some((r) => r.path === k.path && r.role === role));
+    for (const k of all) if (k !== one) k.role = null;
+  }
 }
 
 /**
@@ -70,10 +95,10 @@ async function syncFolders(gc, a, s, now) {
   for (const x of listed) {
     if (!x || typeof x.path !== 'string') continue;
     if ((x.flags || []).some((fl) => /^\\(Noselect|NonExistent)$/i.test(fl))) continue;
-    const role = roleOf(x);
+    const { role, rank } = roleOf(x) || { role: null, rank: 9 };
     // Gmail's "All Mail" is kept (archiving moves there) but never synced or listed; "Flagged" / "Important" are views
     if (x.specialUse && SKIP_USE.has(x.specialUse) && role !== 'inbox' && role !== 'all') { keep.push({ path: x.path, skip: true, role }); continue; }
-    keep.push({ path: x.path, name: line(x.name || x.path.split(x.delimiter || '/').pop()) || x.path, delim: x.delimiter || '/', role, parent: parentPathOf(x) });
+    keep.push({ path: x.path, name: line(x.name || x.path.split(x.delimiter || '/').pop()) || x.path, delim: x.delimiter || '/', role, rank, parent: parentPathOf(x) });
   }
   const rows = await store.all(gc, 'SELECT * FROM folders WHERE account_id = ?', [a.id]);
   // at most FOLDERS_MAX (like Microsoft): the well-known ones first, then the ones known from before (no folder comes
@@ -89,12 +114,9 @@ async function syncFolders(gc, a, s, now) {
     keep = keep.filter((k) => !out.has(k));
   }
   mailstore.folderHint(gc, a.id, all.length - over, over, 0);
-  // one folder per role: the special-use one wins over a name match
-  const taken = new Set();
+  giveRoles(keep.filter((k) => !k.skip), rows);
   for (const k of keep) {
     if (k.skip) continue;
-    if (k.role && taken.has(k.role)) k.role = null;
-    if (k.role) taken.add(k.role);
     const have = rows.find((r) => r.path === k.path);
     if (have) {
       if (have.role !== k.role || have.name !== k.name) await store.run(gc, 'UPDATE folders SET role = ?, name = ? WHERE id = ?', [k.role, k.name, have.id]);

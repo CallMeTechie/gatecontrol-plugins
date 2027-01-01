@@ -810,7 +810,7 @@
     else if (kind === 'junk') go('messages/junk', null, 'p.b.junked');
     else if (kind === 'read') go('messages/flags', { unread: !items.some(function (m) { return m.unread; }) }, 'p.b.marked');
     else if (kind === 'flag') go('messages/flags', { flagged: items.some(function (m) { return !m.flagged; }) || !items.length }, 'p.b.marked');
-    else if (kind === 'delete') confirmDelete(n, inTrashView(), function () { go('messages/delete', null, 'p.b.deleted'); });
+    else if (kind === 'delete') { var gone = inTrashView(); confirmDelete(n, gone, function () { go('messages/delete', { purge: gone }, 'p.b.deleted'); }); }
     else if (kind === 'move' || kind === 'copy') {
       var accId = selAccount();
       folderPicker({ mode: kind, accountId: accId, n: n, current: S.folderId || (S.view === 'box' ? inboxOf(accId) : null), onPick: function (mode, f) {
@@ -826,7 +826,7 @@
     };
     var f = folderOf(m.folderId);
     if (kind === 'archive') go('messages/archive', null, 'p.b.archived');
-    else if (kind === 'delete') confirmDelete(1, !!(f && f.role === 'trash'), function () { go('messages/delete', null, 'p.b.deleted'); });
+    else if (kind === 'delete') { var inTrash = !!(f && f.role === 'trash'); confirmDelete(1, inTrash, function () { go('messages/delete', { purge: inTrash }, 'p.b.deleted'); }); }
     else folderPicker({ mode: kind, accountId: m.accountId, n: 1, current: m.folderId, onPick: function (mode, to) {
       go(mode === 'copy' ? 'messages/copy' : 'messages/move', { folderId: to.id }, mode === 'copy' ? 'p.b.copied' : 'p.b.moved', roleName(to));
     } });

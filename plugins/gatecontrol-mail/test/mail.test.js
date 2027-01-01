@@ -12,7 +12,7 @@ const PUBLISHER_ID = 'b2f917a9-e0eb-45b9-9e5f-14c283aa51e9';
 
 test('plugin.json: GateControl 1.219.0, mail with dav, images, Drive, Familie and Alltag services, the app tab', () => {
   const m = JSON.parse(fs.readFileSync(path.join(DIR, 'plugin.json'), 'utf8'));
-  assert.equal(m.version, '1.20.3');
+  assert.equal(m.version, '1.20.4');
   // 1.6.0: calendar_list and calendar_add for Drive; 1.7.0: tofile_count (test/services.test.js)
   for (const s of ['new_draft', 'calendar_list', 'calendar_add', 'tofile_count']) assert.ok(m.services.provides[s].label.de && m.services.provides[s].label.en, s);
   assert.equal(m.services.provides.tofile_count.maxPerHour, 3600);
@@ -186,7 +186,7 @@ test('reading: the sanitized body, pictures only on request (proxy), trackers, a
   assert.equal(c.mail.box('anna@gmx.de', 'Archiv').msgs.size, 1);
   const d1 = (await c.as(ANNA)('POST', 'messages/delete', { ids: [s.id] })).json;
   assert.equal(c.mail.box('anna@gmx.de', 'Papierkorb').msgs.size, 1);
-  await c.as(ANNA)('POST', 'messages/delete', { ids: [d1.items[0].id] });
+  await c.as(ANNA)('POST', 'messages/delete', { ids: [d1.items[0].id], purge: true });
   assert.equal(c.mail.box('anna@gmx.de', 'Papierkorb').msgs.size, 0);
   assert.equal((await c.as(ANNA)('GET', `messages/${s.id}`)).status, 404);
   void acc;
