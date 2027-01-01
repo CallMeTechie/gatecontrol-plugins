@@ -2,6 +2,11 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.21.1
+
+Die Weboberfläche zeigt den Hinweis, wenn ein Konto keinen oder keinen eindeutigen Papierkorb hat (`errText` in `ui/portal.js` nimmt
+Hinweise als `{ de, en }` in der Sprache der Oberfläche).
+
 ## 1.21.0
 
 Live-Suche: Treffer schon beim Tippen (`server/live.js`, `server/words.js`, `ui/find.js`).
