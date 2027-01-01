@@ -293,3 +293,19 @@ test('portal 1.20.0: unread mail with the dot in front („Ungelesen“ for scre
     assert.equal(dot(SUBJECTS[0]).getAttribute('aria-label'), 'Ungelesen');
   } finally { p.stop(); }
 }));
+
+test('portal 1.21.1: an account without a trash: the refusal in words', () => withMail({}, async (host, c) => {
+  c.mail.login('anna@gmx.de', 'geheim-123', { folders: { Gesendet: '\\Sent' } });
+  c.mail.mail('anna@gmx.de', 'INBOX', { subject: 'Bleibt', text: 'x' });
+  await c.addGmx(ANNA);
+  await c.tick();
+  const p = portal(host, ANNA);
+  try {
+    await until('the list', () => p.rows().length === 1);
+    click(p.box('Bleibt'));
+    click(p.byLabel('Löschen', await until('bar', () => p.byLabel('Aktionen für die ausgewählten Mails'))));
+    await until('the words', () => p.text('mp-toast').includes('keinen Papierkorb'));
+    assert.ok(!/object|no_trash/.test(p.text('mp-toast')), p.text('mp-toast'));
+    assert.equal(c.mail.box('anna@gmx.de', 'INBOX').msgs.size, 1);
+  } finally { p.stop(); }
+}));

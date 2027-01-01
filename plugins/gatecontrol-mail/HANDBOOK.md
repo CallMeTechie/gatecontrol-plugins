@@ -1,4 +1,4 @@
-<!-- version: 1.21.0 -->
+<!-- version: 1.21.1 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.21.1
+
+- **Account without a clear trash:** in the browser, deleting now says what to do.
 
 ## New in 1.21.0
 
