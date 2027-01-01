@@ -105,10 +105,29 @@ function groupsOf(text) {
   return words.split(text).map((w) => ({ word: w, forms: words.formsOf(w), who: false }));
 }
 
-/** Never more forms than a statement has room for: the first form of every group, then the others. */
+/**
+ * ?f=<JSON { words: [[one of these, …], …], from: [one of these, …] }> — filters with a choice (aisearch.js makes them, the person
+ * changes them) → groups; `from`: in the sender or the subject.
+ */
+function filterGroups(json) {
+  let f;
+  try { f = JSON.parse(json); } catch { f = null; }
+  const list = (v, max) => Array.isArray(v) && v.length <= max && v.every((w) => typeof w === 'string' && w.length <= 80);
+  if (!f || typeof f !== 'object' || !Array.isArray(f.words || []) || (f.words || []).length > 8 || !(f.words || []).every((g) => list(g, 8)) || !list(f.from || [], 8)) throw fail('invalid', { field: 'f' });
+  const group = (choice, who) => {
+    // each choice stays one piece of text, its blanks included
+    const texts = [...new Set(choice.map((w) => words.split(`"${w.replace(/["„“”]/g, ' ').trim()}"`)[0]).filter((w) => w && [...w].length >= 2))];
+    return { word: texts[0], forms: texts.flatMap((w) => words.formsOf(w)), texts, who };
+  };
+  return [...(f.words || []).map((g) => group(g, false)), group(f.from || [], true)].filter((g) => g.forms.length);
+}
+
+/** Never more forms than a statement has room for: one of every group in turn, until it is full. */
 function fit(groups) {
+  const take = groups.map(() => 1);
   let room = SPARE - groups.length;
-  return groups.map((g) => { const more = Math.max(0, Math.min(g.forms.length - 1, room)); room -= more; return { ...g, forms: g.forms.slice(0, 1 + more) }; });
+  for (let k = 1; room > 0 && groups.some((g) => g.forms.length > k); k++) groups.forEach((g, i) => { if (g.forms.length > k && room > 0) { take[i]++; room--; } });
+  return groups.map((g, i) => ({ ...g, forms: g.forms.slice(0, take[i]) }));
 }
 
 // the recipients without the keys of their JSON: else „mail“ finds the word email of every row
@@ -184,14 +203,21 @@ async function scan(gc, userId, acc, q, groups, at, part, state, o) {
   }
 }
 
+/** The entries of several lists, one of each in turn (a limit then cuts every list, not the last ones away). */
+function inTurn(lists) {
+  const out = [];
+  for (let i = 0; lists.some((l) => l.length > i); i++) for (const l of lists) if (l.length > i) out.push(l[i]);
+  return out;
+}
+
 /** Can the index answer for a group: every form of it has the three characters of a trigram („mü“ is also „mue“). */
 const indexable = (g) => g.forms.every((f) => f.length >= searchIndex.MIN_CHARS);
 
 /** What the full-text index finds; a word below three characters is looked up in the mails the other words found. */
 async function byIndex(gc, acc, q, groups, at) {
-  const long = groups.filter(indexable).map((g) => ({ ...g, list: g.forms.flatMap((f) => words.phrasesOf(f)) }));
+  const long = groups.filter(indexable).map((g) => ({ ...g, list: inTurn(g.forms.map((f) => words.phrasesOf(f))) }));
   const short = groups.filter((g) => !indexable(g));
-  const match = long.map((g) => `(${g.list.slice(0, 2 * words.PHRASES_MAX).map((s) => {
+  const match = long.map((g) => `(${g.list.slice(0, 4 * words.PHRASES_MAX).map((s) => {
     const cols = g.who ? '{subject sender} : ' : KEYS.includes(s) ? '{subject sender snippet body} : ' : '';
     return `${cols}${searchIndex.matchOf(s)}`;
   }).join(' OR ')})`).join(' AND ');
@@ -269,7 +295,7 @@ async function local(gc, userId, acc, q, groups, at, stage, o) {
 async function remote(gc, userId, acc, q, groups, o) {
   if (!farAllowed(userId)) return { ids: [], how: 'limited' };
   // a mail server knows „ü“ and „u“ as two letters: the word as typed and a few other spellings
-  const list = groups.filter((g) => !g.who).map((g) => [...new Set([g.word, ...g.forms.map((f) => words.phrasesOf(f)[0]), ...words.phrasesOf(g.forms[0])])].slice(0, SPELLINGS));
+  const list = groups.filter((g) => !g.who).map((g) => [...new Set([...(g.texts || [g.word]), ...g.forms.map((f) => words.phrasesOf(f)[0]), ...words.phrasesOf(g.forms[0])])].slice(0, SPELLINGS));
   let how = 'done';
   const ids = new Set();
   let timer;
@@ -283,11 +309,14 @@ async function remote(gc, userId, acc, q, groups, o) {
 }
 
 /** The mails `ids` that pass the filters, newest first. */
-async function within(gc, acc, q, ids) {
+async function within(gc, acc, q, groups, ids) {
   const out = [];
-  for (const part of store.chunks(ids, 50)) {
+  for (const part of store.chunks(ids, 30)) {
     const s = scope(acc, q, null);
-    out.push(...await store.all(gc, `SELECT m.id, m.date FROM messages m CROSS JOIN folders f ON f.id = m.folder_id WHERE m.id IN (${store.marks(part.length)}) AND ${s.where.join(' AND ')}`, [...part, ...s.args]));
+    const p = patterns(groups.filter((g) => g.who));
+    const who = p.names.map((n) => ` AND ${holds(WHO, n)}`).join('');
+    out.push(...await store.all(gc, `${p.sql ? `WITH ${p.sql} ` : ''}SELECT m.id, m.date FROM messages m CROSS JOIN folders f ON f.id = m.folder_id${p.sql ? ' CROSS JOIN p' : ''}
+      WHERE m.id IN (${store.marks(part.length)}) AND ${s.where.join(' AND ')}${who}`, [...p.args, ...part, ...s.args]));
   }
   return out.sort(byDate).slice(0, FAR_ITEMS);
 }
@@ -302,23 +331,26 @@ async function search(gc, userId, q) {
   const sid = q.sid == null || q.sid === '' ? '-' : String(q.sid);
   if (!/^[\w-]{1,40}$/.test(sid)) throw fail('invalid', { field: 'sid' });
   const text = String(q.q || '').slice(0, 200).trim();
-  if (text ? [...text].length < 2 : !q.from) throw fail('invalid', { field: 'q' });
+  const chosen = q.f == null || q.f === '' ? null : filterGroups(String(q.f).slice(0, 8000));
+  const narrowed = chosen && (chosen.length || q.after || q.before || on(q.attachments) || on(q.unread) || on(q.flagged));
+  if (chosen ? !narrowed : text ? [...text].length < 2 : !q.from) throw fail('invalid', { field: 'q' });
   const box = q.box == null || q.box === '' || q.box === 'all' ? 'all' : posInt(q.box);
   if (!box) throw fail('invalid', { field: 'box' });
   const all = await store.all(gc, 'SELECT * FROM accounts WHERE user_id = ? ORDER BY id', [userId]);
   const acc = box === 'all' ? all : all.filter((a) => a.id === box);
   const at = cursorArg(q.cursor);
   const filter = { from: q.from ? String(q.from) : null, after: dateArg(q.after), before: dateArg(q.before), attachments: on(q.attachments), unread: on(q.unread), flagged: on(q.flagged) };
-  const groups = fit(groupsOf(text));
+  const groups = fit(chosen || groupsOf(text));
   // nothing but quotes typed: no word yet
-  if (!acc.length || (text && !groups.length)) return { items: [], next: null, stage, more: null, far: stage === 'far' ? 'done' : null, index: { state: 'off' } };
-  const what = JSON.stringify([text, box, filter]);
+  if (!acc.length || (text && !chosen && !groups.length)) return { items: [], next: null, stage, more: null, far: stage === 'far' ? 'done' : null, index: { state: 'off' } };
+  const what = JSON.stringify([text, q.f || null, box, filter]);
   if (stage === 'quick') typedOn(userId, sid, what);
   return inLane(stage === 'far' ? 'far' : 'own', userId, sid, what, async (stale) => {
     const o = { stale, until: Date.now() + limits.budgetMs };
     if (stage === 'far') {
-      const r = groups.length ? await remote(gc, userId, acc, filter, groups, o) : { ids: [], how: 'done' };
-      return { items: await itemsOf(gc, await within(gc, acc, filter, r.ids), groups), next: null, stage, more: null, far: r.how, index: { state: (await searchIndex.view(gc)).state } };
+      // only a sender, a period or a mark: nothing to ask a mail server for
+      const r = groups.some((g) => !g.who) ? await remote(gc, userId, acc, filter, groups, o) : { ids: [], how: null };
+      return { items: await itemsOf(gc, await within(gc, acc, filter, groups, r.ids), groups), next: null, stage, more: null, far: r.how, index: { state: (await searchIndex.view(gc)).state } };
     }
     const r = await local(gc, userId, acc, filter, groups, at, stage, o);
     return { items: await itemsOf(gc, r.page, groups), next: r.next, stage, more: r.more, far: null, index: { state: r.state } };

@@ -40,6 +40,8 @@ const STATUS = {
   busy: 409,
   // the live search (live.js): the person typed on, a newer request of the same window took the place of this one
   superseded: 409,
+  // aisearch.js: no filter came out of the sentence
+  nothing_understood: 409,
   // calendars and contacts (1.2.0)
   feature_off: 403,
   read_only: 409,

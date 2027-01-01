@@ -7,7 +7,8 @@
 //   retentionMonths  1 | 3 | 6 | 12 | 24 | 0 = everything (12)   mails kept on the server; older ones load on opening
 //   attachments      'on_demand' | 'always' (up to 10 MB)          attachments cached on arrival or when opened
 //   quotaGB          1 … 100 (5)           per person: bodies + cached attachments
-//   ai               { bar, sort, autoFile, blockBusiness }       (true, true, true, false)
+//   ai               { bar, sort, autoFile, blockBusiness,        (true, true, true, false)
+//                      search }  „Mit KI“ in the search            (true)
 //   microsoft        { registration: 'default'|'custom', customClientId }
 //   calendar         { enabled (true), accounts (true: the accounts' calendars are synced), business: 'gatecontrol' |
 //                      'exchange' ('gatecontrol'), defaultReminder (15; 0 | 5 | 10 | 15 | 30 | 60 | 1440 | null),
@@ -42,7 +43,7 @@ const DEFAULTS = Object.freeze({
   retentionMonths: 12,
   attachments: 'on_demand',
   quotaGB: 5,
-  ai: { bar: true, sort: true, autoFile: true, blockBusiness: false },
+  ai: { bar: true, sort: true, autoFile: true, blockBusiness: false, search: true },
   microsoft: { registration: 'default', customClientId: null },
   calendar: { enabled: true, accounts: true, business: 'gatecontrol', defaultReminder: 15, internalInvites: true, overlays: { familie: true, alltag: true, birthdays: true },
     freeBusy: true, sharing: true },
