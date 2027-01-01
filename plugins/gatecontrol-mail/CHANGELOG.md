@@ -10,7 +10,7 @@ Die Kopie gesendeter Mails (IMAP) findet ihren Ordner wieder (`server/imap.js`, 
   kennzeichnet einen anderen. Ohne bisherigen gilt der erste. Die Regeln für den Papierkorb aus 1.20.4 bleiben.
 - Findet sich keiner, liest Mail die Ordner neu ein. Gibt es ihn nicht, bekommt die Person höchstens einmal am Tag je Konto eine
   Mitteilung (Thema `mail_failed`), dass die Mail gesendet ist und die Kopie fehlt.
-- `409 no_trash` nennt bei mehreren gleich guten Ordnern deren Namen.
+- `409 no_trash` nennt bei mehreren gleich guten Ordnern deren Namen. Die Weboberfläche zeigt den Text der Ablehnung.
 
 ## 1.20.4
 
