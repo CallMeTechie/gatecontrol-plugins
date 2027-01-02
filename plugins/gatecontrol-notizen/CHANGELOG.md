@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0
+
+- **Nicht bestätigte Inhalte in Tresoren erkennen und neu schützen:** Lassen sich Titel, Text oder ein Anhang nicht mit dem Schlüssel des
+  Tresors bestätigen, zeigt das Portal sie als „Nicht bestätigt“. Du liest sie und wählst „Reparieren“ (neu verschlüsseln) oder
+  „Endgültig löschen“. Von selbst ändert sich nichts, bis dahin sind Bearbeiten und Häkchen gesperrt. Wer nur lesen darf, sieht die
+  Kennzeichnung ohne diese Knöpfe.
+- **Beschädigter Schlüssel in diesem Browser:** Die Seite sagt es und hilft mit dem Wiederherstellungsschlüssel oder einer neuen
+  Freigabe durch ein anderes Gerät (`POST vaults/<id>/devices` mit `again: true`, nur solange ein anderes Gerät freigegeben ist).
+- **Neuer Wiederherstellungsschlüssel:** im Menü ⋯ eines offenen Tresor-Notizbuchs. Der bisherige gilt, bis du den neuen gesichert hast.
+- **API:** `DELETE notes/<id>?purge=1&rev=<rev>` löscht eine Tresor-Notiz samt Anhängen sofort.
+
 ## 1.9.10
 
 - **Aus Notizen heraus etwas in einem anderen Plugin öffnen** (zum Beispiel einen Termin in Mail): Eine gerade geschriebene Notiz oder

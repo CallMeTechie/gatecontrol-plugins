@@ -205,6 +205,10 @@
 .na-nc[data-color="red"]{background:color-mix(in srgb,#fecaca 45%,var(--surface))}
 .na-nc[data-color="teal"]{background:color-mix(in srgb,#99f6e4 45%,var(--surface))}
 .na-nc .na-meta{margin-top:auto}
+.na-odd-mk{padding:2px 8px;border-radius:999px;font-weight:600;color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.na-odd > div{flex:1;min-width:0}
+.na-odd p{margin:6px 0 0}
+.na-odd .dp-actions{margin-top:10px}
 .na-nc.is-locked{background:var(--surface-2)}
 .na-colors{display:flex;gap:6px;flex-wrap:wrap}
 .na-colors button{width:24px;height:24px;border-radius:999px;border:2px solid var(--line-2);cursor:pointer;padding:0}
