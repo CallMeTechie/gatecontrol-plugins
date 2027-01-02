@@ -1,4 +1,4 @@
-<!-- version: 1.26.1 -->
+<!-- version: 1.26.2 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,11 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.26.2
+
+- **A draft on two devices:** Mail asks which text counts also when the connection is poor.
+- **Discard:** A mail that is in the outbox already is not deleted. You can stop it there with “Edit”.
 
 ## New in 1.26.1
 

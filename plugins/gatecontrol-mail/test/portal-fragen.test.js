@@ -392,6 +392,47 @@ test('1.26.1 the first save never arrived: emptied and closed, or thrown away, n
   } finally { p.stop(); }
 }));
 
+test('1.26.2 the answer of the first save is lost: written on elsewhere it is asked; sent and thrown away the mail stays in the outbox, and that is said', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const lose = { re: null };
+  const p = page(host, { view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true }, allowed: true }, app(ANNA), (m, pth, r) => {
+    if (!lose.re || !lose.re.test(m + ' ' + pth)) return r;
+    lose.re = null;
+    throw Object.assign(new Error('x'), { status: 0 });
+  });
+  const list = async () => (await anna('GET', 'drafts')).json.items;
+  const field = (n) => p.all(p.dlg()).filter((x) => x.localName === 'input' && x.type === 'text')[n];
+  const type = (x, v) => { x.value = v; x.dispatchEvent({ type: 'input' }); };
+  try {
+    click(await until('the button', () => p.button('Neue Mail')));
+    lose.re = /^POST drafts$/;
+    type(await until('the subject', () => field(3)), 'Von hier');
+    click(p.button('Als Entwurf', p.dlg()));
+    await until('said', () => /noch nicht gespeichert/.test(textOf(p.dlg())));
+    const [d] = await list();
+    await anna('PUT', 'drafts/' + d.id, { subject: 'Vom Handy', rev: d.rev });
+    click(p.button('Als Entwurf', p.dlg()));
+    await until('asked', () => /Anderswo geändert/.test(textOf(p.dlg())));
+    assert.deepEqual((await list()).map((x) => x.subject), ['Vom Handy']);
+    click(p.button('Beide behalten', p.dlg()));
+    await until('both', async () => (await list()).length === 2);
+    assert.deepEqual((await list()).map((x) => x.subject).sort(), ['Vom Handy', 'Von hier']);
+    // sent, the answer is lost, thrown away
+    type(field(0), 'bernd@example.com');
+    click(p.button('Als Entwurf', p.dlg()));
+    await until('saved', async () => (await list()).some((x) => x.to.length));
+    lose.re = /\/send$/;
+    click(p.button('Senden', p.dlg()));
+    await until('no answer', () => !lose.re);
+    for (let i = 0; i < 10; i++) await tick();
+    click(p.button('Verwerfen', p.dlg()));
+    click(p.button('Entwurf verwerfen', p.dlg()));
+    await until('said', () => /liegt im Postausgang und wurde nicht gelöscht/.test(textOf(p.doc.body)));
+    assert.deepEqual((await anna('GET', 'outbox')).json.items.map((x) => [x.subject, x.state]), [['Von hier', 'waiting']]);
+  } finally { p.stop(); }
+}));
+
 test('1.26.0 answers that are lost: what is thrown away is gone also then, and a mail that went out is said to have', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
   await c.addGmx(ANNA);
   const anna = c.as(ANNA);

@@ -1,4 +1,4 @@
-<!-- version: 1.26.1 -->
+<!-- version: 1.26.2 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,11 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.26.2
+
+- **Entwurf auf zwei Geräten:** Mail fragt auch bei schlechter Verbindung, welcher Text gelten soll.
+- **Verwerfen:** Liegt die Mail schon im Postausgang, wird sie nicht gelöscht. Anhalten kannst du sie dort mit „Bearbeiten“.
 
 ## Neu in 1.26.1
 

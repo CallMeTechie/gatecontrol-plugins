@@ -443,12 +443,13 @@ async function drop(gc, id) {
   await store.run(gc, 'DELETE FROM drafts WHERE id = ?', [id]);
 }
 
-/** DELETE drafts/<id>?rev= — since 1.26.1 with `rev`: only as the app knows it, one changed since stays (409 conflict { draft }). */
+/** DELETE drafts/<id>?rev= — since 1.26.1 with `rev`: only as the app knows it, one changed since stays (409 conflict { draft }); since 1.26.2 one that waits in the outbox too (409 not_waiting): POST outbox/<id>/cancel takes it back. */
 function remove(gc, ctx, id, rev) { return inTurn('d' + Number(id), () => removeNow(gc, ctx, id, rev)); }
 async function removeNow(gc, ctx, id, rev) {
   const d = await own(gc, ctx.userId, id);
   if (rev != null && rev !== '') {
     if (!posInt(rev)) throw fail('invalid', { field: 'rev' });
+    if (await store.one(gc, "SELECT 1 AS x FROM outbox WHERE draft_id = ? AND state IN ('waiting', 'sending')", [d.id])) throw fail('not_waiting');
     if (posInt(rev) !== d.rev) throw await changed(gc, ctx, d.id);
   }
   await store.run(gc, "DELETE FROM outbox WHERE draft_id = ? AND state IN ('waiting', 'failed')", [d.id]);
