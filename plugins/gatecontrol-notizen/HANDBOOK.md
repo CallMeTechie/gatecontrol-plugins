@@ -1,5 +1,9 @@
-<!-- version: 1.11.0 -->
+<!-- version: 1.11.1 -->
 # Notes & Tasks
+
+## New in 1.11.1
+
+- **A lock also closes the windows of the vault notebooks**, and what you typed there is gone. Open the notebook again and start over.
 
 ## New in 1.11.0
 

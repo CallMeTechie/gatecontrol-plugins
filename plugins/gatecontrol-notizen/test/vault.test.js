@@ -324,6 +324,10 @@ test('portal: a new key for a Tresor only after each other device was compared, 
     });
     f.window.navigator = { userAgent: 'test' };
     f.window.document.createElement('template');
+    // the 15 minutes: run by hand
+    let time = null;
+    const real = f.window.setTimeout;
+    f.window.setTimeout = (fn, ms) => { if (ms === 15 * 60000) { time = fn; return 0; } return real(fn, ms); };
     f.run();
     const doc = f.document;
     const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join(''));
@@ -394,6 +398,86 @@ test('portal: a new key for a Tresor only after each other device was compared, 
     type(recovery);
     go().click();
     await until('the third key', async () => (await version()) === 3);
+
+    // a new recovery key on screen stays over the time; closed in whatever way the new key made for it is overwritten, nothing was sent
+    const wvc = f.window.NotesVaultCrypto;
+    const { newVaultKey } = wvc;
+    const made = [];
+    wvc.newVaultKey = () => { const k = newVaultKey(); made.push(k); return k; };
+    const shown = () => dlg.querySelectorAll('p').find((p) => p.className === 'dp-recovery');
+    const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 2)); };
+    const fresh = async () => {
+      await ask();
+      button(dlg, 'Neuen Wiederherstellungsschlüssel erzeugen').click();
+      boxes().forEach(tick);
+      go().click();
+      await until('the new recovery key', shown);
+    };
+    await fresh();
+    time();
+    assert.ok(shown(), 'copied down by hand');
+    for (const close of [() => button(dlg, 'Abbrechen').click(), () => dlg.onclick({ target: dlg }), () => f.window.dispatch('pagehide')]) {
+      if (!shown()) await fresh();
+      assert.ok(made.at(-1).some((x) => x));
+      close();
+      await settle();
+      assert.ok(!shown() && dlg.hidden && made.at(-1).every((x) => x === 0), 'closed, overwritten');
+    }
+    assert.equal(await version(), 3);
+    // closed while it is being sent: the answer still finds the real key
+    await fresh();
+    const last = textOf(shown());
+    boxes().forEach(tick);
+    const { call } = f.window.GC;
+    let ends = null;
+    f.window.GC.call = async (m, ...x) => { const r = await call(m, ...x); if (/rotate$/.test(x[0])) await new Promise((ok) => { ends = ok; }); return r; };
+    button(dlg, 'Weiter').click();
+    await until('sent', () => ends);
+    dlg.onclick({ target: dlg });
+    await settle();
+    assert.ok(made.at(-1).some((x) => x), 'still needed');
+    ends();
+    await settle();
+    assert.ok(made.at(-1).some((x) => x));
+    assert.equal(await version(), 4);
+    f.window.GC.call = call;
+
+    // „Notizbuch löschen …“ says the name: closed with the lock
+    await ask();
+    button(dlg, 'Abbrechen').click();
+    const menu = () => doc.body.querySelectorAll('button').filter((b) => /Versicherungen/.test(b.getAttribute('aria-label') || '') && b.getAttribute('aria-haspopup') === 'menu').pop();
+    (await until('the menu', menu)).click();
+    (await until('the entry', () => doc.body.querySelectorAll('button').find((b) => /löschen …$/.test(textOf(b).trim())))).click();
+    await until('the question', () => /Versicherungen/.test(textOf(dlg)));
+    time();
+    assert.deepEqual([dlg.hidden, textOf(dlg)], [true, '']);
+
+    // opening with the recovery key: closed and emptied after the time
+    await h.host.gc.db.run('UPDATE vault_devices SET state = ? WHERE device_id = ?', ['revoked', v.d.id]);
+    f.window.dispatch('pagehide');
+    button(doc.getElementById('na-nav'), 'Mein Tag').click();
+    (await until('the Tresor', () => button(doc.getElementById('na-nav'), 'Tresor'))).click();
+    await until('the lock screen', () => button(main, 'Öffnen') || button(main, 'Entsperren') || button(main, 'Mit Wiederherstellungsschlüssel'));
+    const rec = () => button(main, 'Mit Wiederherstellungsschlüssel');
+    if (!rec()) (button(main, 'Öffnen') || button(main, 'Entsperren')).click();
+    (await until('with the recovery key', rec)).click();
+    const field = await until('the field', () => dlg.querySelector('textarea'));
+    field.value = recovery;
+    field.dispatchEvent({ type: 'input', target: field });
+    time();
+    assert.deepEqual([dlg.hidden, field.value], [true, '']);
+    // opened with it, and nothing else done: locked after the time as ever
+    rec().click();
+    const again = await until('the field again', () => dlg.querySelector('textarea'));
+    again.value = last;
+    time = null;
+    button(dlg, 'Öffnen').click();
+    await until('open', () => dlg.hidden && /Versicherungen/.test(textOf(doc.getElementById('na-nav'))));
+    await settle();
+    assert.ok(time, 'the time runs');
+    time();
+    await settle();
+    assert.ok(!/Versicherungen/.test(textOf(doc.getElementById('na-nav'))), 'locked');
   } finally {
     if (f) f.stop();
     await h.close();
