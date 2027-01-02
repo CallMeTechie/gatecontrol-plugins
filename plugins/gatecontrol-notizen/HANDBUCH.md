@@ -1,5 +1,9 @@
-<!-- version: 1.9.8 -->
+<!-- version: 1.9.9 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.9
+
+- Schließt du die Seite, während eine Notiz noch gespeichert wird, geht auch das zuletzt Getippte noch hinaus.
 
 ## Neu in 1.9.8
 

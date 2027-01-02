@@ -1,5 +1,9 @@
-<!-- version: 1.9.8 -->
+<!-- version: 1.9.9 -->
 # Notes & Tasks
+
+## New in 1.9.9
+
+- If you close the page while a note is still being saved, what you typed last is sent as well.
 
 ## New in 1.9.8
 

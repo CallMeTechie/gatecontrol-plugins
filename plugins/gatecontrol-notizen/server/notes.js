@@ -4,6 +4,7 @@
 // and files, #tags, pinned, colours, full-text search. A Tresor notebook (vault.js) holds only ciphertext. Notebooks
 // kept for another plugin (Familie's Pinnwand and Packlisten, bound.js) work like shared notebooks.
 
+const crypto = require('node:crypto');
 const store = require('./store');
 const people = require('./people');
 const events = require('./events');
@@ -524,11 +525,23 @@ function unchanged(r, b) {
  * keyVersion) — `rev` given and stale → 409 conflict { rev }; a change that sets only what the note has already answers
  * 200 whatever its rev (1.1.0: an edit queued offline and sent twice).
  */
+/**
+ * Whether the patch `b` was made on the note as it is: its `rev` — or the one before it, when what made the note this one is the
+ * request the sender still had under way (`after`: SHA-256 of the title and text it carried). A page that closes sends its last
+ * text like that, without waiting for the answer; a change of somebody else is never taken for its own.
+ */
+function follows(r, b) {
+  if (!r) return false;
+  if (b.rev === r.rev) return true;
+  return typeof b.after === 'string' && b.rev + 1 === r.rev
+    && b.after === crypto.createHash('sha256').update(JSON.stringify(r.title_cipher ? [r.title_cipher, r.cipher || ''] : [r.title, r.body])).digest('hex');
+}
+
 async function update(gc, ctx, id, b) {
   const r = await access(gc, ctx, id);
   if (unchanged(r, b)) return get(gc, ctx, r.id);
   writable(r);
-  if (b.rev != null && b.rev !== r.rev) throw fail('conflict', { rev: r.rev });
+  if (b.rev != null && !follows(r, b)) throw fail('conflict', { rev: r.rev });
   const set = [];
   const args = [];
   const put = (col, v) => { set.push(col + ' = ?'); args.push(v); };
@@ -559,6 +572,10 @@ async function update(gc, ctx, id, b) {
   if (!set.length) return get(gc, ctx, r.id);
   const oldTags = (await tagsOf(gc, [r.id])).get(r.id) || [];
   await store.tx(gc, async () => {
+    if (b.rev != null) {
+      const now = await store.one(gc, 'SELECT rev, title, body, title_cipher, cipher FROM notes WHERE id = ?', [r.id]);
+      if (!follows(now, b)) throw fail('conflict', { rev: now ? now.rev : r.rev });
+    }
     await store.run(gc, `UPDATE notes SET ${set.join(', ')}, rev = rev + 1, updated_by = ?, updated_at = ? WHERE id = ?`, [...args, ctx.userId, ctx.now, r.id]);
     if (!r.nb_vault) {
       if (target) { await dropDerived(gc, r.id, r.notebook_id); await derive(gc, r.id, target.id, title, body, []); }
