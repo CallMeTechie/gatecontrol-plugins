@@ -1,5 +1,9 @@
-<!-- version: 1.10.1 -->
+<!-- version: 1.10.2 -->
 # Notes & Tasks
+
+## New in 1.10.2
+
+- After a longer interruption, the last text typed into a task is saved too when you close the page.
 
 ## New in 1.10.1
 

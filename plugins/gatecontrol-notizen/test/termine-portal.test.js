@@ -551,3 +551,23 @@ test('PATCH tasks/<id> with `after`: behind the one before, at once or instead o
     }
   } finally { await h.close(); }
 });
+
+test('portal: the same text sent again and again keeps the ones before it known: the last text still goes in as the page closes', () => taskOpen(async ({ p, type, leave, note }) => {
+  let lose = 'answer';
+  p.net.before = async (m, pth) => { if (isPatch(m, pth) && lose === 'request') throw gone(); };
+  p.net.after = async (m, pth) => { if (isPatch(m, pth) && lose === 'answer') throw gone(); };
+  const sent = () => p.calls.filter((x) => isPatch(x.method, x.path)).length;
+  type('Kam an');
+  leave();
+  await until('there', async () => (await note()) === 'Kam an');
+  await until('told', () => p.told.at(-1) === true);
+  lose = 'request';
+  type('Kommt nicht an');
+  for (let i = 0; i < 7; i++) { const n = sent(); leave(); await until('sent', () => sent() > n); await new Promise((r) => setTimeout(r, 10)); }
+  lose = null;
+  type('Zuletzt');
+  p.f.window.dispatch('beforeunload');
+  const last = p.calls.filter((x) => isPatch(x.method, x.path)).pop();
+  assert.deepEqual(last.body.after.note, ['Kam an', 'Kommt nicht an']);
+  await until('there', async () => (await note()) === 'Zuletzt');
+}));
