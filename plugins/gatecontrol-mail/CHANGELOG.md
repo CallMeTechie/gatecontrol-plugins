@@ -9,8 +9,8 @@ Leere Einträge ohne Absender, Betreff und Größe werden zu den richtigen Mails
 - **Woher sie kamen:** Bis 1.24.0 legte eine geänderte Markierung auf dem Mailserver einen leeren Eintrag an, wenn die Mail hier nicht gespeichert war.
   Solange er da war, kam die Mail selbst nie.
 - **Was geschieht:** Einmal nach dem Update liest Mail im Hintergrund die Köpfe dieser Mails neu (`server/empties.js`) und speichert sie wie jede andere,
-  ohne Push. Was es auf dem Server nicht mehr gibt oder älter ist als die Aufbewahrung, verschwindet hier. Auf dem Mailserver ändert sich nichts.
-- **Konto nicht erreichbar:** Der Lauf versucht es bis zu 24 Mal, jeweils nach einer Stunde.
+  ohne Push. Was es auf dem Server nicht mehr gibt, verschwindet hier. Auf dem Mailserver ändert sich nichts.
+- **Klappt es nicht gleich** (Konto nicht erreichbar, Server lehnt ab): Der Lauf versucht es bis zu 24 Mal, jeweils nach einer Stunde. Eine einzelne Mail hält die anderen nicht auf.
 - **Kein Ordner geöffnet** (`ERR_INVALID` mit „mailbox“) gilt nicht mehr als Fehler einer einzelnen Mail, sie wird beim nächsten Abgleich gelesen.
 
 ## 1.25.0
