@@ -2835,8 +2835,10 @@
   }
 
   /** A vault shown locked itself (ui/vault.js): back to the top of my files. */
-  function leaveVault() {
+  /** `locked`: with the windows about what was shown there (a name, for example). */
+  function leaveVault(locked) {
     if (S.page !== 'files' || !S.folder || !S.folder.encrypted) { renderNav(); return; }
+    if (locked && !$('dp-dialog').hidden) closeDialog();
     var mine = areaOf('mine:' + (S.me && S.me.id)) || S.areas[0];
     if (mine) openFolder(mine.id, mine.rootId); else renderAll();
   }

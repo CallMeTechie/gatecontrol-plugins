@@ -240,10 +240,37 @@
 
     function anyOpen() { return st.keys.size > 0; }
 
+    /**
+     * A window of the vaults: a lock closes it, and what was typed in it is gone. `stay`: the locks it stays for —
+     * 'hidden' where the recovery key is fetched from or taken to another tab, 'idle' while a new one is copied down by hand
+     * (it counts for nothing before "Weiter").
+     */
+    function dlg(title, body, o) {
+      var box = U.dialog(title, body, o);
+      st.win = { box: box, stay: (o && o.stay) || [] };
+      st.lastUse = Date.now();
+      schedule();
+      return box;
+    }
+    /** The window of the vaults that is on screen, or null. */
+    function shownWin() {
+      var w = st.win;
+      if (w && !(w.box && w.box.parentNode)) w = st.win = null;
+      return w;
+    }
+    function closeWin(why) {
+      var w = shownWin();
+      if (!w || w.stay.indexOf(why) >= 0) return;
+      w.box.querySelectorAll('input, textarea').forEach(function (x) { x.value = ''; });
+      st.win = null;
+      U.closeDialog();
+    }
+
     /** Lock every vault: the keys overwritten and forgotten, the decrypted names too, a vault shown closes. */
     function lockAll(why) {
       // the viewer first (ui/vaultview.js, 1.22.0): its decrypted bytes overwritten, its canvases emptied
       if (VV) VV.close('lock');
+      closeWin(why);
       st.epoch++;
       var had = st.keys.size > 0;
       st.keys.forEach(function (m) { m.forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not a byte array */ } }); m.clear(); });
@@ -255,7 +282,7 @@
       if (st.timer) { clearTimeout(st.timer); st.timer = null; }
       if (!had) return false;
       if (why !== 'closed') {
-        U.leaveVault();
+        U.leaveVault(!shownWin());
         if (why !== 'manual') U.toast(T('p.v.locked_now'));
       }
       return true;
@@ -264,7 +291,7 @@
     /** Too long without anything done in the tab: lock (the minutes of the Drive settings; 0: never). → locked */
     function idle() {
       var mins = Number(U.prefs().lockMinutes) || 0;
-      if (!mins || !st.keys.size) return false;
+      if (!mins || (!st.keys.size && !shownWin())) return false;
       if (Date.now() - st.lastUse < mins * 60000) return false;
       return lockAll('idle');
     }
@@ -276,9 +303,9 @@
       schedule();
     }
 
-    /** The check while a vault is open (every 15 s; a timer that never keeps anything alive). */
+    /** The check while a vault or a window of the vaults is open (every 15 s; a timer that never keeps anything alive). */
     function schedule() {
-      if (st.timer || !st.keys.size) return;
+      if (st.timer || (!st.keys.size && !shownWin())) return;
       st.timer = setTimeout(function () { st.timer = null; idle(); schedule(); }, 15000);
       if (st.timer && st.timer.unref) st.timer.unref();
     }
@@ -396,7 +423,7 @@
 
     function showMyNumber() {
       device().then(function (d) { return VC.safetyNumber(d.publicRaw); }).then(function (num) {
-        U.dialog(T('p.v.number_title'), [h('p', { class: 'dp-hint', text: T('p.v.number_text') }), h('p', { class: 'dp-safety', text: num })]);
+        dlg(T('p.v.number_title'), [h('p', { class: 'dp-hint', text: T('p.v.number_text') }), h('p', { class: 'dp-safety', text: num })]);
       }, U.fail);
     }
 
@@ -418,7 +445,7 @@
           U.renderMain();
         }
         return VC.safetyNumber(VC.unb64u(r.device.publicKey)).then(function (num) {
-          U.dialog(T('p.v.asked_title'), [h('p', { class: 'dp-hint', text: T('p.v.asked_text') }), h('p', { class: 'dp-safety', text: num }),
+          dlg(T('p.v.asked_title'), [h('p', { class: 'dp-hint', text: T('p.v.asked_text') }), h('p', { class: 'dp-safety', text: num }),
             h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), function () { U.closeDialog(); U.reload(); }, { primary: true })])]);
         });
       });
@@ -470,8 +497,8 @@
           errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt') ? T('p.v.recovery_wrong') : U.errText(e);
         });
       };
-      U.dialog(T('p.v.recover'), [h('p', { class: 'dp-hint', text: T('p.v.recover_text') }), input, errBox,
-        h('div', { class: 'dp-actions' }, [U.btn(T('p.cancel'), U.closeDialog), U.btn(T('p.v.open'), go, { primary: true })])]);
+      dlg(T('p.v.recover'), [h('p', { class: 'dp-hint', text: T('p.v.recover_text') }), input, errBox,
+        h('div', { class: 'dp-actions' }, [U.btn(T('p.cancel'), U.closeDialog), U.btn(T('p.v.open'), go, { primary: true })])], { stay: ['hidden'] });
       input.focus();
     }
 
@@ -617,7 +644,7 @@
           }, function (e) { what.textContent = U.errText(e); });
         }
       });
-      U.dialog(T('p.v.odd_title'), [h('p', { class: 'dp-hint', text: T('p.v.odd_text') }), list, h('p', { class: 'dp-hint', text: T(U.canWrite() ? 'p.v.odd_after' : 'p.v.odd_read') })], { wide: true });
+      dlg(T('p.v.odd_title'), [h('p', { class: 'dp-hint', text: T('p.v.odd_text') }), list, h('p', { class: 'dp-hint', text: T(U.canWrite() ? 'p.v.odd_after' : 'p.v.odd_read') })], { wide: true });
     }
 
     /** A key of vault `v` came to this browser without its content: once more from the recovery key, or from another device. */
@@ -630,7 +657,7 @@
           errBox.textContent = e && e.extra && e.extra.reason === 'only_device' ? T('p.v.damaged_only') : U.errText(e);
         });
       }, {});
-      U.dialog(T('p.v.damaged_title'), [h('p', { class: 'dp-hint', text: T('p.v.damaged_text') }), errBox,
+      dlg(T('p.v.damaged_title'), [h('p', { class: 'dp-hint', text: T('p.v.damaged_text') }), errBox,
         h('div', { class: 'dp-actions' }, [again, U.btn(T('p.v.recover'), function () { recover(v); }, { primary: true, icon: 'key' })])]);
     }
 
@@ -674,7 +701,7 @@
           });
         });
         chain.then(function () {
-          U.dialog(T('p.v.review_title'), [h('p', { class: 'dp-hint', text: T('p.v.review_text') }), pending.length ? box : h('p', { class: 'dp-hint', text: T('p.v.none_pending') })], { wide: true });
+          dlg(T('p.v.review_title'), [h('p', { class: 'dp-hint', text: T('p.v.review_text') }), pending.length ? box : h('p', { class: 'dp-hint', text: T('p.v.none_pending') })], { wide: true });
         });
       }, U.fail);
     }
@@ -685,6 +712,7 @@
      * key goes to exactly the devices shown.
      */
     function askRotate(name, v, list, fresh, run) {
+      var epoch = st.epoch;
       return device().then(function (own) {
         return Promise.all(list.map(function (d) {
           var raw = VC.unb64u(d.publicKey);
@@ -694,6 +722,7 @@
           });
         }));
       }).then(function (rows) {
+        if (st.epoch !== epoch) throw err('vault_locked'); // (locked while the devices came: nothing is asked any more)
         var others = rows.filter(function (r) { return !r.own; });
         var ticked = new Set();
         var busy = false;
@@ -727,7 +756,7 @@
           }).catch(function (e) { U.fail(e); }).then(function () { busy = false; paint(); });
         }
         key.addEventListener('input', paint);
-        U.dialog(T('p.v.rotate_title'), [
+        dlg(T('p.v.rotate_title'), [
           h('p', { class: 'dp-hint', text: name ? '„' + name + '“ · ' + T(others.length ? 'p.v.rotate_sub' : 'p.v.rotate_sub_own') : T(others.length ? 'p.v.rotate_sub' : 'p.v.rotate_sub_own') }),
           h('div', { class: 'dp-vault-reqs' }, others.map(function (r) {
             var box = h('input', { type: 'checkbox', on: { change: function () { if (box.checked) ticked.add(r.d.deviceId); else ticked.delete(r.d.deviceId); paint(); } } });
@@ -749,7 +778,9 @@
     /** A new vault key for the approved devices, each compared here (and the recovery key; a new one when its holder left). */
     function rotate(v, newRecovery) {
       if (!keysOf(v.id)) return;
+      var epoch = st.epoch;
       U.api('GET', 'vaults/' + encodeURIComponent(v.id) + '/devices').then(function (r) {
+        if (st.epoch !== epoch) throw err('vault_locked');
         var approved = (r.devices || []).filter(function (d) { return d.state === 'approved'; });
         return askRotate(st.names.get('vault:' + v.id) || '', v, approved, !!newRecovery, function (o) { return sendRotate(v, o); });
       }).catch(function (e) { if (e && e.code === 'bad_device') U.toast(T('p.v.rotate_bad_device'), 'error'); else U.fail(e); });
@@ -813,6 +844,7 @@
         var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
         var go = h('button', { type: 'button', class: 'dp-btn dp-btn-primary', disabled: true, on: { click: function () {
           go.disabled = true;
+          if (shownWin()) st.win.stay = []; // (from now on it may count)
           Promise.resolve(onKept()).then(function (x) { U.closeDialog(); resolve(x); }, function (e) { go.disabled = false; errBox.textContent = U.errText(e); });
         } } }, h('span', { text: T('p.v.recovery_done') }));
         kept.addEventListener('change', function () { go.disabled = !kept.checked; });
@@ -820,14 +852,14 @@
           if (!window.GC || typeof window.GC.saveFile !== 'function') { U.copyText(text); return; }
           window.GC.saveFile(new Blob([T('p.v.recovery_file', { key: text }) + '\n'], { type: 'text/plain' }), T('p.v.recovery_filename')).catch(function () { U.copyText(text); });
         };
-        var box = U.dialog(T('p.v.recovery_title'), [
+        var box = dlg(T('p.v.recovery_title'), [
           h('p', { class: 'dp-hint', text: hint }),
           h('p', { class: 'dp-recovery', text: text }),
           h('div', { class: 'dp-actions' }, [U.btn(T('p.v.copy'), function () { U.copyText(text); }, { icon: 'copy' }), U.btn(T('p.v.save'), save, { icon: 'download' })]),
           h('label', { class: 'dp-check' }, [kept, h('span', { text: T('p.v.recovery_kept') })]),
           errBox,
           h('div', { class: 'dp-actions' }, [U.btn(T('p.cancel'), function () { U.closeDialog(); reject(err('cancelled')); }), go]),
-        ], { wide: true });
+        ], { wide: true, stay: ['hidden', 'idle'] });
         var x = box.querySelector('.dp-ib');
         if (x) x.addEventListener('click', function () { reject(err('cancelled')); });
       });
@@ -839,7 +871,7 @@
      */
     function create(from) {
       supported().then(function (ok) {
-        if (!ok) { U.dialog(T('p.v.unsupported_title'), [h('p', { class: 'dp-hint', text: T('p.v.unsupported_text') })]); return; }
+        if (!ok) { dlg(T('p.v.unsupported_title'), [h('p', { class: 'dp-hint', text: T('p.v.unsupported_text') })]); return; }
         var targets = U.vaultTargets();
         if (!targets.length) { U.toast(T('err.forbidden'), 'error'); return; }
         var pick = targets.filter(function (x) { return from && x.areaId === from.areaId; })[0] || targets[0];
@@ -859,7 +891,7 @@
           make(target, name).then(function () { /* done or cancelled */ }, function (e) { errBox.textContent = U.errText(e); });
         };
         input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') go(); });
-        U.dialog(T('p.v.new'), [
+        dlg(T('p.v.new'), [
           h('label', { class: 'dp-field' }, [h('span', { class: 'dp-label', text: T('p.name') }), input]),
           choices,
           h('div', { class: 'dp-note' }, [U.icon('lock'), h('span', { text: mins ? T('p.v.new_note', { minutes: mins }) : T('p.v.new_note_nolock') })]),
@@ -1094,7 +1126,7 @@
       }
       if (!items.length) return;
       var name = keysOf(id) && st.names.get('vault:' + id);
-      U.dialog(name || T('p.v.locked_name'), [h('div', { class: 'dp-menu' }, items)], { sub: U.vaultScope(U.areaOf(v.areaId)) });
+      dlg(name || T('p.v.locked_name'), [h('div', { class: 'dp-menu' }, items)], { sub: U.vaultScope(U.areaOf(v.areaId)) });
     }
 
     /** "Tresor löschen …": what goes, who it touches, the name (or the word) typed — then at once and for good. */
@@ -1104,7 +1136,7 @@
       U.api('GET', 'vaults/' + encodeURIComponent(id) + '/summary').then(function (r) {
         var s = r.summary;
         if (s.local && s.local.length) { blocked(v, s.local); return null; }
-        if (!s.ways || !s.ways.length) { U.dialog(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return null; }
+        if (!s.ways || !s.ways.length) { dlg(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return null; }
         // this browser approved: unlock it first (the name to type); else (1.37.0) an approved device of mine elsewhere or a
         // manager / a parent — the confirmation alone; else the recovery key
         var mine = s.ways.indexOf('device') >= 0 ? supported().then(function (ok) { return ok ? probe(v) : 'none'; }).catch(function () { return 'none'; }) : Promise.resolve('none');
@@ -1114,7 +1146,7 @@
           if (s.ways.indexOf('member') >= 0) return 'member';
           return s.ways.indexOf('manage') >= 0 ? 'manage' : (s.ways.indexOf('recovery') >= 0 ? 'recovery' : null);
         }).then(function (how) {
-          if (!how) { U.dialog(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return; }
+          if (!how) { dlg(T('p.v.delete_title_locked'), [h('p', { class: 'dp-hint', text: T('p.v.delete_not_allowed') }), h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]); return; }
           confirmRemove(v, s, how);
         });
       }).catch(U.fail);
@@ -1158,7 +1190,7 @@
           errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt' || (e.extra && e.extra.reason === 'recovery_auth')) ? T('p.v.recovery_wrong') : U.errText(e);
         });
       }
-      U.dialog(name ? T('p.v.delete_title', { name: name }) : T('p.v.delete_title_locked'), [
+      dlg(name ? T('p.v.delete_title', { name: name }) : T('p.v.delete_title_locked'), [
         h('div', { class: 'dp-vault-facts' }, [h('div', { text: U.P('p.v.files_n', s.files) + ' · ' + U.fmtSize(s.bytes) }), h('div', { class: 'dp-meta', text: scope })]),
         h('p', { class: 'dp-hint', text: text }),
         s.keyless ? null : h('p', { class: 'dp-hint', text: T('p.v.delete_offline') }),
@@ -1168,7 +1200,7 @@
         h('label', { class: 'dp-field' }, [h('span', { class: 'dp-label', text: name ? T('p.v.delete_type_name') : T('p.v.delete_type_word', { word: word }) }), input]),
         errBox,
         h('div', { class: 'dp-actions' }, [U.btn(T('p.cancel'), U.closeDialog), go]),
-      ]);
+      ], { stay: key ? ['hidden'] : [] });
       (key || input).focus();
     }
 
@@ -1207,7 +1239,7 @@
         var list = h('ul', { class: 'dp-vault-local' }, folders.map(function (f, i) {
           return h('li', null, [U.icon('folder'), h('b', { text: names[i] }), h('span', { class: 'dp-meta', text: T('p.v.delete_on_device', { device: f.deviceName || T('p.v.delete_device_unknown') }) })]);
         }));
-        U.dialog(T('p.v.delete_blocked_title'), [h('p', { class: 'dp-hint', text: T('p.v.delete_blocked_text') }), list, h('p', { class: 'dp-hint', text: T('p.v.delete_blocked_hint') }),
+        dlg(T('p.v.delete_blocked_title'), [h('p', { class: 'dp-hint', text: T('p.v.delete_blocked_text') }), list, h('p', { class: 'dp-hint', text: T('p.v.delete_blocked_hint') }),
           h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), U.closeDialog, { primary: true })])]);
       });
     }

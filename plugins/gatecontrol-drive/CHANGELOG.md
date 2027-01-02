@@ -2,6 +2,15 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.38.1
+
+Weboberfläche. Keine neue Berechtigung, keine Migration.
+
+- **Beim Sperren schließen sich auch die Fenster der Tresore**, und eingetippte Angaben werden geleert. Beim Verlassen des Tabs bleibt das
+  Feld für den Wiederherstellungsschlüssel offen, bis die Sperre nach Zeit greift. Ein neuer Wiederherstellungsschlüssel bleibt stehen,
+  bis du „Weiter“ wählst.
+- **„Sicherheitsnummer“** heißt die Nummer zum Vergleichen jetzt überall, wie in den Apps.
+
 ## 1.38.0
 
 - **Nicht bestätigte Inhalte in Tresoren erkennen und neu schützen:** Lässt sich ein Name oder eine Datei nicht mit dem Schlüssel des
