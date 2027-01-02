@@ -41,6 +41,7 @@
       device: null,        // { privateKey, publicKey, publicRaw, id }
       vaults: new Map(),   // vault id → the server's view
       keys: new Map(),     // vault id → Map(keyVersion → TK)
+      old: [],             // maps of keys replaced a moment ago
       damaged: new Map(),  // vault id → [keyVersion] that came without its content
       names: new Map(),    // node id → its name (decrypted)
       state: new Map(),    // vault id → 'approved' | 'pending' | 'none' | 'error'
@@ -135,7 +136,20 @@
       m.forEach(function (tk, kv) { if (tk.every(function (x) { return x === 0; })) bad.push(kv); });
       bad.forEach(function (kv) { m.delete(kv); });
       if (bad.length) st.damaged.set(id, bad); else st.damaged.delete(id);
+      // the keys of before: something may still be reading with them — overwritten a little later, or with the next lock
+      var old = st.keys.get(id);
+      if (old && old !== m) {
+        st.old.push(old);
+        var later = setTimeout(function () { st.old = st.old.filter(function (x) { return x !== old; }); drop(old); }, 10000);
+        if (later && later.unref) later.unref();
+      }
       st.keys.set(id, m);
+    }
+    /** The decrypted names of vault `v` that this page remembers. */
+    function forgetNames(v) {
+      st.names.delete(v.nodeId);
+      st.names.delete('vault:' + v.id);
+      (U.S.items || []).forEach(function (n) { if (n.vaultId === v.id) st.names.delete(n.id); });
     }
 
     function keysOf(vaultId) { return st.keys.get(vaultId) || null; }
@@ -225,6 +239,7 @@
       var had = st.keys.size > 0;
       st.keys.forEach(function (m) { m.forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not a byte array */ } }); m.clear(); });
       st.keys.clear();
+      st.old.splice(0).forEach(drop);
       st.names.clear();
       st.state.clear();
       if (st.timer) { clearTimeout(st.timer); st.timer = null; }
@@ -588,7 +603,7 @@
       // (the older ones only for a new recovery key)
       if (rec && st.damaged.has(v.id)) { U.fail(err('vault_key_damaged')); return; }
       try { m.forEach(function (k, kv) { if (rec || kv === v.keyVersion) held.set(kv, VC.ownKey(k)); }); } catch (e) { U.fail(e); return; }
-      var drop = function () { held.forEach(function (k) { VC.wipe(k); }); };
+      var dropHeld = function () { held.forEach(function (k) { VC.wipe(k); }); };
       return Promise.resolve().then(function () {
         var wraps = [];
         var chain = Promise.resolve();
@@ -601,15 +616,15 @@
             return wrapAll(all, x[0].publicRaw, v.id, x[0].privateKey).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
           });
         });
-      }).then(function (body) { drop(); return body; }, function (e) { drop(); throw e; }).then(function (body) {
+      }).then(function (body) { dropHeld(); return body; }, function (e) { dropHeld(); throw e; }).then(function (body) {
         var send = function () {
           return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/rotate', body).then(function (r) {
             var now = st.keys.get(v.id);
             if (now === m) m.set(next, tk);
             else {
-              // locked meanwhile; opened again since: without the new key, so fetched anew
               VC.wipe(tk);
-              if (now) { drop(now); st.keys.delete(v.id); }
+              // locked meanwhile and opened again since without the new key: closed, "Entsperren" fetches them all
+              if (now && !now.has(next)) { drop(now); st.keys.delete(v.id); forgetNames(v); }
             }
             st.vaults.set(v.id, r.vault);
             U.toast(T('p.v.rotated'));
@@ -712,10 +727,13 @@
         // the name dialog closes; the recovery key comes next and the vault is made once it is kept
         setTimeout(function () {
           showRecovery(plan.rec.text, T('p.v.recovery_text'), function () {
+            var epoch = st.epoch;
             return U.api('POST', 'vaults', plan.body).then(function (r) {
-              st.keys.set(plan.id, new Map([[1, plan.tk]]));
               st.state.set(plan.id, 'approved');
               st.vaults.set(plan.id, r.vault);
+              // locked while it was made: there, but closed
+              if (st.epoch !== epoch) { VC.wipe(plan.tk); U.toast(T('p.v.created', { name: name })); U.renderNav(); return; }
+              st.keys.set(plan.id, new Map([[1, plan.tk]]));
               st.names.set(r.node.id, name);
               st.names.set('vault:' + plan.id, name);
               touch();
