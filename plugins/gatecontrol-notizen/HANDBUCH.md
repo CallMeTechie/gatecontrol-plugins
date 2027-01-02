@@ -1,5 +1,11 @@
-<!-- version: 1.10.2 -->
+<!-- version: 1.11.0 -->
 # Notizen & Aufgaben
+
+## Neu in 1.11.0
+
+- **Neuer Schlüssel für ein Tresor-Notizbuch:** Bevor du ihn im Portal erzeugst, vergleichst du die Nummern der anderen Geräte und gibst den
+  Wiederherstellungsschlüssel einmal ein. Hast du ihn nicht mehr, erzeugt die Seite einen neuen.
+- **Sicherheitsnummer:** Sie steht im Menü des geöffneten Tresor-Notizbuchs, im Browser und am Handy (ab Android-App 1.185.3).
 
 ## Neu in 1.10.2
 

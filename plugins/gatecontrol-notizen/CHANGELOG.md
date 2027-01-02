@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0
+
+- **Neuer Schlüssel eines Tresor-Notizbuchs im Portal nur nach Vergleich:** Vorher zeigt die Seite jedes andere freigegebene Gerät mit seiner
+  Sicherheitsnummer und einem leeren Häkchen und sagt, wo die Nummer dort steht. Der neue Schlüssel geht genau an diese Geräte; kommt eins
+  dazu, fragt die Seite neu. Der Wiederherstellungsschlüssel wird einmal eingegeben oder neu erzeugt.
+- Die Sicherheitsnummer dieses Browsers steht bei einem offenen Tresor im Menü des Notizbuchs und unter „Notizbuch bearbeiten“.
+
 ## 1.10.2
 
 - **Text einer Aufgabe nach einer längeren Störung:** Auch nach vielen vergeblichen Versuchen kommt beim Schließen der Seite der zuletzt

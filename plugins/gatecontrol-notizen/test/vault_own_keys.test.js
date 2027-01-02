@@ -65,12 +65,10 @@ test('portal: locked at any point while a note is saved, a device approved or a 
     const join = (parts) => Buffer.concat(parts.map((x) => Buffer.from(x)));
     const note = (await h.ok(ANNA, 'POST', 'notes', { notebookId: made.notebook.id, titleCipher: await VC.encryptName(tks.get(2), id, 2, 'Notiz'), cipher: VC.b64u(join(await VC.encryptContent(tks.get(2), id, 2, Buffer.from('Text 0')))), keyVersion: 2 })).note;
 
-    let onRequired = null;
     const gc = {
       async call(method, p, body) {
         const [pth, qs] = String(p).split('?');
         const r = await h.host.request({ method, path: pth, body: body === undefined ? null : body, query: Object.fromEntries(new URLSearchParams(qs || '')), user: { ...ANNA, portal: true, loggedIn: true }, lang: 'de' });
-        if (onRequired && r.json && r.json.reason === 'recovery_required') onRequired();
         if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
         return r.json;
       },
@@ -168,12 +166,14 @@ test('portal: locked at any point while a note is saved, a device approved or a 
       await open();
       let k = 0;
       await until('the hint', () => { if (button('Neuen Schlüssel')) return true; if (k++ % 150 === 0) (button('Öffnen') || nav()).click(); return false; });
-      // locked while the new recovery key's wraps are made (the server asked for it)
-      let hook = null;
-      onRequired = () => { hook = atCrypto(n, lock); };
+      // locked while the new recovery key's wraps are made
       await press('Neuen Schlüssel');
-      const shown = await until('the new recovery key', () => all().find((x) => x.className === 'dp-recovery')).finally(() => { onRequired = null; if (hook) hook.off(); });
-      assert.ok(hook && hook.calls() > 50);
+      await press('Neuen Wiederherstellungsschlüssel erzeugen');
+      await until('may go', () => button('Erzeugen').disabled !== true);
+      const hook = atCrypto(n, lock);
+      button('Erzeugen').click();
+      const shown = await until('the new recovery key', () => all().find((x) => x.className === 'dp-recovery')).finally(() => hook.off());
+      assert.ok(hook.calls() > 50);
       rk = await VC.recoveryKeyPair(VC.parseRecoveryKey(textOf(shown)));
       set(all().find((x) => x.localName === 'input' && x.type === 'checkbox' && /./.test(textOf(x.parentNode))), true, 'change');
       await press('Weiter');
