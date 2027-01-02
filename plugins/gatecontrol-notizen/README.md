@@ -112,7 +112,7 @@ DELETE notebooks/<id>?notes=move|delete → { ok, deleted, moved, removed, targe
 POST   notebooks/<id>/restore   → { notebook } (1.2.0) · PUT notebooks/<id>/members { members: [userId | { id, role }…] }
 GET    notes?area=&notebook=&tag=&pinned=1&before=<updatedAt>:<id>&limit=  → { notes: [NoteSummary], next }  (newest first)
 POST   notes { notebookId?, area?, title?, body?, pinned?, color?, due?, expiresAt?, clientId?, notebookClientId? } → { note, clientId?, replayed? }
-       (Tresor: { notebookId, titleCipher, cipher, keyVersion, clientId? })
+       (Tresor: { notebookId, titleCipher, cipher, keyVersion, clientId?, vaultDevice (since 1.11.2: the sender's device in this Tresor; not approved → 403 forbidden { reason: 'vault_device' }; also with nameCipher) })
 GET    notes/<id>               → { note: NoteSummary + { body | cipher, notebook, attachments: [Attachment], tasks: [{ id, title, due, done }] } }
 PATCH  notes/<id> { title?, body?, pinned?, color?, due?, expiresAt?, notebookId?, rev?, after? } → { note } — `rev` given and stale → 409 conflict { rev };
        `after`: SHA-256 (hex) of JSON [title, body] (Tresor: [titleCipher, cipher]) of the request just before this one — then `rev` may be one behind

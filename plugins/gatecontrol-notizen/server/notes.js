@@ -167,6 +167,7 @@ async function updateNotebook(gc, ctx, id, b0) {
   }
   if (b.nameCipher !== undefined) {
     if (!nb.vault_id || !owner) throw fail('forbidden');
+    await checkDevice(gc, ctx, nb.id, b.vaultDevice);
     if (!b64u(b.nameCipher, 80, 1500)) throw fail('invalid', { field: 'nameCipher' });
     set.push('name_cipher = ?'); args.push(b.nameCipher);
   }
@@ -428,6 +429,14 @@ async function dropDerived(gc, id, notebookId) {
   await fts.dropNote(gc, id);
 }
 
+/** `vaultDevice` of a change in a Tresor notebook: the sender's device there. Not approved → 403 forbidden { reason: 'vault_device' }. */
+async function checkDevice(gc, ctx, notebookId, given) {
+  if (given == null) return;
+  if (!/^[A-Za-z0-9_-]{22}$/.test(typeof given === 'string' ? given : '')) throw fail('invalid', { field: 'vaultDevice' });
+  const d = await store.one(gc, 'SELECT state FROM vault_devices WHERE notebook_id = ? AND device_id = ? AND user_id = ?', [notebookId, given, ctx.userId]);
+  if (!d || d.state !== 'approved') throw fail('forbidden', { reason: 'vault_device' });
+}
+
 function cipherArgs(nb, b) {
   if (!b64u(b.titleCipher, 80, 1500)) throw fail('invalid', { field: 'titleCipher' });
   if (b.cipher != null && !b64u(b.cipher, 40, CIPHER_MAX)) throw fail('invalid', { field: 'cipher' });
@@ -465,7 +474,7 @@ async function create(gc, ctx, b0, opts = {}) {
   if (b.expiresAt != null && !(Number.isSafeInteger(b.expiresAt) && b.expiresAt > 0)) throw fail('invalid', { field: 'expiresAt' });
   let title = '';
   let body = '';
-  if (nb.vault_id) cipherArgs(nb, b);
+  if (nb.vault_id) { await checkDevice(gc, ctx, nb.id, b.vaultDevice); cipherArgs(nb, b); }
   else { title = line(b.title, TITLE_MAX); body = text(b.body, BODY_MAX); }
   const by = opts.by === undefined ? ctx.userId : opts.by;
   const made = await (opts.inTx ? (fn) => fn() : (fn) => store.tx(gc, fn))(async () => {
@@ -556,6 +565,7 @@ async function update(gc, ctx, id, b) {
   let body = r.body;
   if (r.nb_vault) {
     if (b.titleCipher !== undefined || b.cipher !== undefined) {
+      await checkDevice(gc, ctx, r.notebook_id, b.vaultDevice);
       cipherArgs({ key_version: r.nb_key_version, vault_id: r.nb_vault }, { ...b, titleCipher: b.titleCipher !== undefined ? b.titleCipher : r.title_cipher });
       if (b.titleCipher !== undefined) put('title_cipher', b.titleCipher);
       if (b.cipher !== undefined) put('cipher', b.cipher);
@@ -663,6 +673,7 @@ async function nav(gc, ctx, area) {
 }
 
 module.exports = {
+  checkDevice,
   notebookAccess, memberIds, ensureDefault, notebookView, notebooks, createNotebook, updateNotebook, removeNotebook, restoreNotebook, usage, setMembers, writable,
   access, list, get, create, update, remove, check, lineToTask, nav, summary, derive, dropDerived, markBound, opts, TITLE_MAX, BODY_MAX,
 };

@@ -1,5 +1,9 @@
-<!-- version: 1.11.1 -->
+<!-- version: 1.11.2 -->
 # Notizen & Aufgaben
+
+## Neu in 1.11.2
+
+- **Browser aus einem Tresor-Notizbuch entfernt:** Ist die Seite dabei noch offen, sagt sie das beim Speichern.
 
 ## Neu in 1.11.1
 

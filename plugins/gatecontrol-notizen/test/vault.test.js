@@ -252,6 +252,31 @@ test('Tresor offline (1.1.0): a note made with a clientId once, ciphertext sent 
   } finally { await h.close(); }
 });
 
+test('vaultDevice: a device that is not approved is refused', async () => {
+  const h = await withHost();
+  try {
+    const v = await makeVault(h, ANNA, 'Geheim');
+    const d2 = await device();
+    await h.ok(ANNA, 'POST', `vaults/${v.id}/devices`, { publicKey: d2.pub, name: 'Zwei', platform: 'windows' });
+    await h.ok(ANNA, 'POST', `vaults/${v.id}/devices/${d2.id}/approve`, { wraps: [{ keyVersion: 1, wrap: await VC.wrapKey(v.tk, d2.raw, v.id, 1) }] });
+    const cipher = async (x) => Buffer.concat((await VC.encryptContent(v.tk, v.id, 1, Buffer.from(x))).map((y) => Buffer.from(y))).toString('base64url');
+    const note = async (vaultDevice) => ({ notebookId: v.nb.id, titleCipher: await VC.encryptName(v.tk, v.id, 1, 'T'), cipher: await cipher('x'), keyVersion: 1, vaultDevice });
+    const id = (await h.ok(ANNA, 'POST', 'notes', await note(d2.id))).note.id;
+    await h.ok(ANNA, 'DELETE', `vaults/${v.id}/devices/${d2.id}`);
+    const job = (await h.ok(ANNA, 'POST', 'import/dsnote/start', { file: 'x.nsx', notebooks: 1, notes: 1 })).job;
+    let ref = 0;
+    const all = (vaultDevice) => [
+      async () => h.call(ANNA, 'POST', 'notes', await note(vaultDevice)),
+      async () => h.call(ANNA, 'PATCH', 'notes/' + id, { titleCipher: await VC.encryptName(v.tk, v.id, 1, 'Neu'), cipher: await cipher('neu'), keyVersion: 1, vaultDevice }),
+      async () => h.call(ANNA, 'PATCH', 'notebooks/' + v.nb.id, { nameCipher: await VC.encryptName(v.tk, v.id, 1, 'Umbenannt'), vaultDevice }),
+      async () => h.call(ANNA, 'POST', 'attachments', { kind: 'note', refId: id, mediaId: (await h.host.upload(ANNA, Buffer.from('geheim'), 'application/octet-stream')).body.mediaId, nameCipher: await VC.encryptName(v.tk, v.id, 1, 'a.txt'), vaultDevice }),
+      async () => { const { notebookId, vaultDevice: d, ...n } = await note(vaultDevice); return h.call(ANNA, 'POST', `import/dsnote/${job.id}/notes`, { notebookId, vaultDevice: d, notes: [{ ref: 'N' + (++ref) + 'x', ...n }] }); },
+    ];
+    for (const gone of [d2.id, 'x'.repeat(22)]) for (const f of all(gone)) { const r = await f(); assert.deepEqual([r.status, r.json.code, r.json.reason], [403, 'forbidden', 'vault_device']); }
+    for (const fine of [v.d.id, undefined]) for (const f of all(fine)) { const r = await f(); assert.equal(r.status, 200, JSON.stringify(r.json)); }
+  } finally { await h.close(); }
+});
+
 test('portal: who shares a Tresor notebook finds the number of this browser in its menu, once it is open', async () => {
   const ui = require('../server/ui');
   const { createWindow } = require('./fake-dom');

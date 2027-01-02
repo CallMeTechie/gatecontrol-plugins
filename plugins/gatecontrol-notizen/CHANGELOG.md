@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.2
+
+Keine neue Berechtigung, keine Migration.
+
+- **Browser aus einem Tresor-Notizbuch entfernt:** Ist die Seite dabei noch offen, sagt sie das beim Speichern.
+
 ## 1.11.1
 
 - **Beim Sperren schließen sich auch die Fenster der Tresor-Notizbücher**, und eingetippte Angaben werden geleert. Ein neuer
