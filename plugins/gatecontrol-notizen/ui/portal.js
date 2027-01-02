@@ -156,7 +156,7 @@
     back.onclick = function (ev) { if (ev.target === back) closeDialog(); };
     return box;
   }
-  function closeDialog() { var b = document.getElementById('na-dialog'); b.hidden = true; clear(b); }
+  function closeDialog() { S.shown = false; var b = document.getElementById('na-dialog'); b.hidden = true; clear(b); }
 
   var WD = function (i) { return T('wd.' + i); };
   var MO = function (i) { return T('mo.' + i); };
@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, patching: [], lost: [], shown: false, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -1375,18 +1375,50 @@
   }
   /**
    * GC.openPortal: another plugin's page, this one is gone then — GateControl does not ask about what this page itself leaves
-   * (GC.unsaved). A note that is still being written or sent is saved first; if that fails, the page stays and says so.
+   * (GC.unsaved). What is still being written or sent is saved first; a note that cannot be saved is shown to be copied, and
+   * the person stays or throws it away.
    */
   function goAway(to) {
-    var open = S.editor ? [S.editor.save(true)] : [];
+    var open = S.patching.slice();
+    S.lost = [];
+    if (S.editor) open.push(S.editor.save(true).catch(function () { /* unsaved() has it */ }));
     Object.keys(S.leaving).forEach(function (k) { open.push(S.leaving[k]); });
-    var hangs = function () { return Object.keys(S.drafts).some(function (k) { return !S.nbGone[S.drafts[k].notebook]; }); };
-    if (!open.length && !hangs()) return window.GC.openPortal(to);
-    return Promise.all(open).then(hangs, function () { return true; }).then(function (stay) {
-      if (!stay) return window.GC.openPortal(to);
-      toast(T('p.save_first'), 'error');
+    if (!open.length && !unsaved().length) return window.GC.openPortal(to);
+    return Promise.all(open).then(function (r) {
+      if (r.indexOf(false) >= 0) return { ok: true }; // a change of the task failed: said, its field is still here
+      var left = unsaved().concat(S.lost);
+      if (!left.length) return window.GC.openPortal(to);
+      unsavedDialog(left, function () { return window.GC.openPortal(to); });
       return { ok: true };
     });
+  }
+  /** The notes whose text is only here → [{ id, title, body }]: in the editor, or kept since it was closed. */
+  function unsaved() {
+    var out = Object.keys(S.drafts).filter(function (k) { return !S.nbGone[S.drafts[k].notebook]; }).map(function (k) { return { id: Number(k), title: S.drafts[k].title, body: S.drafts[k].body, vault: S.drafts[k].vault }; });
+    var now = S.editor && S.editor.open();
+    if (now) out.push({ id: S.editor.id, title: now.title, body: now.body, vault: S.editor.vault });
+    return out;
+  }
+  function unsavedDialog(left, go) {
+    var kids = [h('p', { class: 'dp-hint', text: T('p.save_first') })];
+    left.forEach(function (x) {
+      var ta = h('textarea', { class: 'dp-input', rows: '5', attrs: { readonly: true, 'aria-label': x.title || T('p.untitled') } });
+      ta.value = (x.title ? x.title + '\n\n' : '') + x.body;
+      kids.push(ta, h('div', { class: 'dp-actions' }, [btn(T('p.copy'), function () {
+        var ok = false;
+        try { ta.select(); ta.setSelectionRange(0, ta.value.length); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        toast(T(ok ? 'p.copied' : 'p.copy_by_hand'), ok ? undefined : 'warn');
+      }, { small: true })]));
+    });
+    kids.push(h('div', { class: 'dp-actions' }, [btn(T('p.stay'), closeDialog, { primary: true }), btn(T('p.discard_go'), function () {
+      closeDialog();
+      if (S.editor && left.some(function (x) { return x.id === S.editor.id; })) { S.editor.drop(); S.editor = null; S.editing = false; }
+      left.forEach(function (x) { dropDraft(x.id); });
+      reloadDetail();
+      go();
+    }, { danger: true })]));
+    dialog(T('p.save_first_title'), kids);
+    S.shown = left.some(function (x) { return x.vault; }); // (text of a Tresor: gone with the lock)
   }
   function openOriginal(open) {
     if (!open) return;
@@ -1447,7 +1479,12 @@
     return sel;
   }
 
-  function patchTask(t, body) { return api('PATCH', 'tasks/' + t.id, body).then(function (r) { S.detailData = r; renderSide(); soon(); }, fail); }
+  function patchTask(t, body) {
+    var p = api('PATCH', 'tasks/' + t.id, body).then(function (r) { S.detailData = r; renderSide(); soon(); return true; }, function (e) { fail(e); return false; })
+      .then(function (ok) { S.patching = S.patching.filter(function (x) { return x !== p; }); return ok; });
+    S.patching.push(p);
+    return p;
+  }
 
   function taskDetail(t) {
     var card = h('div', { class: 'na-card' });
@@ -2277,7 +2314,10 @@
     function later(ms) { clearTimeout(timer); if (over) return; timer = setTimeout(function () { save(false).catch(function () {}); }, ms || 2500); }
     var self = {
       id: n.id,
+      vault: !!vaultNb,
       save: save,
+      /** What is typed and not saved, or null. */
+      open: function () { var v = read(); return clean(v) && !running ? null : v; },
       later: function () {
         later();
         if (!S.stuck[n.id]) wordState(n.id, clean(read()) && !running ? 'p.saved' : 'p.saving');
@@ -2330,6 +2370,7 @@
         var p = go().then(soon, function (e) {
           var open = (!vaultNb || S.vault.locks === locks) && !(e && e.code === 'not_found'); // (a note that is gone opens no more)
           if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb, notebook: n.notebookId };
+          if (!open && (!vaultNb || S.vault.locks === locks)) S.lost.push({ id: n.id, title: v.title, body: v.body, vault: !!vaultNb }); // (to be copied, when one goes away with it)
           stuck(n.id, false); // (the draft stands for it now)
           toast(T(open ? 'p.note_draft' : 'p.note_lost', { why: e && e.code === 'conflict' ? T('err.conflict') : errText(e) }), 'error');
         }).then(function () { if (S.leaving[n.id] === p) { delete S.leaving[n.id]; delete S.leavers[n.id]; } });
@@ -2512,6 +2553,8 @@
   function lockAll() {
     leaveEditor(); // (what was typed is encrypted before the keys go)
     Object.keys(S.drafts).forEach(function (k) { if (S.drafts[k].vault) delete S.drafts[k]; });
+    S.lost = S.lost.filter(function (x) { return !x.vault; });
+    if (S.shown) closeDialog();
     stuck('', false);
     S.vault.locks++;
     S.vault.shut = true;

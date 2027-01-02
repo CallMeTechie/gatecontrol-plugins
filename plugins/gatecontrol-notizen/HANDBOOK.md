@@ -3,7 +3,8 @@
 
 ## New in 1.9.10
 
-- When you open something in another plugin from here, a note you have just written is saved first.
+- When you open something in another plugin from here, a note you have just written is saved first. If that fails, you can copy
+  the text and then stay, or discard it and go.
 
 ## New in 1.9.9
 

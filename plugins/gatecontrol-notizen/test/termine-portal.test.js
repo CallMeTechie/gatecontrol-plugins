@@ -253,12 +253,63 @@ test('portal: another plugin\'s page is opened once the note one wrote is saved;
     go();
     await until('opened', () => p.opened.length === 1);
     assert.equal(await body(), 'Noch unterwegs');
-    const gate = Promise.reject(Object.assign(new Error('network'), { code: 'network', status: 0 }));
-    gate.catch(() => {});
-    await write('Scheitert', gate);
-    await until('said', () => p.all().some((x) => textOf(x) === 'Eine Notiz ist noch nicht gespeichert. Die Seite bleibt deshalb hier.'));
-    event().dispatchEvent({ type: 'click' });
-    await tick();
+    const dlg = () => p.doc.getElementById('na-dialog');
+    const shown = () => (dlg().hidden ? null : dlg().all().filter((x) => x.localName === 'textarea').map((x) => x.value));
+    const fails = (code, status) => { const e = Promise.reject(Object.assign(new Error(code), { code, status })); e.catch(() => {}); return e; };
+    // not saved: this page stays, with the text to copy; then thrown away
+    await write('Scheitert', fails('network', 0));
+    assert.deepEqual(await until('the text', shown), ['Merkzettel\n\nScheitert']);
+    p.byText('button', 'Hier bleiben', dlg()).click();
     assert.equal(p.opened.length, 1);
+    event().dispatchEvent({ type: 'click' });
+    await until('asked again', shown);
+    p.byText('button', 'Verwerfen und wechseln', dlg()).click();
+    await until('opened', () => p.opened.length === 2);
+    assert.equal(await body(), 'Noch unterwegs');
+    // nothing hangs any more
+    p.net.before = null;
+    event().dispatchEvent({ type: 'click' });
+    assert.equal(p.opened.length, 3);
+    // may not write here any more; and deleted elsewhere
+    for (const [code, status] of [['forbidden', 403], ['not_found', 404]]) {
+      await write('Zu spät ' + code, fails(code, status));
+      assert.deepEqual(await until('the text', shown), ['Merkzettel\n\nZu spät ' + code]);
+      const n = p.opened.length;
+      p.byText('button', 'Verwerfen und wechseln', dlg()).click();
+      await until('opened', () => p.opened.length === n + 1);
+    }
+  } finally { if (p) p.stop(); await h.close(); }
+});
+
+test('portal: a task changed just before is saved first; failed: this page stays, and the next tap goes', async () => {
+  const { source } = fakeMail();
+  const h = await withHost({ sources: sourcesWith(source) });
+  let p;
+  try {
+    const { task } = await h.ok(ANNA, 'POST', 'tasks', { title: 'Paket abholen', due: { date: '2026-11-08' } });
+    await h.push(MAIL, { upsert: [eventItem('ev:1', { title: 'Zahnarzt', due: '2026-11-08T16:30:00+01:00', end: '2026-11-08T17:15:00+01:00', eventId: 1 })] });
+    p = portal(h.host, ANNA);
+    const row = (t) => p.all().find((x) => /^na-item/.test(x.className) && textOf(x).includes(t));
+    const note = async () => (await h.ok(ANNA, 'GET', 'tasks/' + task.id)).task.note;
+    (await until('the task', () => row('Paket abholen'))).dispatchEvent({ type: 'click' });
+    const field = () => p.all().find((x) => x.localName === 'textarea' && x.getAttribute('aria-label') === 'Notiz');
+    for (const fails of [false, true]) {
+      const ta = await until('the field', field);
+      let go;
+      const gate = new Promise((ok, no) => { go = () => (fails ? no(Object.assign(new Error('network'), { code: 'network', status: 0 })) : ok()); });
+      p.net.before = (method, pth) => (method === 'PATCH' && /^tasks\//.test(pth) ? gate : null);
+      ta.value = fails ? 'Zweiter' : 'Abholnummer 7';
+      ta.dispatchEvent({ type: 'change', target: ta });
+      row('Zahnarzt').dispatchEvent({ type: 'click' });
+      await tick();
+      const n = p.opened.length;
+      go();
+      if (!fails) { await until('opened', () => p.opened.length === n + 1); assert.equal(await note(), 'Abholnummer 7'); continue; }
+      await tick();
+      await tick();
+      assert.deepEqual([p.opened.length, field().value], [n, 'Zweiter']);
+      row('Zahnarzt').dispatchEvent({ type: 'click' });
+      assert.equal(p.opened.length, n + 1);
+    }
   } finally { if (p) p.stop(); await h.close(); }
 });
