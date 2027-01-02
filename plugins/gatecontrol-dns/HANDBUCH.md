@@ -16,7 +16,7 @@
 
 ## Voraussetzungen
 
-- GateControl **1.268.0** oder neuer.
+- GateControl **1.423.0** oder neuer.
 - Das interne DNS von GateControl ist eingeschaltet (das ist die Voreinstellung).
 - Eine Lizenz für das Plugin. Ohne Lizenz oder wenn das Plugin ausgeschaltet wird, filtert der Server nicht; die Einstellungen bleiben erhalten.
 - Für „Eltern unterbrechen für ihre Kinder“ und „Internet pausieren“: das Plugin **Familie** (ab 1.15.0). Es legt die Familie als Gruppe in GateControl an.
@@ -211,6 +211,7 @@ Verbinde mit dem vorhandenen Heimnetz-Profil, statt es neu anzulegen – oder gi
 - **Eine Seite für kurze Zeit erlauben:** nur diese, nur für ein Gerät, der übrige Schutz bleibt an.
 - **Kinder fragen ihre Eltern** nach einer Seite; die Eltern antworten in der Mitteilung oder im Portal.
 - **Geändert: Kinder können den Schutz nicht mehr selbst unterbrechen.** Bisher konnten sie damit den ganzen Schutz und ihre Zeiten abschalten. Zurückstellen: Übersicht › „Wieder erlauben“ oder Einstellungen › „Unterbrechen“. „Nur Admins“ und „Je Profil“ bleiben, wie sie sind. Was gerade unterbrochen ist, läuft weiter.
+- Braucht GateControl 1.423.0 oder neuer.
 
 ## Neu in 1.2.0
 

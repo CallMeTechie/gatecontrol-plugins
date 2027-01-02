@@ -4,6 +4,7 @@
 ## New in 1.34.0
 
 - **DNS Protection:** children who are 18 or older according to Familie count as adults there. Nothing to set up.
+- Needs GateControl 1.423.0 or later.
 
 ## New in 1.33.4
 

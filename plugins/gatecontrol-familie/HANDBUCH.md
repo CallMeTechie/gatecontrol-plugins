@@ -4,6 +4,7 @@
 ## Neu in 1.34.0
 
 - **DNS-Schutz:** Kinder, die laut Familie 18 oder älter sind, gelten dort als erwachsen. Du musst nichts einstellen.
+- Braucht GateControl 1.423.0 oder neuer.
 
 ## Neu in 1.33.4
 

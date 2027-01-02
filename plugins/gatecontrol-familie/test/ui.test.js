@@ -157,7 +157,7 @@ test('plugin.json: permissions (kiosk, actions), app tab, maps, the thirteen top
   // gc.profile, the birthdays stay Familie's own
   // 1.30.0: GateControl ≥ 1.298.0 — „Meine Orte“ (gc.places, permissions.places, the hook placesChanged); the code still
   // asks for gc.places (without it no profile places are offered)
-  assert.equal(manifest.gatecontrol, '>=1.298.0', '„Meine Orte“ (gc.places) needs GateControl 1.298.0');
+  assert.equal(manifest.gatecontrol, '>=1.423.0', '1.34.0 goes with DNS-Schutz 1.3.0');
   const p = manifest.permissions;
   assert.deepEqual([p.storage, p.portal, p.users, p.app, p.notify, p.background, p.kiosk, p.actions], [true, true, true, true, { perHour: 120 }, { intervalSeconds: 60 }, true, true]);
   assert.equal(p.groups, 'manage', '1.15.0: the family as a GateControl group of the plugin (gc.groups.ensure)');
@@ -187,8 +187,8 @@ test('plugin.json: permissions (kiosk, actions), app tab, maps, the thirteen top
   assert.deepEqual(manifest.ui.settings.slice(4).map((x) => x.default), [false, 'direct', 'family', true]);
   assert.deepEqual(manifest.ui.settings[5].options.map((o) => o.value), ['direct', 'family', 'push']);
   assert.deepEqual(manifest.ui.settings[6].options.map((o) => o.value), ['family', 'off']);
-  // 1.9.0: device values and buttons need GateControl 1.181.0 — feature-detected (the requirement is 1.298.0 since 1.30.0)
-  assert.equal(manifest.gatecontrol, '>=1.298.0');
+  // 1.9.0: device values and buttons need GateControl 1.181.0 — feature-detected (the requirement is 1.423.0 since 1.34.0)
+  assert.equal(manifest.gatecontrol, '>=1.423.0');
   assert.equal(manifest.ui.maps, true);
   const ICON = /^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]{1,600}$/;
   for (const k of ['nav', 'portal', 'app']) {

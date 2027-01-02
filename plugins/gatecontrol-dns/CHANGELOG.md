@@ -2,7 +2,7 @@
 
 ## 1.3.0
 
-Braucht die GateControl-Version mit `gc.vpnDns` 5 (`permissions.vpnDnsPages`).
+Braucht GateControl **1.423.0** (`gc.vpnDns` 5, `permissions.vpnDnsPages`).
 
 * **„Diese Seite eine Stunde erlauben“** (`server/pages.js`): eine gesperrte Seite für ein Gerät und 15 Minuten, 1 Stunde oder bis
   morgen 7 Uhr freigeben. Erwachsene für die eigenen Geräte, Eltern für ihre Kinder, Admins für alle. Portal: zuletzt Gesperrtes (nur

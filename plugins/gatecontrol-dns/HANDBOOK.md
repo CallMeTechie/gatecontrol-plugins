@@ -16,7 +16,7 @@
 
 ## Requirements
 
-- GateControl **1.268.0** or later.
+- GateControl **1.423.0** or later.
 - GateControl’s internal DNS is switched on (that is the default).
 - A licence for the plugin. Without a licence, or when the plugin is switched off, the server does not filter; the settings are kept.
 - For “parents suspend for their children” and “Pause internet”: the plugin **Familie** (1.15.0 or later). It creates the family as a group in GateControl.
@@ -211,6 +211,7 @@ Link to the existing home profile instead of creating it – or give the profile
 - **Allow one page for a short time:** only that one, only for one device, the rest of the protection stays on.
 - **Children ask their parents** for a page; the parents answer in the notification or in the portal.
 - **Changed: children can no longer suspend the protection themselves.** Until now they could switch off the whole protection and their times that way. To change it back: Overview › “Allow it again” or Settings › “Suspending”. “Administrators only” and “Per profile” stay as they are. What is suspended right now goes on.
+- Needs GateControl 1.423.0 or later.
 
 ## New in 1.2.0
 

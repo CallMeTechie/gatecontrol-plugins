@@ -32,7 +32,7 @@
 //     (doubleclick.net / app-measurement.com / ads.tiktok.com → 'ads', paket-zustellung-dhl.top → 'malware',
 //     pornhub.com → 'adult', bet365.com → 'gambling'), opts.vpnDns.test overrides it.
 //
-// Version 5 (GateControl ≥ 1.410.0, permissions.vpnDnsPages): grant / endGrant / grants / checkPage / recent and the setting
+// Version 5 (GateControl ≥ 1.423.0, permissions.vpnDnsPages): grant / endGrant / grants / checkPage / recent and the setting
 //   pages { allow, recent } (services/vpnDnsPages.js). opts.vpnDns.recent: { <peerId>: [{ domain, list, danger?, agoSeconds? }] };
 //   dangerous is what the list 'malware' blocks (mock: malware.example, phish.example and everything below). host.vpnDns.grants.
 // Later hosts (the level is gc.vpnDns.version; opts.gatecontrol picks it, opts.vpnDns.version overrides it):
