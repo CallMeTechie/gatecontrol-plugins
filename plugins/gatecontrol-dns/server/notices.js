@@ -189,11 +189,11 @@ async function childrenChange(gc, t) {
 
 /** 1.4.0: somebody says that a device of the home network is theirs → every administrator. */
 async function deviceAsked(gc, t, r) {
-  for (const [lang, users] of await adminsByLang(gc)) await send(gc, { topic: 'home_device', users, collapseKey: 'dns-home-' + r.id, priority: 'normal', title: t(lang, 'notify.home_ask_title', { name: r.name || '–' }), body: t(lang, 'notify.home_ask_body', { name: r.name || '–' }) });
+  for (const [lang, users] of await adminsByLang(gc)) await send(gc, { topic: 'home_device', users, collapseKey: 'dns-home-' + r.id, priority: 'normal', title: t(lang, 'notify.home_ask_title', { name: r.name || '–' }), body: t(lang, r.child ? 'notify.home_ask_child_body' : 'notify.home_ask_body', { name: r.name || '–' }) });
 }
 async function deviceAnswered(gc, t, r) {
   const lang = await langOfUser(gc, r.userId);
-  await send(gc, { topic: 'home_device', users: [r.userId], collapseKey: 'dns-home-answer', priority: 'normal', ttl: 24 * 3600, title: t(lang, r.yes ? 'notify.home_yes' : 'notify.home_no'), body: t(lang, r.yes ? 'notify.home_yes_body' : 'notify.home_no_body', { name: r.by || '–' }) });
+  await send(gc, { topic: 'home_device', users: [r.userId], collapseKey: 'dns-home-answer', priority: 'normal', ttl: 24 * 3600, title: t(lang, r.yes ? 'notify.home_yes' : 'notify.home_no'), body: t(lang, r.yes ? (r.child ? 'notify.home_yes_child_body' : 'notify.home_yes_body') : 'notify.home_no_body', { name: r.by || '–' }) });
 }
 
 module.exports = { deviceAsked, deviceAnswered, asked, answered, answerFailed, langOfUser, childrenChange, onEvent, weekly, mondayKey };

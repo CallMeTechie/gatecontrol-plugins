@@ -144,6 +144,21 @@ describe('„Um Zuordnung bitten“', () => {
     assert.equal((await status(SABINE)).state, 'ready');
   });
 
+  it('the notices say what it is for: a child asks the parents, nobody else has to', async () => {
+    for (const [who, peer, allow] of [[SABINE, 3, /einzelne Seiten erlauben/], [LEA, 4, /(die|deine) Eltern .*nach einzelnen Seiten fragen/]]) {
+      await start({ home: { where: { [peer]: 74 } } });
+      await app(who, 'POST', 'pages/home-request');
+      const [r] = (await s.admin('GET', 'home-requests')).requests;
+      await s.admin('POST', 'home-answer', { id: r.id, allow: true, digest: r.digest });
+      const all = sent('home_device');
+      assert.deepEqual(all.at(-1).users, [who.id]);
+      for (const n of [all[0], all.at(-1)]) assert.match(n.body, allow);
+      if (who === LEA) for (const n of all) assert.doesNotMatch(n.body, /Seiten erlauben/);
+      await s.host.close();
+    }
+    s = null;
+  });
+
   it('declined, taken back, too often; a child is called one; nobody but administrators sees them', async () => {
     await start({ home: { where: { 3: 74, 4: 74 } } });
     await ask();

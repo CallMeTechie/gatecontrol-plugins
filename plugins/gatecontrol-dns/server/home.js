@@ -125,7 +125,7 @@ async function ask(gc, t, user, c, req, b) {
 
 async function request(gc, t, user, req) {
   const r = await host(async () => (await need(gc)).request(req));
-  if (r.fresh) await notices.deviceAsked(gc, t, { id: r.id, name: user.name });
+  if (r.fresh) await notices.deviceAsked(gc, t, { id: r.id, name: user.name, child: (await minorsOf(gc)).includes(user.id) });
   return { requested: true };
 }
 async function withdraw(gc, req) { return { withdrawn: (await host(async () => (await need(gc)).withdraw(req))) > 0 }; }
@@ -142,7 +142,7 @@ async function answer(gc, t, user, b) {
   const h = await need(gc);
   if (typeof b.allow !== 'boolean' || !posInt(b.id)) throw fail('invalid', { detail: 'allow' });
   const r = await host(async () => h.answer({ id: posInt(b.id), allow: b.allow, digest: typeof b.digest === 'string' ? b.digest : '' }, { minors: await minorsOf(gc) }, { actor: user.id }));
-  await notices.deviceAnswered(gc, t, { userId: r.userId, yes: r.allowed, by: user.name });
+  await notices.deviceAnswered(gc, t, { userId: r.userId, yes: r.allowed, by: user.name, child: (await minorsOf(gc)).includes(r.userId) });
   return { allowed: r.allowed, requests: await requests(gc, user) };
 }
 
