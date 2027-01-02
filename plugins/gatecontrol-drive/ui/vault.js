@@ -41,6 +41,8 @@
       device: null,        // { privateKey, publicKey, publicRaw, id }
       vaults: new Map(),   // vault id → the server's view
       keys: new Map(),     // vault id → Map(keyVersion → TK)
+      old: [],             // maps of keys replaced a moment ago
+      damaged: new Map(),  // vault id → [keyVersion] that came without its content
       names: new Map(),    // node id → its name (decrypted)
       state: new Map(),    // vault id → 'approved' | 'pending' | 'none' | 'error'
       loading: null,
@@ -105,6 +107,7 @@
 
     /** Unwrap every key of vault `v` for this device → its state ('approved' with keys, 'pending', 'none'). */
     function unlock(v) {
+      var epoch = st.epoch;
       return device().then(function (d) {
         return U.api('GET', 'vaults/' + encodeURIComponent(v.id) + '/keys', null, { deviceId: d.id }).then(function (r) {
           if (r.state !== 'approved') return r.state;
@@ -113,12 +116,40 @@
           (r.keys || []).forEach(function (k) {
             chain = chain.then(function () { return VC.unwrapKey(k.wrap, d.privateKey, d.publicRaw, v.id, k.keyVersion).then(function (tk) { m.set(k.keyVersion, tk); }); });
           });
-          return chain.then(function () { st.keys.set(v.id, m); return 'approved'; });
+          return chain.then(function () {
+            // locked while the keys came: it stays closed
+            if (st.epoch !== epoch) { drop(m); return 'approved'; }
+            keep(v.id, m);
+            return 'approved';
+          });
         }, function (e) {
           if (e && e.code === 'not_found') return 'none';
           throw e;
         });
       }).then(function (s) { st.state.set(v.id, s); return s; });
+    }
+
+    function drop(m) { m.forEach(function (tk) { VC.wipe(tk); }); m.clear(); }
+    /** The keys of a vault, open from now on. One that came without its content (only zeros) is no key: noted, left out. */
+    function keep(id, m) {
+      var bad = [];
+      m.forEach(function (tk, kv) { if (tk.every(function (x) { return x === 0; })) bad.push(kv); });
+      bad.forEach(function (kv) { m.delete(kv); });
+      if (bad.length) st.damaged.set(id, bad); else st.damaged.delete(id);
+      // the keys of before: something may still be reading with them — overwritten a little later, or with the next lock
+      var old = st.keys.get(id);
+      if (old && old !== m) {
+        st.old.push(old);
+        var later = setTimeout(function () { st.old = st.old.filter(function (x) { return x !== old; }); drop(old); }, 10000);
+        if (later && later.unref) later.unref();
+      }
+      st.keys.set(id, m);
+    }
+    /** The decrypted names of vault `v` that this page remembers. */
+    function forgetNames(v) {
+      st.names.delete(v.nodeId);
+      st.names.delete('vault:' + v.id);
+      (U.S.items || []).forEach(function (n) { if (n.vaultId === v.id) st.names.delete(n.id); });
     }
 
     function keysOf(vaultId) { return st.keys.get(vaultId) || null; }
@@ -139,16 +170,18 @@
 
     function decryptNames(vaultId, list) {
       var m = keysOf(vaultId);
+      var epoch = st.epoch;
       if (!m) return Promise.resolve();
       return Promise.all(list.filter(function (n) { return n && n.encrypted && n.vaultId === vaultId && n.nameCipher; }).map(function (n) {
-        return VC.decryptName(m, vaultId, n.nameCipher).then(function (name) { st.names.set(n.id, name); }, function () { st.names.set(n.id, T('p.v.unreadable')); });
+        return VC.decryptName(m, vaultId, n.nameCipher).then(function (name) { if (st.epoch === epoch) st.names.set(n.id, name); }, function () { if (st.epoch === epoch) st.names.set(n.id, T('p.v.unreadable')); });
       }));
     }
 
     function vaultName(v) {
       var m = keysOf(v.id);
       if (!m || !v.nameCipher) return Promise.resolve(null);
-      return VC.decryptName(m, v.id, v.nameCipher).then(function (name) { st.names.set(v.nodeId, name); st.names.set('vault:' + v.id, name); return name; }, function () { return null; });
+      var epoch = st.epoch;
+      return VC.decryptName(m, v.id, v.nameCipher).then(function (name) { if (st.epoch !== epoch) return null; st.names.set(v.nodeId, name); st.names.set('vault:' + v.id, name); return name; }, function () { return null; });
     }
 
     /** What this browser may do with vault `v` without unwrapping a key: 'approved' | 'pending' | 'none'. */
@@ -206,6 +239,7 @@
       var had = st.keys.size > 0;
       st.keys.forEach(function (m) { m.forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not a byte array */ } }); m.clear(); });
       st.keys.clear();
+      st.old.splice(0).forEach(drop);
       st.names.clear();
       st.state.clear();
       if (st.timer) { clearTimeout(st.timer); st.timer = null; }
@@ -379,6 +413,7 @@
         try { key = VC.parseRecoveryKey(input.value); } catch (e) { errBox.textContent = T('p.v.recovery_wrong'); return; }
         var rec;
         var auth;
+        var epoch = st.epoch;
         Promise.all([VC.recoveryKeyPair(key), VC.recoveryAuth(key)]).then(function (x) {
           rec = x[0];
           auth = x[1];
@@ -399,7 +434,10 @@
             }).then(function (wraps) {
               return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/devices/' + encodeURIComponent(d.id) + '/approve', { wraps: wraps, via: 'recovery', recoveryAuth: auth });
             });
-          }).then(function () { st.keys.set(v.id, m); st.state.set(v.id, 'approved'); });
+          }).then(function () {
+            st.state.set(v.id, 'approved');
+            if (st.epoch !== epoch) drop(m); else keep(v.id, m); // (locked meanwhile: approved, but closed)
+          });
         }).then(function () { U.closeDialog(); U.toast(T('p.v.recovered')); U.reload(); }, function (e) {
           errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt') ? T('p.v.recovery_wrong') : U.errText(e);
         });
@@ -463,7 +501,7 @@
               h('div', { class: 'dp-actions' }, [
                 U.btn(T('p.v.decline'), function () { U.api('DELETE', 'vaults/' + encodeURIComponent(v.id) + '/devices/' + encodeURIComponent(d.deviceId)).then(function () { if (row.parentNode) row.parentNode.removeChild(row); loadVaults(); }, U.fail); }, { small: true, danger: true }),
                 U.btn(T('p.v.approve'), function () {
-                  wrapAll(keysOf(v.id), VC.unb64u(d.publicKey), v.id).then(function (wraps) {
+                  (st.damaged.has(v.id) ? Promise.reject(err('vault_key_damaged')) : wrapAll(keysOf(v.id), VC.unb64u(d.publicKey), v.id)).then(function (wraps) {
                     return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/devices/' + encodeURIComponent(d.deviceId) + '/approve', { wraps: wraps });
                   }).then(function () { if (row.parentNode) row.parentNode.removeChild(row); U.toast(T('p.v.approved')); loadVaults().then(function () { U.renderMain(); }); }, U.fail);
                 }, { small: true, primary: true }),
@@ -562,8 +600,10 @@
       var rec = o.rec;
       // the keys of now, copied before anything waits: a lock overwrites those in memory
       var held = new Map();
-      try { m.forEach(function (k, kv) { held.set(kv, VC.ownKey(k)); }); } catch (e) { U.fail(e); return; }
-      var drop = function () { held.forEach(function (k) { VC.wipe(k); }); };
+      // (the older ones only for a new recovery key)
+      if (rec && st.damaged.has(v.id)) { U.fail(err('vault_key_damaged')); return; }
+      try { m.forEach(function (k, kv) { if (rec || kv === v.keyVersion) held.set(kv, VC.ownKey(k)); }); } catch (e) { U.fail(e); return; }
+      var dropHeld = function () { held.forEach(function (k) { VC.wipe(k); }); };
       return Promise.resolve().then(function () {
         var wraps = [];
         var chain = Promise.resolve();
@@ -576,10 +616,16 @@
             return wrapAll(all, x[0].publicRaw, v.id, x[0].privateKey).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
           });
         });
-      }).then(function (body) { drop(); return body; }, function (e) { drop(); throw e; }).then(function (body) {
+      }).then(function (body) { dropHeld(); return body; }, function (e) { dropHeld(); throw e; }).then(function (body) {
         var send = function () {
           return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/rotate', body).then(function (r) {
-            if (st.keys.get(v.id) === m) m.set(next, tk); else VC.wipe(tk); // (locked meanwhile)
+            var now = st.keys.get(v.id);
+            if (now === m) m.set(next, tk);
+            else {
+              VC.wipe(tk);
+              // locked meanwhile and opened again since without the new key: closed, "Entsperren" fetches them all
+              if (now && !now.has(next)) { drop(now); st.keys.delete(v.id); forgetNames(v); }
+            }
             st.vaults.set(v.id, r.vault);
             U.toast(T('p.v.rotated'));
             U.renderMain();
@@ -681,10 +727,13 @@
         // the name dialog closes; the recovery key comes next and the vault is made once it is kept
         setTimeout(function () {
           showRecovery(plan.rec.text, T('p.v.recovery_text'), function () {
+            var epoch = st.epoch;
             return U.api('POST', 'vaults', plan.body).then(function (r) {
-              st.keys.set(plan.id, new Map([[1, plan.tk]]));
               st.state.set(plan.id, 'approved');
               st.vaults.set(plan.id, r.vault);
+              // locked while it was made: there, but closed
+              if (st.epoch !== epoch) { VC.wipe(plan.tk); U.toast(T('p.v.created', { name: name })); U.renderNav(); return; }
+              st.keys.set(plan.id, new Map([[1, plan.tk]]));
               st.names.set(r.node.id, name);
               st.names.set('vault:' + plan.id, name);
               touch();
@@ -707,9 +756,10 @@
       var v = st.vaults.get(parent.vaultId);
       U.askName(T('p.new_folder'), T('p.new_folder_name'), T('p.create'), function (name) {
         if (taken(name)) return Promise.reject(err('exists'));
+        var epoch = st.epoch;
         return VC.encryptName(current(v), v.id, v.keyVersion, name).then(function (c) {
           return U.api('POST', 'nodes', { parentId: parent.id, encrypted: true, nameCipher: c, keyVersion: v.keyVersion });
-        }).then(function (r) { st.names.set(r.node.id, name); U.reload(); });
+        }).then(function (r) { if (st.epoch === epoch) st.names.set(r.node.id, name); U.reload(); });
       });
     }
 
@@ -723,9 +773,10 @@
       var v = st.vaults.get(n.vaultId);
       U.askName(T('p.rename'), nameOf(n), T('p.save'), function (name) {
         if (taken(name, n.id)) return Promise.reject(err('exists'));
+        var epoch = st.epoch;
         return VC.encryptName(current(v), v.id, v.keyVersion, name).then(function (c) {
           return U.api('PATCH', 'nodes/' + n.id, { nameCipher: c });
-        }).then(function () { st.names.set(n.id, name); U.reload(); U.toast(T('p.renamed')); });
+        }).then(function () { if (st.epoch === epoch) st.names.set(n.id, name); U.reload(); U.toast(T('p.renamed')); });
       });
     }
 
@@ -876,7 +927,7 @@
         // manager / a parent — the confirmation alone; else the recovery key
         var mine = s.ways.indexOf('device') >= 0 ? supported().then(function (ok) { return ok ? probe(v) : 'none'; }).catch(function () { return 'none'; }) : Promise.resolve('none');
         return mine.then(function (state) {
-          if (state === 'approved' && !keysOf(id)) return unlock(v).then(function () { return vaultName(v); }).then(function () { return 'device'; });
+          if (state === 'approved' && !keysOf(id)) return unlock(v).then(function () { touch(); return vaultName(v); }).then(function () { return 'device'; });
           if (state === 'approved') return 'device';
           if (s.ways.indexOf('member') >= 0) return 'member';
           return s.ways.indexOf('manage') >= 0 ? 'manage' : (s.ways.indexOf('recovery') >= 0 ? 'recovery' : null);
