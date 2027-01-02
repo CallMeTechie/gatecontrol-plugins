@@ -114,7 +114,8 @@ GET    notes?area=&notebook=&tag=&pinned=1&before=<updatedAt>:<id>&limit=  → {
 POST   notes { notebookId?, area?, title?, body?, pinned?, color?, due?, expiresAt?, clientId?, notebookClientId? } → { note, clientId?, replayed? }
        (Tresor: { notebookId, titleCipher, cipher, keyVersion, clientId? })
 GET    notes/<id>               → { note: NoteSummary + { body | cipher, notebook, attachments: [Attachment], tasks: [{ id, title, due, done }] } }
-PATCH  notes/<id> { title?, body?, pinned?, color?, due?, expiresAt?, notebookId?, rev? } → { note } — `rev` given and stale → 409 conflict { rev }
+PATCH  notes/<id> { title?, body?, pinned?, color?, due?, expiresAt?, notebookId?, rev?, after? } → { note } — `rev` given and stale → 409 conflict { rev };
+       `after`: SHA-256 (hex) of JSON [title, body] (Tresor: [titleCipher, cipher]) of the request just before this one — then `rev` may be one behind
                                   (unless the note is already exactly as sent: 200)
 POST   notes/<id>/check { line, done } → { note } — a check box of the text (a line that became a task ticks it too)
 POST   notes/<id>/task { line, listId?, due?, myDay? } → { task, note } — the line becomes a task, the line gets „[Aufgabe](task:<id>)“

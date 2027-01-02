@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.9
+
+- **Seite schließen, während eine Notiz gerade gespeichert wird:** Was du danach noch getippt hast, geht jetzt ebenfalls sofort hinaus. Eine
+  Änderung von jemand anderem wird dabei nicht überschrieben (`PATCH notes/<id>` mit `after`).
+
 ## 1.9.8
 
 - **Nicht gespeicherter Text einer Tresor-Notiz** bleibt auch dann da, wenn du die Notiz schnell zweimal anklickst.

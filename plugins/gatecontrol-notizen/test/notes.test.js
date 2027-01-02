@@ -242,3 +242,28 @@ test('notes_list stays within 16 KB per page', async () => {
     assert.equal(seen, 80);
   } finally { await h.close(); }
 });
+
+test('two changes at once, the second naming what the first carries (`after`): the second text, its tags and their counts', async () => {
+  const sha = (t, b) => require('node:crypto').createHash('sha256').update(JSON.stringify([t, b])).digest('hex');
+  const h = await withHost();
+  try {
+    const nb = (await h.ok(ANNA, 'POST', 'notebooks', { name: 'Ideen', area: 'private' })).notebook;
+    const counts = async () => Object.fromEntries((await h.ok(ANNA, 'GET', 'notebooks', null, { area: 'private' })).tags.map((x) => [x.tag, x.count]));
+    for (const [a, b, want] of [['Start #neu', 'Start anders', []], ['Start #neu', 'Start', []], ['Start #bleibt', 'Start #bleibt mehr', ['bleibt']]]) {
+      const n = (await h.ok(ANNA, 'POST', 'notes', { title: 'T', body: 'Start', notebookId: nb.id })).note;
+      const both = await Promise.all([h.call(ANNA, 'PATCH', 'notes/' + n.id, { title: 'T', body: a, rev: n.rev }), h.call(ANNA, 'PATCH', 'notes/' + n.id, { title: 'T', body: b, rev: n.rev, after: sha('T', a) })]);
+      assert.deepEqual(both.map((x) => x.status), [200, 200]);
+      const now = (await h.ok(ANNA, 'GET', 'notes/' + n.id)).note;
+      assert.deepEqual([now.body, now.tags], [b, want]);
+      const c = await counts();
+      assert.deepEqual([c.neu || 0, c.bleibt || 0], [0, want.length]);
+      // the second one first: the one before it no longer fits, also when nothing was changed by it
+      const m = (await h.ok(ANNA, 'POST', 'notes', { title: 'T', body: 'Start', notebookId: nb.id })).note;
+      await h.ok(ANNA, 'PATCH', 'notes/' + m.id, { title: 'T', body: b, rev: m.rev, after: sha('T', a) });
+      assert.equal((await h.call(ANNA, 'PATCH', 'notes/' + m.id, { title: 'T', body: a, rev: m.rev })).status, 409);
+      await h.ok(ANNA, 'DELETE', 'notes/' + m.id);
+      // somebody else in between: never taken for the sender's own
+      assert.equal((await h.call(ANNA, 'PATCH', 'notes/' + n.id, { title: 'T', body: 'Darüber', rev: now.rev - 1, after: sha('T', 'etwas anderes') })).status, 409);
+    }
+  } finally { await h.close(); }
+});

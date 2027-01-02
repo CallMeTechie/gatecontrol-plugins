@@ -175,7 +175,7 @@ for (const vault of [false, true]) {
       await has('Tab gewechselt');
     }, 100));
 
-    test('reloaded or closed: what is typed goes out before the page is gone, one request at a time', () => page(vault, async ({ net, ta, type, has, f, later }) => {
+    test('reloaded or closed: what is typed goes out before the page is gone, also behind a request under way', () => page(vault, async ({ net, ta, type, has, f, later, read, all }) => {
       type(ta(), 'Gleich weg');
       await pause(250); // (encrypted by now; the request would start later)
       const before = net.patches;
@@ -192,18 +192,67 @@ for (const vault of [false, true]) {
       type(ta(), 'Unterwegs');
       await until('under way', async () => net.busy === 1);
       await has('Unterwegs');
-      // not beside a request under way: somebody else may have saved meanwhile
+      // behind a request under way: both are there, the last one counts; the page stayed
       type(ta(), 'Unterwegs und weg');
-      await pause(15);
+      await pause(260);
       const n = net.patches;
       f.window.dispatch('beforeunload');
       await null;
       await null;
-      assert.deepEqual([net.patches, net.busy], [n, 1]);
+      assert.equal(net.patches, n + 1);
+      await has('Unterwegs und weg');
       net.how = null;
-      await later(200);
-      await has('Unterwegs und weg'); // (the page stayed)
+      await later(300);
+      assert.equal((await read()).body, 'Unterwegs und weg');
+      assert.equal(said(all, /^Jemand anderes/), false);
+      type(ta(), 'Und weiter');
+      await has('Und weiter');
     }, 20));
+
+    for (const what of ['before the other one', 'the other one never arrives', 'somebody else saved in between', 'left just now']) {
+      test('closed behind a request under way: ' + what, () => page(vault, async ({ net, ta, type, f, read, write, all, card }) => {
+        let first = true;
+        let go;
+        net.how = async (when) => {
+          if (when !== 'before' || !first) return;
+          first = false;
+          await new Promise((ok, no) => { go = what === 'the other one never arrives' ? () => no(gone()) : ok; });
+        };
+        type(ta(), 'Erster');
+        await until('under way', () => go);
+        type(ta(), 'Zweiter');
+        if (what === 'left just now') card('Zwei').click();
+        await pause(260);
+        if (what === 'somebody else saved in between') await write('Eins', 'Von jemand anderem');
+        f.window.dispatch('beforeunload');
+        await until('both sent', () => net.patches === 2);
+        await pause(40);
+        const there = what === 'somebody else saved in between' ? 'Von jemand anderem' : 'Zweiter';
+        assert.equal((await read()).body, there);
+        go();
+        await pause(200);
+        assert.equal((await read()).body, there, 'nothing older over it');
+        assert.equal(said(all, /^Jemand anderes/), what === 'somebody else saved in between');
+      }, 20));
+    }
+
+    for (const stays of [false, true]) {
+      test(`typed back to the text of before, closed behind a request under way (${stays ? 'the page stays' : 'gone'}): that text counts`, () => page(vault, async ({ net, ta, type, f, read, all }) => {
+        let go;
+        net.how = (when) => (when === 'before' && !go ? new Promise((ok) => { go = ok; }) : null);
+        type(ta(), 'Ein Versehen');
+        await until('under way', () => go);
+        type(ta(), 'Anfang');
+        await pause(260);
+        f.window.dispatch('beforeunload');
+        await until('both sent', () => net.patches === 2);
+        await pause(40);
+        go();
+        await pause(stays ? 700 : 60);
+        assert.equal((await read()).body, 'Anfang');
+        if (stays) assert.equal(textOf(all().find((x) => (x.className || '') === 'na-state')), 'gespeichert');
+      }, 20));
+    }
 
     test('pinned just before: its slow answer does not take the editor away, and is no conflict', () => page(vault, async ({ net, ta, type, has, button, all, leave, read }) => {
       await leave();
