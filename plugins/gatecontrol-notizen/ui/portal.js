@@ -2115,13 +2115,13 @@
     });
   }
 
-  /** „Notizbuch bearbeiten“: name, colour, who has it (sharing in its own window). */
   /** This browser's safety number, to compare on another device. */
   function myNumber() {
     device().then(function (d) { return VC.safetyNumber(d.publicRaw); }).then(function (num) {
       dialog(T('p.vault_number'), [h('p', { class: 'dp-hint', text: T('p.vault_my_number') }), h('p', { class: 'dp-safety', text: num }), h('div', { class: 'dp-actions' }, [btn(T('p.close'), closeDialog)])]);
     }, fail);
   }
+  /** „Notizbuch bearbeiten“: name, colour, who has it (sharing in its own window). */
   function editNotebook(nb) {
     var st = { color: nb.color || 'none' };
     var cur = nb.vault ? (S.vault.names[nb.vault.id] || '') : nb.name;
@@ -3012,7 +3012,8 @@
    * the recovery key — typed once (it has to be the vault's), or a new one. run({ devices, rec, recoveryPub }) sends; the new
    * key goes to exactly the devices shown.
    */
-  function askRotate(name, v, list, fresh, run) {
+  function askRotate(name, v, list, fresh, damaged, run) {
+    var locks = S.vault.locks;
     return device().then(function (own) {
       return Promise.all(list.map(function (d) {
         var raw = VC.unb64u(d.publicKey);
@@ -3022,6 +3023,7 @@
         });
       }));
     }).then(function (rows) {
+      if (S.vault.locks !== locks) throw codeErr('vault_locked'); // (locked while the devices came: nothing is asked any more)
       var others = rows.filter(function (r) { return !r.own; });
       var ticked = new Set();
       var busy = false;
@@ -3031,7 +3033,7 @@
       var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
       var key = h('input', { type: 'text', class: 'dp-input', placeholder: 'XXXX-XXXX-…', attrs: { autocomplete: 'off', spellcheck: 'false', 'aria-label': T('p.recovery_key') } });
       var hint = h('p', { class: 'dp-hint' });
-      var swap = h('button', { type: 'button', class: 'dp-btn is-small dp-rotate-swap', on: { click: function () { fresh = !fresh; paint(); } } });
+      var swap = h('button', { type: 'button', class: 'dp-btn is-small dp-rotate-swap', on: { click: function () { if (!fresh && damaged) { errBox.textContent = errText(codeErr('vault_key_damaged')); return; } fresh = !fresh; paint(); } } });
       var go = h('button', { type: 'button', class: 'dp-btn dp-btn-primary', on: { click: send } }, h('span', { text: T('p.rotate_go') }));
       function ready() { return !busy && others.every(function (r) { return ticked.has(r.d.deviceId); }) && (fresh || key.value.replace(/[\s-]/g, '').length === 56); }
       function paint() {
@@ -3078,9 +3080,13 @@
   /** A new key for the approved devices, each compared here (and the recovery key; a new one when its holder left). */
   function rotate(nb, vv, newRecovery) {
     if (!S.vault.keys[nb.vault.id]) { fail(codeErr('vault_locked')); return null; }
+    var damaged = !!S.vault.damaged[nb.vault.id];
+    if (newRecovery && damaged) { fail(codeErr('vault_key_damaged')); return null; }
+    var locks = S.vault.locks;
     return api('GET', 'vaults/' + nb.vault.id + '/devices').then(function (r) {
+      if (S.vault.locks !== locks) throw codeErr('vault_locked');
       var approved = (r.devices || []).filter(function (d) { return d.state === 'approved'; });
-      return askRotate(S.vault.names[nb.vault.id] || '', vv, approved, !!newRecovery, function (o) { return sendRotate(nb, vv, o); });
+      return askRotate(S.vault.names[nb.vault.id] || '', vv, approved, !!newRecovery, damaged, function (o) { return sendRotate(nb, vv, o); });
     }).catch(function (e) { if (e && e.code === 'bad_device') toast(T('p.rotate_bad_device'), 'error'); else fail(e); });
   }
   function sendRotate(nb, vv, o) {
