@@ -70,6 +70,7 @@ async function batch(gc, ctx, id, b) {
   const j = await jobOf(gc, ctx, id);
   const nb = await notes.notebookAccess(gc, ctx.userId, b && b.notebookId);
   if (!Array.isArray(b.notes) || !b.notes.length || b.notes.length > BATCH) throw fail('invalid', { field: 'notes' });
+  if (nb.vault_id) await notes.checkDevice(gc, ctx, nb.id, b.vaultDevice); // (here: a single note that fails is only skipped)
   const ids = {};
   let imported = 0;
   let skipped = 0;

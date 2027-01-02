@@ -54,7 +54,7 @@ async function add(gc, ctx, b, opts = {}) {
   const n = await store.one(gc, 'SELECT COUNT(*) AS n FROM attachments WHERE kind = ? AND ref_id = ?', [kind, o.row.id]);
   if (n.n >= MAX_PER_REF) throw fail('too_many');
   let name = '';
-  if (o.encrypted) { if (!b64u(b.nameCipher, 80, 1500)) throw fail('invalid', { field: 'nameCipher' }); }
+  if (o.encrypted) { await notes.checkDevice(gc, ctx, o.row.notebook_id, b.vaultDevice); if (!b64u(b.nameCipher, 80, 1500)) throw fail('invalid', { field: 'nameCipher' }); }
   else { name = line(b.name, 200); if (!name) throw fail('invalid', { field: 'name' }); }
   const info = await gc.media.info(b.mediaId);
   if (!info || (info.owner != null && info.owner !== ctx.userId)) throw fail('invalid', { field: 'mediaId' });

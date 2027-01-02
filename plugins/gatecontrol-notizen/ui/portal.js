@@ -122,6 +122,8 @@
   function codeErr(code, extra) { var e = new Error(code); e.code = code; e.extra = extra || null; return e; }
   function api(method, path, body, query) {
     if (!window.GC) return Promise.reject(codeErr('network'));
+    // what was encrypted here names this browser's device
+    if (S.vault.device && body && !body.device && (body.titleCipher || body.nameCipher || body.sealed)) { body = Object.assign({ vaultDevice: S.vault.device.id }, body); delete body.sealed; }
     return window.GC.call(method, path + qs(query), body).then(function (r) { return r || {}; }, function (e) {
       var d = (e && e.data) || {};
       throw codeErr(d.code || (e && e.status === 0 ? 'network' : 'failed'), d);
@@ -132,6 +134,7 @@
     // 1.6.0: the family list — what only the parents change, what Familie manages
     var why = e && e.extra && e.extra.reason;
     if (code === 'forbidden' && why === 'parents_only') return T('p.err_parents_only');
+    if (code === 'forbidden' && why === 'vault_device') return T('p.err_vault_device');
     if (code === 'forbidden' && why === 'family') return T('p.err_family_list');
     return CTX.texts['err.' + code] ? T('err.' + code) : T('err.failed', { code: code });
   }
@@ -3687,7 +3690,7 @@
       });
       return chain.then(function () {
         if (!payload.length) return null;
-        return api('POST', 'import/dsnote/' + job + '/notes', { notebookId: notebookId, notes: payload }).then(function (r) { stats.notes += r.imported; stats.skipped += r.skipped; });
+        return api('POST', 'import/dsnote/' + job + '/notes', { notebookId: notebookId, notes: payload, sealed: !!vaultInfo }).then(function (r) { stats.notes += r.imported; stats.skipped += r.skipped; });
       }).then(next);
     }
     return next();

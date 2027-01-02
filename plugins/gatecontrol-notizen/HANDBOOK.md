@@ -1,5 +1,9 @@
-<!-- version: 1.11.1 -->
+<!-- version: 1.11.2 -->
 # Notes & Tasks
+
+## New in 1.11.2
+
+- **Browser removed from a vault notebook:** if the page is still open, it says so when you save.
 
 ## New in 1.11.1
 
