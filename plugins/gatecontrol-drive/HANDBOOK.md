@@ -1,4 +1,4 @@
-<!-- version: 1.38.0 -->
+<!-- version: 1.38.1 -->
 # Drive
 
 ## What the plugin does
@@ -175,6 +175,10 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.38.1
+
+- **A lock also closes the windows of the vaults**, and what you typed there is gone. Open the vault again and start over.
 
 ## New in 1.38.0
 

@@ -983,9 +983,13 @@
   // ── dialogs ──────────────────────────────────────────────
 
   var lastFocus = null;
+  var dialogGone = null; // o.onClose of the window on screen: closed in whatever way, or another one in its place
+  function dialogEnds() { var f = dialogGone; dialogGone = null; if (f) f(); }
   function dialog(title, body, o) {
     var x = o || {};
     var back = $('dp-dialog');
+    dialogEnds();
+    dialogGone = x.onClose || null;
     clear(back);
     lastFocus = document.activeElement;
     var box = h('div', { class: 'dp-dialog' + (x.wide ? ' is-wide' : ''), attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title } }, [
@@ -1002,6 +1006,7 @@
     var back = $('dp-dialog');
     back.hidden = true;
     clear(back);
+    dialogEnds();
     if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) { /* gone */ } }
   }
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !$('dp-dialog').hidden) { ev.dpHandled = true; closeDialog(); } });
@@ -2835,8 +2840,10 @@
   }
 
   /** A vault shown locked itself (ui/vault.js): back to the top of my files. */
-  function leaveVault() {
+  /** `locked`: with the windows about what was shown there (a name, for example). */
+  function leaveVault(locked) {
     if (S.page !== 'files' || !S.folder || !S.folder.encrypted) { renderNav(); return; }
+    if (locked && !$('dp-dialog').hidden) closeDialog();
     var mine = areaOf('mine:' + (S.me && S.me.id)) || S.areas[0];
     if (mine) openFolder(mine.id, mine.rootId); else renderAll();
   }

@@ -210,7 +210,7 @@ test('portal: a vault from „Neu“ (who may open it), only in the menu, a file
         const box1 = dlg.querySelectorAll('input').find((i) => i.type === 'checkbox');
         const keyIn = dlg.querySelectorAll('input').find((i) => i.type !== 'checkbox');
         const typeKey = (x) => { keyIn.value = x; keyIn.dispatchEvent({ type: 'input', target: keyIn }); };
-        assert.ok(textOf(dlg).includes('in den Drive-Einstellungen bei „Sicherheitszahl“'), 'where to find it there');
+        assert.ok(textOf(dlg).includes('in den Drive-Einstellungen bei „Sicherheitsnummer“'), 'where to find it there');
         assert.equal(!!box1.checked, false, 'nothing ticked beforehand');
         assert.equal(go().disabled, true);
         typeKey(recovery);
@@ -305,6 +305,124 @@ test('portal: a vault locks after the minutes without use and when the tab is le
       w.document.dispatchEvent({ type: 'visibilitychange' });
       await until('locked again', () => textOf($('dp-nav')).includes('Privat · gesperrt'));
       assert.equal(navItem($('dp-nav'), 'Privat'), null);
+    } finally { w.stop(); }
+  });
+});
+
+test('portal: a lock closes the windows of the vaults, and what was typed in them is gone', async () => {
+  await withHost({}, async (host, c) => {
+    await c.area(ANNA, 'mine');
+    const a = c.as(ANNA);
+    const keys = new Map();
+    const w = createWindow(portalHtml(), frameGc(host, ANNA, keys));
+    const $ = (id) => w.document.getElementById(id);
+    const dlg = () => $('dp-dialog');
+    const inputs = () => dlg().querySelectorAll('input, textarea');
+    const tickBox = (b) => { b.checked = true; b.dispatchEvent({ type: 'change', target: b }); };
+    const typed = [];
+    const type = (x, v) => { x.value = v; x.dispatchEvent({ type: 'input', target: x }); typed.push(x); };
+    const settle = async () => { for (let i = 0; i < 60; i++) await tick(); };
+    const late = () => { c.clock.add(3 * MIN + 1000); $('dp-main').click(); };
+    const gone = (what) => { assert.equal(dlg().hidden, true, what); assert.equal(textOf(dlg()), '', what); assert.ok(typed.every((x) => x.value === ''), what); };
+    try {
+      w.run();
+      await toFiles($);
+      await until('the app', () => !$('dp-app').hidden && byText($('dp-tools'), 'span', 'Neu'));
+      click($('dp-tools'), 'Neu');
+      click(await until('the menu', () => byText(dlg(), 'span', 'Neuer Tresor') && dlg()), 'Neuer Tresor');
+      (await until('name field', () => dlg().querySelector('input'))).value = 'Steuer';
+      click(dlg(), 'Weiter');
+      // a new recovery key stays while it is copied down
+      const shown = () => dlg().querySelectorAll('p').find((p) => p.className === 'dp-recovery');
+      const text = textOf(await until('the recovery key', shown));
+      let text2 = text;
+      c.clock.add(20 * MIN);
+      $('dp-main').click();
+      assert.equal(textOf(shown()), text);
+      tickBox(inputs().find((i) => i.type === 'checkbox'));
+      click(dlg(), 'Weiter');
+      await until('in the menu', () => navItem($('dp-nav'), 'Steuer'));
+      const v = (await a('GET', 'vaults')).json.vaults[0];
+      // the question before a new key
+      const ask = async () => {
+        await host.gc.db.run('UPDATE vaults SET needs_rotation = 1 WHERE id = ?', [v.id]);
+        navItem($('dp-nav'), 'Meine Dateien').click();
+        await until('back', () => textOf($('dp-crumbs')).replace(/\s+/g, '') === 'MeineDateien');
+        (navItem($('dp-nav'), 'Steuer') || navItem($('dp-nav'), 'Verschlüsselt')).click();
+        await until('the vault', () => byText($('dp-main'), 'span', 'Entsperren') || byText($('dp-main'), 'span', 'Schlüssel erneuern'));
+        if (byText($('dp-main'), 'span', 'Entsperren')) click($('dp-main'), 'Entsperren');
+        await until('the hint', () => byText($('dp-main'), 'span', 'Schlüssel erneuern'));
+        click($('dp-main'), 'Schlüssel erneuern');
+      };
+      await ask();
+      await until('the question', () => byText(dlg(), 'span', 'Erzeugen'));
+      type(inputs().find((i) => i.type !== 'checkbox'), text);
+      late();
+      await until('locked', () => textOf($('dp-nav')).includes('Privat · gesperrt'));
+      gone('the question before a new key');
+      // locked while the devices come: nothing is asked any more
+      await ask();
+      w.window.dispatch('pagehide');
+      await settle();
+      gone('not asked after a lock');
+      // a new recovery key shown, and closed in whatever way: the new key made for it is overwritten, nothing was sent
+      const wvc = w.window.DriveVaultCrypto;
+      const { newVaultKey } = wvc;
+      const made = [];
+      wvc.newVaultKey = () => { const k = newVaultKey(); made.push(k); return k; };
+      const escape = () => w.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+      for (const close of [escape, () => click(dlg(), 'Abbrechen'), () => w.window.dispatch('pagehide')]) {
+        await ask();
+        await until('the question', () => byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen'));
+        byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen').click();
+        click(dlg(), 'Erzeugen');
+        await until('the new recovery key', shown);
+        assert.ok(made.at(-1).some((x) => x));
+        close();
+        await settle();
+        gone('the new recovery key');
+        assert.ok(made.at(-1).every((x) => x === 0), 'overwritten');
+      }
+      assert.deepEqual([made.length, (await a('GET', 'vaults')).json.vaults[0].keyVersion], [3, 1]);
+      // closed while it is being sent: the answer still finds the real key
+      await ask();
+      await until('the question', () => byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen'));
+      byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen').click();
+      click(dlg(), 'Erzeugen');
+      await until('the new recovery key', shown);
+      text2 = textOf(shown());
+      tickBox(inputs().find((i) => i.type === 'checkbox'));
+      const { call } = w.window.GC;
+      let ends = null;
+      w.window.GC.call = async (m, ...x) => { const r = await call(m, ...x); if (/rotate$/.test(x[0])) await new Promise((ok) => { ends = ok; }); return r; };
+      click(dlg(), 'Weiter');
+      await until('sent', () => ends);
+      escape();
+      await settle();
+      assert.ok(made.at(-1).some((x) => x), 'still needed');
+      ends();
+      await until('the new key', () => textOf($('dp-toast')).includes('Der neue Schlüssel gilt jetzt'));
+      assert.ok(made.at(-1).some((x) => x));
+      // opened with the recovery key: stays while it is fetched from another tab, not without end
+      keys.clear();
+      w.stop();
+      const w2 = createWindow(portalHtml(), frameGc(host, ANNA, keys));
+      const $2 = (id) => w2.document.getElementById(id);
+      try {
+        w2.run();
+        await toFiles($2);
+        (await until('the vault', () => navItem($2('dp-nav'), 'Verschlüsselt'))).click();
+        await until('the lock screen', () => byText($2('dp-main'), 'span', 'Mit Wiederherstellungsschlüssel öffnen'));
+        click($2('dp-main'), 'Mit Wiederherstellungsschlüssel öffnen');
+        const field = await until('the field', () => $2('dp-dialog').querySelector('textarea'));
+        field.value = text2;
+        w2.document.visibilityState = 'hidden';
+        w2.document.dispatchEvent({ type: 'visibilitychange' });
+        assert.equal(field.value, text2);
+        c.clock.add(3 * MIN + 1000);
+        $2('dp-main').click();
+        assert.deepEqual([$2('dp-dialog').hidden, field.value], [true, '']);
+      } finally { w2.stop(); }
     } finally { w.stop(); }
   });
 });
