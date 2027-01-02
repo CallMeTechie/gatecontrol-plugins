@@ -1,5 +1,10 @@
-<!-- version: 1.9.3 -->
+<!-- version: 1.9.4 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.4
+
+- Wird ein Tresor-Notizbuch im Portal gesperrt, während noch etwas gespeichert oder freigegeben wird, wird es richtig fertig oder gar
+  nicht gesendet. Solange du in einer Tresor-Notiz tippst, sperrt die Seite nicht.
 
 ## Neu in 1.9.3
 
