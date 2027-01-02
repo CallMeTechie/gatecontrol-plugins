@@ -1,5 +1,10 @@
-<!-- version: 1.9.4 -->
+<!-- version: 1.9.5 -->
 # Notes & Tasks
+
+## New in 1.9.5
+
+- When a Tresor notebook locks in the portal after some time, it stays closed until you choose “Open”. A long import from DS Note no
+  longer locks halfway.
 
 ## New in 1.9.4
 

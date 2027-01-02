@@ -1,5 +1,10 @@
-<!-- version: 1.9.4 -->
+<!-- version: 1.9.5 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.5
+
+- Sperrt sich ein Tresor-Notizbuch im Portal nach einiger Zeit, bleibt es geschlossen, bis du „Öffnen“ wählst. Ein langer Import aus
+  DS Note sperrt nicht mehr mittendrin.
 
 ## Neu in 1.9.4
 
