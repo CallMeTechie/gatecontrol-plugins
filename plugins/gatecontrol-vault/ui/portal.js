@@ -256,6 +256,9 @@
     account: null,
     keys: null,           // { userKey, publicKey, secretKey } — memory only
     vaultKeys: new Map(), // vault id → Map(keyRev → key)
+    recoverNote: null,    // 'gone' · 'pending' · 'unsure' · 'done': how a recovery ended that a lock cut short (recoverOf: which one)
+    recoverOf: null,
+    damagedPw: null,      // the userKeyPw the right password opened without finding a key in it
     known: new Map(),     // vault id → { kind, rev, key } (knownKey), until the lock
     personal: null,       // the one personal vault of this unlock
     data: L.emptyState(),
@@ -412,6 +415,11 @@
   /** Forget every key and everything decrypted; the DOM that showed it is emptied. */
   function lock(reason) {
     var had = !!(S.keys || S.setup);
+    // a new password and recovery key were shown: the locked page says which ones count
+    if (S.recovery) {
+      S.recoverNote = !S.recovery.sent ? 'gone' : S.busy ? 'pending' : 'unsure';
+      S.recoverOf = S.recovery;
+    }
     stopTicker();
     stopQr();
     stopBackup();
@@ -801,6 +809,8 @@
     if (personal) putKey(personal.id, 'personal', personal.key);
     S.lastInput = Date.now();
     S.phase = 'open';
+    S.recoverNote = null;
+    S.recoverOf = null;
     S.data = Object.assign(L.emptyState(), { account: S.account });
     render();
     return syncAll().catch(function (e) { toast(errText(e), 'error'); });
@@ -815,6 +825,9 @@
     return { userKey: S.keys.userKey.slice() };
   }
 
+  /** Whether the account holds just what `b` (a PUT body) put there. */
+  function holds(acc, b) { return acc.userKeyPw === b.userKeyPw && (b.userKeyRk == null || acc.userKeyRk === b.userKeyRk); }
+
   /**
    * PUT account with a body made in the session `epoch` — refused (locked) when the tab was locked meanwhile. A
    * stale rev (another device changed the account): once more on top of the current one; the wrapping does not
@@ -824,7 +837,8 @@
     var tries = 0;
     function attempt(b) {
       if (epoch !== S.epoch || !S.keys || !S.account) return Promise.reject(codeErr('locked'));
-      return api('PUT', 'account', b).then(function (raw) {
+      // the account this is for: the server looks at it
+      return api('PUT', 'account', Object.assign({}, b, { publicKey: VC.b64(S.keys.publicKey) })).then(function (raw) {
         var acc = L.parseAccount(raw.account);
         if (!acc) throw codeErr('invalid_answer');
         S.account = acc;
@@ -833,7 +847,11 @@
       }, function (e) {
         var cur = e.code === 'conflict' && e.extra ? L.parseAccount(e.extra.account) : null;
         if (!cur || tries++ > 0) throw e;
+        if (epoch !== S.epoch || !S.keys) { S.account = cur; throw codeErr('locked'); }
+        // the key has to be the one of that account
+        if (!VC.isUserKey(cur, S.keys.userKey)) throw codeErr('key_mismatch');
         S.account = cur;
+        if (holds(cur, b)) return cur; // an earlier try whose answer never came
         return attempt(Object.assign({}, b, { rev: cur.rev }));
       });
     }
@@ -1045,25 +1063,36 @@
     var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
     var bar = progressBar();
     bar.hidden = true;
-    var go = btn(T('unlock.button'), submit, { primary: true });
+    var go = btn(T('unlock.button'), submit, { primary: true, disabled: S.recoverNote === 'pending' }); // (until it is known which password counts)
+    go.id = 'vp-unlock';
+    var damaged = S.damagedPw && S.account && S.account.userKeyPw === S.damagedPw ? damagedBox() : null;
     function submit() {
       if (S.busy || !pw.value) return;
       S.busy = true;
       go.disabled = true;
       err.textContent = '';
+      // it was about the password typed before
+      S.damagedPw = null;
+      if (damaged) damaged.hidden = true;
       bar.hidden = false;
       bar.set(0);
       var value = pw.value;
       var acc = S.account;
       var epoch = S.epoch;
       VC.unlock(acc, value, { onProgress: bar.set }).catch(function (e) {
-        if (!e || e.code !== 'decrypt') throw e;
+        var damaged = !!e && e.code === 'user_key_damaged';
+        if (!damaged && (!e || e.code !== 'decrypt')) throw e;
+        if (damaged) S.damagedPw = acc.userKeyPw;
         // changed on another device meanwhile? ask once
-        return loadAccount().then(function (a) {
+        return loadAccount().catch(function (x) { throw damaged ? e : x; }).then(function (a) {
           if (!a) throw codeErr('no_account');
-          if (a.rev === acc.rev) throw codeErr('wrong_password');
+          if (a.rev === acc.rev) throw damaged ? e : codeErr('wrong_password');
           bar.set(0);
-          return VC.unlock(a, value, { onProgress: bar.set }).catch(function () { throw codeErr('wrong_password'); });
+          return VC.unlock(a, value, { onProgress: bar.set }).catch(function (x) {
+            if (!x || x.code !== 'user_key_damaged') throw codeErr('wrong_password');
+            S.damagedPw = a.userKeyPw;
+            throw x;
+          });
         });
       }).then(function (keys) {
         S.busy = false;
@@ -1077,6 +1106,7 @@
         go.disabled = false;
         bar.hidden = true;
         if (e.code === 'no_account') { S.account = null; S.phase = 'intro'; render(); return; }
+        if (e.code === 'user_key_damaged') { pw.value = ''; if (S.phase === 'locked') render(); return; }
         err.textContent = errText(e);
         pw.select();
       });
@@ -1086,35 +1116,62 @@
       heroIcon('lock'),
       h('h2', { text: T('unlock.title') }),
       S.lockReason === 'timeout' ? h('p', { class: 'vp-muted', text: T('unlock.timed_out') }) : null,
+      S.recoverNote ? h('div', { class: 'vp-note vp-note-info', attrs: { role: 'status' } }, [icon('shield', 16), h('div', { class: 'vp-note-tx', id: 'vp-recover-note', text: T('recover.' + S.recoverNote) })]) : null,
+      damaged,
       h('p', { class: 'vp-muted', text: T('p.session_note') }),
       h('div', { class: 'vp-form' }, [inputRow(T('unlock.password'), pw, null), bar, err, h('div', { class: 'vp-actions' }, [go])]),
       h('button', { type: 'button', class: 'vp-link', text: T('unlock.forgot'), on: { click: function () { if (!S.busy) { S.phase = 'recover'; render(); } } } }),
     ], 'vp-center vp-narrow');
   }
 
+  /** The password is right, but what is stored with it holds no key: what opens the vault now, and what to leave alone. */
+  function damagedBox() {
+    return notice('error', T('damaged.title'), [
+      h('p', { text: T('damaged.other') }),
+      h('p', { text: T('damaged.keep') }),
+      btn(T('damaged.recover'), function () { if (!S.busy) { S.phase = 'recover'; render(); } }),
+    ]);
+  }
+
   function screenRecover() {
     var input = h('textarea', { class: 'vp-input vp-mono', rows: 3, attrs: { autocomplete: 'off', spellcheck: 'false', 'data-autofocus': true, 'aria-label': T('recover.key') } });
     var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
     var go = btn(T('p.next'), function () {
+      if (S.busy) return;
       err.textContent = '';
       if (!L.recoveryComplete(input.value)) { err.textContent = T('recover.typo'); return; }
-      var keys;
-      try { keys = VC.unlockWithRecovery(S.account, input.value); } catch (e) {
-        err.textContent = T(e && e.code === 'recovery_key' ? 'err.recovery_key' : 'err.wrong_recovery');
-        return;
-      }
-      input.value = '';
-      wipeAll();
-      S.keys = keys;
-      S.lastInput = Date.now();
-      S.phase = 'recover_pw';
-      render();
+      S.busy = true;
+      go.disabled = true;
+      var epoch = S.epoch;
+      // the account as it is now: another device may have set a new recovery key since this page was opened
+      loadAccount().then(function (a) {
+        S.busy = false;
+        go.disabled = false;
+        if (epoch !== S.epoch || S.phase !== 'recover') return;
+        if (!a) { S.phase = 'intro'; render(); return; }
+        var keys;
+        try { keys = VC.unlockWithRecovery(a, input.value); } catch (e) {
+          var code = e && e.code;
+          err.textContent = T(code === 'recovery_key' || code === 'recovery_key_damaged' ? 'err.' + code : 'err.wrong_recovery');
+          return;
+        }
+        input.value = '';
+        wipeAll();
+        S.keys = keys;
+        S.lastInput = Date.now();
+        S.phase = 'recover_pw';
+        render();
+      }, function (e) {
+        S.busy = false;
+        go.disabled = false;
+        err.textContent = errText(e);
+      });
     }, { primary: true });
     return card([
       h('h2', { text: T('recover.title') }),
       h('p', { class: 'vp-muted', text: T('recover.text') }),
       h('div', { class: 'vp-form' }, [inputRow(T('recover.key'), input, null), err]),
-      h('div', { class: 'vp-actions' }, [btn(T('p.back'), function () { S.phase = 'locked'; render(); }), go]),
+      h('div', { class: 'vp-actions' }, [btn(T('p.back'), function () { if (!S.busy) { S.phase = 'locked'; render(); } }), go]),
     ], 'vp-narrow');
   }
 
@@ -1144,7 +1201,7 @@
         value = '';
         m.clear();
         if (epoch !== S.epoch || !S.keys) return;
-        S.recovery = { body: r.body };
+        S.recovery = { body: r.body, sent: false, open: false }; // open: a try ended without an answer
         S.newKey = r.recoveryKey;
         S.phase = 'recover_key';
         render();
@@ -1163,23 +1220,39 @@
     ], 'vp-narrow');
   }
 
+  // answers that leave no doubt: nothing was changed. Everything else (no answer, …) leaves it open
+  var REFUSED = ['conflict', 'key_mismatch', 'locked', 'invalid', 'login_required', 'forbidden', 'no_account', 'not_found', 'too_large', 'rate_limited'];
+
+  /** The answer came after the tab was locked: the note on the locked page says how it ended. */
+  function lateNote(rec) {
+    if (S.recoverOf !== rec) return;
+    S.recoverNote = S.account && holds(S.account, rec.body) ? 'done' : rec.sent ? 'unsure' : 'gone';
+    var el = $('vp-recover-note');
+    if (el) el.textContent = T('recover.' + S.recoverNote);
+    if (S.phase === 'locked' && $('vp-unlock')) $('vp-unlock').disabled = false;
+  }
+
   function screenRecoverKey() {
     var key = S.newKey;
     if (!key || !S.keys || !S.recovery) { S.phase = 'locked'; return screenLocked(); }
     var err = h('p', { class: 'vp-err', attrs: { role: 'alert' } });
+    var counts = h('p', { text: T(S.recovery.open ? 'recover.unsure' : 'recover.note') });
     return card([
       h('h2', { text: T('recover.new_key_title') }),
       h('p', { class: 'vp-muted', text: T('rk.text') }),
+      counts,
       recoveryKeyBlock(key, function (button) {
         if (S.busy) return;
         S.busy = true;
         button.disabled = true;
         err.textContent = '';
         var epoch = S.epoch;
+        var rec = S.recovery;
+        rec.sent = true;
         // now the new password and the new recovery key take effect (the old key stops working)
-        putAccount(S.recovery.body, epoch).then(function () {
+        putAccount(rec.body, epoch).then(function () {
           S.busy = false;
-          if (epoch !== S.epoch) return;
+          if (epoch !== S.epoch) { lateNote(rec); return; }
           S.newKey = null;
           S.recovery = null;
           var keys = S.keys;
@@ -1187,8 +1260,12 @@
           opened(keys);
         }, function (e) {
           S.busy = false;
+          if (REFUSED.indexOf(e && e.code) < 0) rec.open = true;
+          rec.sent = rec.open;
+          if (epoch !== S.epoch) { lateNote(rec); return; }
           button.disabled = false;
-          err.textContent = errText(e);
+          if (rec.open) counts.textContent = T('recover.unsure');
+          err.textContent = errText(e) + (rec.open ? ' ' + T('recover.again') : '');
         });
       }, T('rk.done')),
       err,
@@ -3752,7 +3829,7 @@
       var access = L.parseAccess(raw);
       if (!access) throw codeErr('invalid_answer');
       var grantor;
-      try { grantor = VC.openEmergency(access, mine); } catch (e) { throw codeErr('decrypt'); }
+      try { grantor = VC.openEmergency(access, mine); } catch (e) { throw codeErr(e && e.code === 'access_damaged' ? 'access_damaged' : 'decrypt'); }
       var keysByVault = new Map();
       access.vaults.forEach(function (v) {
         var m = new Map();
@@ -4233,9 +4310,13 @@
       Promise.resolve().then(function () {
         mine = userKeyCopy();
         return VC.unlock(account, current, { onProgress: function (f) { bar.set(f / 2); } });
+      }).catch(function (e) {
+        // the right password, only what is stored with it holds no key: the key in use here goes into the new one
+        if (e && e.code === 'user_key_damaged') return null;
+        throw e;
       }).then(function (k) {
-        var same = VC.equal(k.userKey, mine.userKey);
-        VC.wipe(k);
+        var same = !k || VC.equal(k.userKey, mine.userKey);
+        if (k) VC.wipe(k);
         current = '';
         if (epoch !== S.epoch || !S.keys) throw codeErr('locked');
         if (!same) throw codeErr('wrong_password');

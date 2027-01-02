@@ -37,7 +37,8 @@ test('set up: the account and the personal vault in one step; again → exists; 
     assert.equal(a.userKeyRk, body.userKeyRk);
     assert.equal(a.publicKey, body.publicKey);
     assert.equal(a.privateKeyEnc, body.privateKeyEnc);
-    assert.equal(a.rev, 1);
+    assert.ok(a.rev > 1024 && a.rev < 2 ** 30, 'a number of its own, 32 bits');
+    assert.equal(a.rev % 1024, 1);
     const s = (await c.as(ANNA)('GET', 'sync')).json;
     assert.equal(s.vaults.length, 1);
     assert.deepEqual([s.vaults[0].id, s.vaults[0].kind, s.vaults[0].role, s.vaults[0].sealedKey, s.vaults[0].nameEnc, s.vaults[0].keyRev],
@@ -84,23 +85,71 @@ test('set up: only well-formed key material (sizes, base64url, Argon2id bounds)'
 test('a new master password / a recovery: compare-and-swap on rev; the recovery key only when sent', async () => {
   await withHost({}, async (host, c) => {
     const { body } = await c.setup(ANNA);
-    const pw = { rev: 1, kdf: KDF(), userKeyPw: fake.wrapped() };
+    const { rev } = (await c.as(ANNA)('GET', 'account')).json.account;
+    const pw = { rev, kdf: KDF(), userKeyPw: fake.wrapped() };
     const r1 = (await c.as(ANNA)('PUT', 'account', pw)).json.account;
-    assert.deepEqual([r1.rev, r1.userKeyPw, r1.userKeyRk, r1.kdf.salt], [2, pw.userKeyPw, body.userKeyRk, pw.kdf.salt]);
+    assert.deepEqual([r1.rev, r1.userKeyPw, r1.userKeyRk, r1.kdf.salt], [rev + 1, pw.userKeyPw, body.userKeyRk, pw.kdf.salt]);
     // a second device with the old state: conflict with the current account
-    const stale = await c.as(ANNA)('PUT', 'account', { rev: 1, kdf: KDF(), userKeyPw: fake.wrapped() });
-    assert.deepEqual([stale.status, stale.json.code, stale.json.account.rev], [409, 'conflict', 2]);
+    const stale = await c.as(ANNA)('PUT', 'account', { rev, kdf: KDF(), userKeyPw: fake.wrapped() });
+    assert.deepEqual([stale.status, stale.json.code, stale.json.account.rev], [409, 'conflict', rev + 1]);
     // recovery: new password and new recovery key
-    const rec = { rev: 2, kdf: KDF(), userKeyPw: fake.wrapped(), userKeyRk: fake.wrapped() };
+    const rec = { rev: rev + 1, kdf: KDF(), userKeyPw: fake.wrapped(), userKeyRk: fake.wrapped() };
     const r2 = (await c.as(ANNA)('PUT', 'account', rec)).json.account;
-    assert.deepEqual([r2.rev, r2.userKeyRk], [3, rec.userKeyRk]);
-    assert.equal((await c.as(ANNA)('PUT', 'account', { rev: 3, kdf: KDF(), userKeyPw: 'x' })).json.code, 'invalid');
+    assert.deepEqual([r2.rev, r2.userKeyRk], [rev + 2, rec.userKeyRk]);
+    assert.equal((await c.as(ANNA)('PUT', 'account', { rev: rev + 2, kdf: KDF(), userKeyPw: 'x' })).json.code, 'invalid');
     assert.equal((await c.as(MARC)('PUT', 'account', pw)).json.code, 'no_account');
     // the sync sends the account again once it changed
     const since = (await c.as(ANNA)('GET', 'sync')).json.seq;
     assert.equal((await c.as(ANNA)('GET', 'sync', null, { since })).json.account, null);
-    await c.as(ANNA)('PUT', 'account', { rev: 3, kdf: KDF(), userKeyPw: fake.wrapped() });
-    assert.equal((await c.as(ANNA)('GET', 'sync', null, { since })).json.account.rev, 4);
+    await c.as(ANNA)('PUT', 'account', { rev: rev + 2, kdf: KDF(), userKeyPw: fake.wrapped() });
+    assert.equal((await c.as(ANNA)('GET', 'sync', null, { since })).json.account.rev, rev + 3);
+  });
+});
+
+test('PUT account: `publicKey` and `rev` have to be the ones of the account', async () => {
+  await withHost({}, async (host, c) => {
+    const get = async (u) => (await c.as(u)('GET', 'account')).json.account;
+    const put = (u, b) => c.as(u)('PUT', 'account', { kdf: KDF(), userKeyPw: fake.wrapped(), userKeyRk: fake.wrapped(), ...b });
+    await c.setup(ANNA);
+    await c.setup(MARC);
+    const anna = await get(ANNA);
+    const marc = await get(MARC);
+    assert.notEqual(anna.rev, marc.rev, 'both just made');
+    // named: whatever the rev
+    for (const rev of [marc.rev, anna.rev]) {
+      const r = await put(MARC, { rev, publicKey: anna.publicKey });
+      assert.deepEqual([r.status, r.json.code, r.json.account.publicKey], [409, 'conflict', marc.publicKey]);
+    }
+    for (const publicKey of [null, '', 5]) assert.equal((await put(MARC, { rev: marc.rev, publicKey })).json.code, 'conflict');
+    // without it: a rev that is none of this account's is a conflict without `account`
+    for (const rev of [anna.rev, 1, marc.rev + 5000, marc.rev - 1]) {
+      const r = await put(MARC, { rev });
+      assert.deepEqual([r.status, r.json.code, r.json.account], [409, 'conflict', undefined], String(rev));
+    }
+    assert.deepEqual(await get(MARC), marc);
+    // deleted and set up again
+    assert.equal((await c.as(ANNA)('POST', 'account/delete', { confirm: 'DELETE' })).status, 200);
+    await c.setup(ANNA);
+    const again = await get(ANNA);
+    assert.equal((await put(ANNA, { rev: anna.rev })).status, 409);
+    assert.equal((await put(ANNA, { rev: again.rev, publicKey: anna.publicKey })).status, 409);
+    assert.deepEqual(await get(ANNA), again);
+    assert.equal((await put(ANNA, { rev: again.rev, publicKey: again.publicKey })).json.account.rev, again.rev + 1);
+  });
+});
+
+test('an app that still counts an account from 1: a conflict, and its next sync names the account, whatever it has seen', async () => {
+  await withHost({}, async (host, c) => {
+    await c.setup(ANNA);
+    const before = (await c.as(ANNA)('GET', 'account')).json.account;
+    const since = (await c.as(ANNA)('GET', 'sync')).json.seq;
+    assert.equal((await c.as(ANNA)('GET', 'sync', null, { since })).json.account, null);
+    const put = { kdf: KDF(), userKeyPw: fake.wrapped() };
+    const r = await c.as(ANNA)('PUT', 'account', { rev: 1, ...put });
+    assert.deepEqual([r.status, r.json.code, r.json.account], [409, 'conflict', undefined]);
+    const { account } = (await c.as(ANNA)('GET', 'sync', null, { since })).json;
+    assert.deepEqual(account, before, 'nothing else changed');
+    assert.equal((await c.as(ANNA)('PUT', 'account', { rev: account.rev, ...put })).status, 200);
   });
 });
 

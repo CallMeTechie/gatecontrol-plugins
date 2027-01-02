@@ -1,4 +1,4 @@
-<!-- version: 1.8.2 -->
+<!-- version: 1.8.3 -->
 # Vault
 
 ## Was das Plugin kann
@@ -152,6 +152,11 @@ Tags in Tresoren, die du nur sehen darfst, bleiben, wie sie sind – der Dialog 
 
 **Die WLAN-Karte auf dem Tablet zeigt ein altes Passwort.**
 Eine Freigabe ist eine Kopie. Nach einer Änderung am Eintrag bietet der Eintrag „Aktualisieren“ an.
+
+## Neu in 1.8.3
+
+- **Zugang wiederherstellen:** Dein neues Hauptpasswort und der neue Wiederherstellungsschlüssel gelten erst, wenn du auf „Fertig“ klickst. Bis dahin gelten die alten.
+- **Schlüssel beschädigt:** Stimmt dein Passwort, aber der dazu gespeicherte Schlüssel ist beschädigt, sagt die Seite das und was hilft. Stelle bis dahin auf keinem Gerät Fingerabdruck oder Windows Hello um und installiere die App nicht neu.
 
 ## Neu in 1.8.2
 
