@@ -2,6 +2,15 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.25.2
+
+Weboberfläche. Keine neue Berechtigung, keine Migration.
+
+- **Löschen und Entfernen gehen wieder:** Konto entfernen, Kalender, Kontakt oder Gruppe löschen, Verknüpfung lösen, Zusammenführen rückgängig und in
+  der Verwaltung Ressource löschen. Die Rückfrage ist jetzt ein Fenster der Seite. Die des Browsers erscheint in GateControl nicht, deshalb passierte dort nichts.
+- **Anhang aus Drive:** Die neue Mail bleibt offen. Vorher verschwand sie nach der Auswahl. Bei Dateien über 20 MB fragt Mail wieder: „Als Kopie“ oder „Als Link“.
+- Schließt du eine Rückfrage, ist das Fenster darunter wieder da, mit allem, was du eingegeben hast.
+
 ## 1.25.1
 
 Leere Einträge ohne Absender, Betreff und Größe werden zu den richtigen Mails (IMAP). Keine neue Berechtigung, keine Migration.

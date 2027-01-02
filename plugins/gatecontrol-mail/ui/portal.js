@@ -1296,15 +1296,21 @@
 
   // ── dialogs ──────────────────────────────────────────────
 
+  var under = []; // the windows below the one on top (o.over): each is there again, as it was, once that one is closed
+  var upper = {};
+  /** o: { wide, sub, onClose: closed by the person, over: on top of the window that is open, if one is } */
   function dialog(title, body, o) {
     var x = o || {};
     var back = $('mp-dialog');
-    clear(back);
+    if (x.over && !back.hidden) under.push({ nodes: Array.prototype.slice.call(back.childNodes), upper: upper, last: lastFocus });
+    else if (!x.over) under = [];
     lastFocus = document.activeElement;
+    clear(back);
+    upper = x;
     var box = h('div', { class: 'dp-dialog' + (x.wide ? ' is-wide' : ''), attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title } }, [
       h('div', { style: 'display:flex;align-items:flex-start;gap:12px' }, [
         h('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:12px' }, [h('h3', { text: title }), x.sub ? h('p', { class: 'dp-dialog-sub', text: x.sub }) : null]),
-        ibtn('close', T('p.close'), function () { if (x.onClose) x.onClose(); closeDialog(); }),
+        ibtn('close', T('p.close'), dismiss),
       ]),
     ].concat(body || []));
     back.appendChild(box);
@@ -1313,13 +1319,28 @@
   }
   function closeDialog() {
     var back = $('mp-dialog');
-    back.hidden = true;
+    var was = under.pop();
     clear(back);
+    if (was) was.nodes.forEach(function (n) { back.appendChild(n); });
+    else back.hidden = true;
+    upper = was ? was.upper : {};
     if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) { /* gone */ } }
+    if (was) lastFocus = was.last;
+  }
+  /** Closed by the person (the cross, Escape). */
+  function dismiss() {
+    if (upper.onClose) upper.onClose();
+    closeDialog();
+  }
+  /** A question before `go` (the frame has no window.confirm()): `yes` is the button and the title. What is open below stays. */
+  function ask(yes, text, go) {
+    var no = btn(T('p.cancel'), closeDialog);
+    dialog(yes, [h('p', { class: 'dp-hint', text: text }), h('div', { class: 'dp-actions' }, [no, btn(yes, function () { closeDialog(); go(); }, { danger: true })])], { over: true });
+    no.focus();
   }
   document.addEventListener('keydown', function (ev) {
     if (ev.key !== 'Escape') return;
-    if (!$('mp-dialog').hidden) closeDialog();
+    if (!$('mp-dialog').hidden) dismiss();
     else if (S.area === 'mail' && selCount() > 0) clearSel();
   });
 
@@ -1356,7 +1377,7 @@
         areasEl.appendChild(h('button', { type: 'button', on: { click: function () { stack = []; q0 = { area: a.id, dirs: mode === 'folder' ? '1' : '' }; load(q0); } } }, a.label));
       });
     }, function () {});
-    dialog(mode === 'folder' ? T('p.pick_folder') : T('p.pick_file'), [areasEl, where, listEl, err, mode === 'folder' ? h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), here]) : null], { wide: true });
+    dialog(mode === 'folder' ? T('p.pick_folder') : T('p.pick_file'), [areasEl, where, listEl, err, mode === 'folder' ? h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), here]) : null], { wide: true, over: true });
     load(q0);
   }
 
@@ -1480,8 +1501,9 @@
         btn(T('p.from_device'), function () { fileInput.click(); }, { small: true, icon: 'clip' }),
         has('drive') ? btn(T('p.from_drive'), function () {
           drivePicker('file', function (f) {
-            var asLink = f.size > 20 * 1024 * 1024 && window.confirm(T('p.as_link_q'));
-            addFiles([{ driveNodeId: f.id, as: asLink ? 'link' : 'copy' }]);
+            if (!(f.size > 20 * 1024 * 1024)) { addFiles([{ driveNodeId: f.id, as: 'copy' }]); return; }
+            var add = function (as) { return function () { closeDialog(); addFiles([{ driveNodeId: f.id, as: as }]); }; };
+            dialog(f.name, [h('p', { class: 'dp-hint', text: T('p.as_link_q') }), h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), btn(T('p.as_copy_do'), add('copy')), btn(T('p.as_link_do'), add('link'), { primary: true })])], { over: true });
           });
         }, { small: true, icon: 'drive' }) : null,
       ]),
@@ -1721,7 +1743,9 @@
       api('PATCH', 'accounts/' + a.id, b).then(function () { closeDialog(); toast(T('p.saved')); loadMe().then(renderNav); }, function (e) { err.textContent = errText(e); });
     };
     var remove = function () {
-      if (!window.confirm(T('p.remove_q', { account: accountLabel(a) }))) return;
+      ask(T('p.remove_account'), T('p.remove_q', { account: accountLabel(a) }), removeNow);
+    };
+    var removeNow = function () {
       api('DELETE', 'accounts/' + a.id).then(function () { closeDialog(); loadMe().then(function () { S.box = 'all'; S.folderId = null; if (S.accounts.length) reloadAll(); else { renderNav(); renderEmpty(); } }); }, fail);
     };
     dialog(accountLabel(a), [
@@ -1846,7 +1870,7 @@
 
   var UI = {
     CTX: CTX, LOCALE: LOCALE, S: S, L: window.MailPimLogic, T: T, h: h, add: add, clear: clear, icon: icon, btn: btn, ibtn: ibtn, toast: toast, api: api, errText: errText, fail: fail,
-    has: has, dialog: dialog, closeDialog: closeDialog, field: field, accountOf: accountOf, accountLabel: accountLabel, accAvatar: accAvatar, initials: initials,
+    has: has, dialog: dialog, closeDialog: closeDialog, ask: ask, field: field, accountOf: accountOf, accountLabel: accountLabel, accAvatar: accAvatar, initials: initials,
     fmtTime: fmtTime, fmtFull: fmtFull, copyText: copyText, linkDialog: linkDialog, compose: compose, openMail: openMail, mailsOf: mailsOf, showPane: showPane,
     renderNav: renderNav, toMailRow: toMailRow, setArea: setArea, relogin: relogin, consentBand: consentBand, saveFile: saveFile, suggestBox: suggestBox,
     shadowHtml: shadowHtml, loadMe: loadMe,

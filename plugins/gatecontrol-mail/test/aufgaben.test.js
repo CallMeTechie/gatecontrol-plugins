@@ -235,7 +235,7 @@ test('portal: the dialog of a to-do takes it over with one click, and out again'
     on() {},
   };
   const f = createWindow(ui.render({ view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true }, allowed: true }, t), gc);
-  f.window.confirm = () => true;
+  f.window.confirm = () => false; // (what a sandboxed frame answers, without asking)
   f.run();
   const doc = f.document;
   try {

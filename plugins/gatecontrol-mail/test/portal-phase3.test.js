@@ -38,7 +38,7 @@ function portal(host, user, o = {}) {
   };
   const view = o.admin ? { view: 'page', page: o.page, lang: 'de' } : { view: 'portal', lang: 'de', user: { id: user.id, loggedIn: true }, allowed: true };
   const f = createWindow(ui.render(view, t), gc);
-  f.window.confirm = () => true;
+  f.window.confirm = () => false; // (what a sandboxed frame answers, without asking)
   f.run();
   const doc = f.document;
   const el = (id) => doc.getElementById(id);

@@ -1,4 +1,4 @@
-<!-- version: 1.25.1 -->
+<!-- version: 1.25.2 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,11 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.25.2
+
+- **In der Weboberfläche gehen wieder:** Konto entfernen, Kalender, Kontakt oder Gruppe löschen, Verknüpfung lösen und Zusammenführen rückgängig. Mail fragt vorher in einem eigenen Fenster.
+- **Anhang aus Drive:** Die neue Mail bleibt offen. Bei Dateien über 20 MB wählst du „Als Kopie“ oder „Als Link“.
 
 ## Neu in 1.25.1
 

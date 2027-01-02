@@ -1,4 +1,4 @@
-<!-- version: 1.25.1 -->
+<!-- version: 1.25.2 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,11 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.25.2
+
+- **These work again in the web interface:** removing an account, deleting a calendar, contact or group, unlinking a contact and undoing a merge. Mail asks first in a window of its own.
+- **Attachment from Drive:** the new mail stays open. For files over 20 MB you choose “As a copy” or “As a link”.
 
 ## New in 1.25.1
 
