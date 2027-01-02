@@ -2146,7 +2146,6 @@
     node.appendChild(tpl.content);
   }
 
-  /** `p`, or an error 'timeout' after `ms`: an answer that never comes holds nothing up. */
   /** SHA-256 of a text as hex → Promise; null where the browser has none (a page without https). */
   function sha(text) {
     var c = window.crypto && window.crypto.subtle;
@@ -2155,6 +2154,7 @@
       return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
     }, function () { return null; });
   }
+  /** `p`, or an error 'timeout' after `ms`: an answer that never comes holds nothing up. */
   function within(p, ms) {
     return new Promise(function (resolve, reject) {
       var t = setTimeout(function () { reject(codeErr('timeout')); }, ms);

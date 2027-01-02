@@ -236,6 +236,24 @@ for (const vault of [false, true]) {
       }, 20));
     }
 
+    for (const stays of [false, true]) {
+      test(`typed back to the text of before, closed behind a request under way (${stays ? 'the page stays' : 'gone'}): that text counts`, () => page(vault, async ({ net, ta, type, f, read, all }) => {
+        let go;
+        net.how = (when) => (when === 'before' && !go ? new Promise((ok) => { go = ok; }) : null);
+        type(ta(), 'Ein Versehen');
+        await until('under way', () => go);
+        type(ta(), 'Anfang');
+        await pause(260);
+        f.window.dispatch('beforeunload');
+        await until('both sent', () => net.patches === 2);
+        await pause(40);
+        go();
+        await pause(stays ? 700 : 60);
+        assert.equal((await read()).body, 'Anfang');
+        if (stays) assert.equal(textOf(all().find((x) => (x.className || '') === 'na-state')), 'gespeichert');
+      }, 20));
+    }
+
     test('pinned just before: its slow answer does not take the editor away, and is no conflict', () => page(vault, async ({ net, ta, type, has, button, all, leave, read }) => {
       await leave();
       let slow = true;
