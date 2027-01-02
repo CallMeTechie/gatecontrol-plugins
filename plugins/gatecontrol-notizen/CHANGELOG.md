@@ -3,6 +3,7 @@
 ## 1.9.7
 
 - **Beim Schreiben im Portal** steht neben dem Notizbuch jetzt, was stimmt: „wird gespeichert …“, „gespeichert“ oder „nicht gespeichert“.
+- **Zurückgenommener Text:** Blieb die Antwort auf eine Anfrage aus und stellst du den alten Text wieder her, gilt das jetzt auch am Server.
 - **Seite verlassen:** Hängt noch etwas Ungespeichertes, erfährt es GateControl (`GC.unsaved`) und fragt vor dem Schließen nach. Mit einer
   GateControl-Version ohne diese Rückfrage bleibt alles wie bisher.
 

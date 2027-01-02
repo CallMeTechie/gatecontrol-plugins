@@ -2155,6 +2155,7 @@
     var saved = draft ? draft.saved : raw({ title: pt.title || '', body: pt.body || '' });
     var known = draft ? draft.known : kept({ title: pt.title || '', body: pt.body || '' });
     var over = false;
+    var FINAL = ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked']; // the server said no: nothing of it is there
     var running = null;
     var ready = null;   // { raw, body }: a Tresor note's text, encrypted in time for last()
     var timer = null;
@@ -2162,6 +2163,9 @@
     function raw(v) { return JSON.stringify([v.title, v.body]); }
     // as the server keeps it (server/util.js line, text)
     function kept(v) { return JSON.stringify([String(v.title || '').replace(/\s+/g, ' ').trim(), String(v.body || '').replace(/\r\n?/g, '\n')]); }
+    // nothing to send: the text is the saved one — and no request is open in doubt (its text may be at the server now)
+    function clean(v) { return raw(v) === saved && !unsure.length; }
+    function settled() { stuck(n.id, false); wordState(n.id, 'p.saved'); }
     function seal(v) { return vaultNb ? sealVaultNote(vaultNb, n, v.title, v.body) : Promise.resolve({ title: v.title, body: v.body }); }
     function there() {
       return api('GET', 'notes/' + n.id).then(function (r) {
@@ -2182,7 +2186,7 @@
             return send(v, sealed, true);
           }, function () { throw e; });
         }
-        if (!e || e.code !== 'conflict') unsure.push(kept(v));
+        if (!(e && FINAL.indexOf(e.code) >= 0)) unsure.push(kept(v));
         throw e;
       });
     }
@@ -2193,7 +2197,7 @@
         running = null;
         clearTimeout(long);
         stuck(n.id, false);
-        wordState(n.id, raw(read()) === saved ? 'p.saved' : 'p.saving');
+        wordState(n.id, clean(read()) ? 'p.saved' : 'p.saving');
       }, function (e) {
         running = null;
         clearTimeout(long);
@@ -2212,7 +2216,7 @@
         if (over) return null; // (cancelled while this one waited)
         if (running) return save(all);
         var v = read();
-        if (raw(v) === saved) return null;
+        if (clean(v)) { settled(); return null; }
         return one(v, seal(v)).then(function () {
           said('');
           soon();
@@ -2220,7 +2224,7 @@
         }, function (e) {
           said(e && e.code === 'conflict' ? T('err.note_conflict') : errText(e));
           // (not again by itself where a second try cannot end otherwise)
-          if (S.editor === self && !(e && ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked'].indexOf(e.code) >= 0)) later(5000);
+          if (S.editor === self && !(e && FINAL.indexOf(e.code) >= 0)) later(5000);
           throw e;
         });
       });
@@ -2231,7 +2235,7 @@
       save: save,
       later: function () {
         later();
-        if (!S.stuck[n.id]) wordState(n.id, raw(read()) === saved && !running ? 'p.saved' : 'p.saving');
+        if (!S.stuck[n.id]) wordState(n.id, clean(read()) && !running ? 'p.saved' : 'p.saving');
         if (!vaultNb) return;
         clearTimeout(sealer);
         sealer = setTimeout(function () {
@@ -2245,7 +2249,7 @@
        */
       last: function () {
         var v = read();
-        if (running || raw(v) === saved) return;
+        if (running || clean(v)) return;
         var at = rev;
         var go = function (body) { return api('PATCH', 'notes/' + n.id, Object.assign({}, body, { rev: at })); };
         unsure.push(kept(v));
@@ -2259,13 +2263,13 @@
         over = true;
         clearTimeout(timer);
         var v = read();
-        if (raw(v) === saved && !running) return;
+        if (clean(v) && !running) { settled(); return; }
         var sealed = seal(v);
         sealed.catch(function () {});
         var locks = S.vault.locks;
-        var go = function () { return free().then(function () { return running ? go() : raw(v) === saved ? null : one(v, sealed); }); };
+        var go = function () { return free().then(function () { return running ? go() : clean(v) ? settled() : one(v, sealed); }); };
         var p = go().then(soon, function (e) {
-          var open = !vaultNb || S.vault.locks === locks;
+          var open = (!vaultNb || S.vault.locks === locks) && !(e && e.code === 'not_found'); // (a note that is gone opens no more)
           if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb };
           stuck(n.id, false); // (the draft stands for it now)
           toast(T(open ? 'p.note_draft' : 'p.note_lost', { why: e && e.code === 'conflict' ? T('err.conflict') : errText(e) }), 'error');
