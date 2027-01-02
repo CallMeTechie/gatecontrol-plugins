@@ -150,7 +150,7 @@ test('portal: what is not confirmed is marked; only the person repairs or delete
       const card = (name) => $('dp-dialog').querySelectorAll('div').find((d) => d.className === 'dp-vault-req' && textOf(d).includes(name));
       await until('looked at', () => card('Zugang.txt') && textOf(card('Zugang.txt')).includes('Nur der Name war ungeschützt, der Inhalt ist in Ordnung.') && textOf(card('Liste.txt')).includes('Name und Inhalt waren ungeschützt.'));
       const d = textOf($('dp-dialog'));
-      for (const x of ['konnte diese Inhalte lesen und auch verändern', 'Ändere danach Passwörter', 'Ältere Sicherungen des Servers enthalten die ungeschützte Fassung noch.']) assert.ok(d.includes(x), x);
+      for (const x of ['konnte sie lesen und auch verändern', 'Ändere danach Passwörter', 'Ältere Sicherungen des Servers enthalten die ungeschützte Fassung noch.']) assert.ok(d.includes(x), x);
       assert.equal(JSON.stringify([await node(named), await node(both), await node(away), await node(fine)].map((n) => [n.nameCipher, n.mediaId])), before, 'nothing changes by itself');
       // the name only
       const old = (await node(named)).mediaId;
