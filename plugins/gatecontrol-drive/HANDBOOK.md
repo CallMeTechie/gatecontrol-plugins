@@ -1,4 +1,4 @@
-<!-- version: 1.37.9 -->
+<!-- version: 1.38.0 -->
 # Drive
 
 ## What the plugin does
@@ -175,6 +175,13 @@ Full screen in the portal needs GateControl 1.244.0. Older versions show the vid
 
 **At home the photos do not show up faster.**
 The previews reach the gateway bit by bit (a few hundred per run, every 15 minutes). Check at the gateway under **Gateways › Home cache** that it is “on” and that “Photos” or “Drive” are switched on. Previews from the home network need GateControl 1.249.0 and a current app.
+
+## New in 1.38.0
+
+- **Content in vaults that is not confirmed:** when the portal cannot confirm a name or a file with the key of the vault, it says “Not
+  confirmed”. Open “Look at it”, check the content and then choose “Repair” or “Delete permanently”. Afterwards change any passwords in
+  it. Older backups still hold the version of before.
+- **New recovery key:** in the open vault with the menu **⋯**. If a key is damaged in this browser, “Fix” helps.
 
 ## New in 1.37.9
 

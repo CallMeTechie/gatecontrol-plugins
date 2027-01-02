@@ -351,12 +351,20 @@ async function moveMedia(gc, files, mediaArea, oldMediaArea, oldPaths) {
  * a vault (since 1.9.0): { nameCipher?, parentId? } — its opaque name stays; it moves only within its vault, the vault's
  * folder not at all (since 1.11.0; it stays in the top folder of its area); nothing moves into or out of a vault.
  */
+/** `expect` { nameCipher, rev } of a change to a vault's node: what the person saw — something else there by now: conflict. */
+function asSeen(node, expect) {
+  if (expect == null) return;
+  if (typeof expect !== 'object') throw fail('invalid', { field: 'expect' });
+  if ((expect.nameCipher || null) !== (node.name_cipher || null) || Number(expect.rev) !== node.rev) throw fail('conflict', { reason: 'changed' });
+}
+
 async function update(ctx, id, body, opts = {}) {
   const b = body && typeof body === 'object' ? body : {};
   const wantParent = b.parentId != null ? Number(b.parentId) : null;
   let moved = null;
   const out = await store.tx(ctx.gc, async () => {
     const { node, area } = await reach(ctx, Number(id), 'write');
+    asSeen(node, b.expect);
     if (node.parent_id == null) throw fail('invalid');
     if (area.archived_at != null) throw fail('forbidden');
     const parent = wantParent != null && wantParent !== node.parent_id ? (await folderFor(ctx, wantParent)) : { node: await row(ctx.gc, node.parent_id), area };
@@ -483,12 +491,13 @@ function unlinkLater(ctx, kind, ids) {
  * DELETE nodes/<id> → into the trash (the node and everything below it). `everywhere` (?everywhere=1, since 1.2.0):
  * also a wipe — every device of the viewer removes its local copies of the files (wipes.js) → + wipe { id, devices, files }.
  */
-async function trash(ctx, id, everywhere = false) {
+async function trash(ctx, id, everywhere = false, expect = null) {
   let gone = null;
   const out = await store.tx(ctx.gc, async () => {
     const { node, area } = await reach(ctx, Number(id), 'write');
     if (node.parent_id == null) throw fail('invalid');
     if (area.archived_at != null) throw fail('forbidden');
+    asSeen(node, expect);
     const all = await trashRows(ctx, node, area);
     gone = all.map((r) => r.id);
     await guard.note(ctx, { op: 'delete', node, name: node.name });
@@ -725,6 +734,7 @@ async function purge(ctx, id) {
 }
 
 module.exports = {
+  asSeen,
   row, pathOf, below, pathsBelow, view, takenOf, TAKEN, forget, log, reach, folderFor, taken, freeName, join, insertFolder, unmarkUp, UNMARKED, get, children, byPath, search, mediaClause,
   mkdir, update, vaultToRoot, trash, trashRows, unlinkLater, trashList, restore, purge, purgeBatch, purgeRows, moveMedia,
   isVaultTop, purgeTree, purgeVaultTrash,

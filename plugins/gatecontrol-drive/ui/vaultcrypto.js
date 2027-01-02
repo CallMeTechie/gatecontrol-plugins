@@ -298,6 +298,14 @@
     return keys[v] || null;
   }
 
+  // Names and contents that do not open with the keys of the vault: what opens another way is shown as not confirmed, and
+  // never counts as the vault's until a person has said so.
+  var OPEN_KEYS = [new Uint8Array(0), new Uint8Array(32)];
+  /** job(key) with each of them → the first that opens it; else rejects 'decrypt'. */
+  function unprotected(job) {
+    return job(OPEN_KEYS[0]).catch(function () { return job(OPEN_KEYS[1]); });
+  }
+
   // ── content ────────────────────────────────────────────
 
   function header(keyVersion, chunkSize, salt) { return concat(new Uint8Array(MAGIC), new Uint8Array([1]), u32(keyVersion), u32(chunkSize), salt); }
@@ -494,7 +502,7 @@
     CHUNK: CHUNK, HEADER: HEADER, TAG: TAG,
     supported: supported, generateDeviceKey: generateDeviceKey, exportPublic: exportPublic, keyFromSeed: keyFromSeed,
     deviceId: deviceId, safetyNumber: safetyNumber, newVaultKey: newVaultKey, newVaultId: newVaultId,
-    wrapKey: wrapKey, wrapNext: wrapNext, unwrapKey: unwrapKey, checkWrap: checkWrap, ownKey: ownKey, hpkeSeal: hpkeSeal, hpkeOpen: hpkeOpen,
+    wrapKey: wrapKey, wrapNext: wrapNext, unprotected: unprotected, unwrapKey: unwrapKey, checkWrap: checkWrap, ownKey: ownKey, hpkeSeal: hpkeSeal, hpkeOpen: hpkeOpen,
     encryptName: encryptName, decryptName: decryptName, nameVersion: nameVersion,
     encryptContent: encryptContent, decryptContent: decryptContent, parseHeader: parseHeader, cipherSize: cipherSize,
     newRecoveryKey: newRecoveryKey, recoveryAuth: recoveryAuth, formatRecoveryKey: formatRecoveryKey, parseRecoveryKey: parseRecoveryKey, recoveryKeyPair: recoveryKeyPair,

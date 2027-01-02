@@ -284,6 +284,7 @@
   }
   /** The chip on a tile or row. */
   function scanOf(n) {
+    if (V && V.isOdd(n)) return h('span', { class: 'dp-scan is-warn' }, [icon('info', 12), h('span', { text: T('p.v.odd_badge') })]);
     var x = scanInfo(n);
     return x ? h('span', { class: 'dp-scan ' + x.cls, text: x.label, attrs: { title: x.note } }) : null;
   }
@@ -1114,7 +1115,8 @@
       return api('PATCH', 'nodes/' + n.id, { name: name }).then(function () { reload(); if (n.isDir) refreshTree([n.areaId]); toast(T('p.renamed')); });
     });
   }
-  function toTrash(n) {
+  /** `expect`: only while it is still what was shown (a vault's node that is not confirmed). */
+  function toTrash(n, expect) {
     // "also on all my devices" (wipes, since 1.2.0): only when Drive knows devices of mine — the browser keeps no copies
     var everywhere = h('input', { type: 'checkbox' });
     // a node of a vault (1.37.0): no trash — gone at once and for good, the dialog says so
@@ -1126,7 +1128,7 @@
       : T(n.isDir ? 'p.to_trash_folder' : 'p.to_trash_file', { name: nm(n), days: (S.meSettings && S.meSettings.trashDays) || 30 });
     confirmDialog(title, text, vault ? T('p.v.purge') : T('p.to_trash'), function () {
       var all = !!(extra && everywhere.checked);
-      return api('DELETE', 'nodes/' + n.id, null, all ? { everywhere: 1 } : null).then(function () {
+      return api('DELETE', 'nodes/' + n.id, expect ? { expect: expect } : null, all ? { everywhere: 1 } : null).then(function () {
         reload(); loadStorage(); if (n.isDir) refreshTree([n.areaId]); if (vault && V) V.load().then(renderNav, function () {});
         toast(T(vault ? (all ? 'p.v.purged_everywhere' : 'p.v.purged') : (all ? 'p.trashed_everywhere' : 'p.trashed'), { name: nm(n) }));
       });
@@ -3209,7 +3211,7 @@
   // vault folders (ui/vault.js, since 1.9.0): its helpers from here
   var V = window.DriveVault ? window.DriveVault.attach({
     CTX: CTX, S: S, T: T, P: P, h: h, icon: icon, btn: btn, api: api, dialog: dialog, closeDialog: closeDialog, askName: askName, toast: toast,
-    fail: fail, errText: errText, copyText: copyText, fmtDate: fmtDate, personName: personName, canWrite: canWrite, reload: reload,
+    fail: fail, errText: errText, copyText: copyText, fmtDate: fmtDate, personName: personName, canWrite: canWrite, toTrash: toTrash, reload: reload,
     renderMain: renderMain, renderUploads: renderUploads,
     // since 1.11.0: the menu, the areas a new vault may go into, the settings of this tab, leaving a vault that locked
     renderNav: renderNav, areaOf: areaOf, prefs: function () { return S.prefs; }, vaultTargets: vaultTargets, vaultScope: vaultScope,

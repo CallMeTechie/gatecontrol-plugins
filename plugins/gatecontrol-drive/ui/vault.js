@@ -41,6 +41,7 @@
       device: null,        // { privateKey, publicKey, publicRaw, id }
       vaults: new Map(),   // vault id → the server's view
       keys: new Map(),     // vault id → Map(keyVersion → TK)
+      odd: new Map(),      // node id → { node, name (null: bound), content: true | undefined } not the vault's work: shown, not trusted
       old: [],             // maps of keys replaced a moment ago
       damaged: new Map(),  // vault id → [keyVersion] that came without its content
       names: new Map(),    // node id → its name (decrypted)
@@ -173,7 +174,15 @@
       var epoch = st.epoch;
       if (!m) return Promise.resolve();
       return Promise.all(list.filter(function (n) { return n && n.encrypted && n.vaultId === vaultId && n.nameCipher; }).map(function (n) {
-        return VC.decryptName(m, vaultId, n.nameCipher).then(function (name) { if (st.epoch === epoch) st.names.set(n.id, name); }, function () { if (st.epoch === epoch) st.names.set(n.id, T('p.v.unreadable')); });
+        return VC.decryptName(m, vaultId, n.nameCipher).then(function (name) { if (st.epoch === epoch) { st.names.set(n.id, name); var o = st.odd.get(n.id); if (o && (!o.content || o.node.rev !== n.rev)) st.odd.delete(n.id); else if (o) { o.node = n; o.name = null; } } }, function () {
+          return VC.unprotected(function (tk) { return VC.decryptName(function () { return tk; }, vaultId, n.nameCipher); }).then(function (name) {
+            if (st.epoch !== epoch) return;
+            var was = st.odd.get(n.id);
+            if (was && was.node.rev !== n.rev) was = null;
+            st.odd.set(n.id, { node: n, name: name, content: was ? was.content : undefined, seen: was ? was.seen : undefined });
+            st.names.set(n.id, name);
+          }, function () { if (st.epoch === epoch) st.names.set(n.id, T('p.v.unreadable')); });
+        });
       }));
     }
 
@@ -241,6 +250,7 @@
       st.keys.clear();
       st.old.splice(0).forEach(drop);
       st.names.clear();
+      st.odd.clear();
       st.state.clear();
       if (st.timer) { clearTimeout(st.timer); st.timer = null; }
       if (!had) return false;
@@ -391,16 +401,27 @@
     }
 
     /** Ask for vault `v`: register this browser (pending), show the safety number to compare. */
-    function ask(v) {
-      device().then(function (d) {
-        return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/devices', { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' });
+    function ask(v) { return request(v, false).catch(U.fail); }
+    /** `again`: this browser is approved, but a key came damaged — it waits for another device once more, closed until then. */
+    function request(v, again) {
+      return device().then(function (d) {
+        var body = { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' };
+        if (again) body.again = true;
+        return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/devices', body);
       }).then(function (r) {
         st.state.set(v.id, r.device.state);
+        if (again && r.device.state === 'pending') {
+          var m = keysOf(v.id);
+          if (m) { drop(m); st.keys.delete(v.id); forgetNames(v); }
+          st.damaged.delete(v.id);
+          U.renderNav();
+          U.renderMain();
+        }
         return VC.safetyNumber(VC.unb64u(r.device.publicKey)).then(function (num) {
           U.dialog(T('p.v.asked_title'), [h('p', { class: 'dp-hint', text: T('p.v.asked_text') }), h('p', { class: 'dp-safety', text: num }),
             h('div', { class: 'dp-actions' }, [U.btn(T('p.close'), function () { U.closeDialog(); U.reload(); }, { primary: true })])]);
         });
-      }).catch(U.fail);
+      });
     }
 
     /** Open vault `v` with the recovery key: this browser approves itself with the keys the recovery key opens. */
@@ -413,6 +434,7 @@
         try { key = VC.parseRecoveryKey(input.value); } catch (e) { errBox.textContent = T('p.v.recovery_wrong'); return; }
         var rec;
         var auth;
+        var lost = false;
         var epoch = st.epoch;
         Promise.all([VC.recoveryKeyPair(key), VC.recoveryAuth(key)]).then(function (x) {
           rec = x[0];
@@ -426,7 +448,13 @@
           (r.keys || []).forEach(function (k) {
             chain = chain.then(function () { return VC.unwrapKey(k.wrap, rec.privateKey, rec.publicRaw, v.id, k.keyVersion).then(function (tk) { m.set(k.keyVersion, tk); }); });
           });
-          return chain.then(function () { return m; });
+          return chain.then(function () {
+            // one that came without its content is no key; without the one of now nothing can be made here
+            m.forEach(function (tk, kv) { if (tk.every(function (x) { return x === 0; })) m.delete(kv); });
+            lost = m.size !== (r.keys || []).length;
+            if (!m.has(r.keyVersion)) { drop(m); throw err('recovery_damaged'); }
+            return m;
+          });
         }).then(function (m) {
           return device().then(function (d) {
             return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/devices', { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }).then(function () {
@@ -436,7 +464,7 @@
             });
           }).then(function () {
             st.state.set(v.id, 'approved');
-            if (st.epoch !== epoch) drop(m); else keep(v.id, m); // (locked meanwhile: approved, but closed)
+            if (st.epoch !== epoch) drop(m); else { keep(v.id, m); if (lost) st.damaged.set(v.id, [0]); } // (locked meanwhile: approved, but closed)
           });
         }).then(function () { U.closeDialog(); U.toast(T('p.v.recovered')); U.reload(); }, function (e) {
           errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt') ? T('p.v.recovery_wrong') : U.errText(e);
@@ -477,14 +505,149 @@
       if (!v) return;
       // since 1.28.2: a browser cannot delete a file on the computer (the apps move it into the vault) — say so before
       if (U.canWrite()) main.appendChild(h('div', { class: 'dp-note dp-vault-note dp-vault-upnote' }, [U.icon('upload'), h('span', { text: T('p.v.upload_note') })]));
+      var odd = oddHere();
+      if (odd.length) {
+        main.appendChild(h('div', { class: 'dp-note dp-vault-note is-warn' }, [U.icon('info'), h('span', { text: U.P('p.v.odd_n', odd.length) }),
+          U.btn(T('p.v.review'), function () { showOdd(); }, { small: true })]));
+      }
       if (v.pending > 0) {
         main.appendChild(h('div', { class: 'dp-note dp-vault-note' }, [U.icon('lock'), h('span', { text: U.P('p.v.pending_n', v.pending) }),
           U.btn(T('p.v.review'), function () { review(v); }, { small: true })]));
+      }
+      if (st.damaged.has(v.id)) {
+        main.appendChild(h('div', { class: 'dp-note dp-vault-note is-warn' }, [U.icon('key'), h('span', { text: T('p.v.damaged_note') }),
+          U.btn(T('p.v.damaged_fix'), function () { mend(v); }, { small: true })]));
       }
       if (v.needsRotation) {
         main.appendChild(h('div', { class: 'dp-note dp-vault-note' }, [U.icon('key'), h('span', { text: T('p.v.rotate_note') }),
           U.canWrite() ? U.btn(T('p.v.rotate'), function () { rotate(v); }, { small: true }) : null]));
       }
+    }
+
+    // ── not the vault's work (ui/vaultcrypto.js unprotected) ─
+
+    function oddHere() { return (U.S.items || []).filter(function (n) { return st.odd.has(n.id); }).map(function (n) { return st.odd.get(n.id); }); }
+
+    /** Whether a file's content opens with the vault's keys (its first piece): 'fine' | 'odd' | 'unreadable'. */
+    function probeContent(n) {
+      if (n.isDir || !n.size) return Promise.resolve('fine');
+      return U.api('GET', 'nodes/' + n.id + '/content').then(function (c) {
+        var first = function (keys) {
+          var got = 0;
+          return VC.decryptContent(keys, n.vaultId, function (a, b) {
+            if (got++ > 1) throw err('enough');
+            return window.GC.mediaBytes(c.url, { start: a, end: b }).then(function (x) { return new Uint8Array(x.data); });
+          }, c.size, { window: 1 }).then(function (p) { p.forEach(function (x) { VC.wipe(x); }); return true; }, function (e) { if (e && e.code === 'enough') return true; throw e; });
+        };
+        return first(keysOf(n.vaultId)).then(function () { return 'fine'; }, function () {
+          return VC.unprotected(function (tk) { return first(function () { return tk; }); }).then(function () { return 'odd'; }, function () { return 'unreadable'; });
+        });
+      });
+    }
+
+    /** SHA-256 of decrypted parts (what "Ansehen" showed is what "Reparieren" seals). */
+    function digest(parts) {
+      var size = parts.reduce(function (a, p) { return a + p.length; }, 0);
+      var all = new Uint8Array(size);
+      var at = 0;
+      parts.forEach(function (p) { all.set(p, at); at += p.length; });
+      return window.crypto.subtle.digest('SHA-256', all).then(function (d) { VC.wipe(all); return VC.b64u(new Uint8Array(d)); }, function (e) { VC.wipe(all); throw e; });
+    }
+
+    /** The person looked and said yes: the name, and the content when it needs it, made anew with the vault's key; the old bytes go. */
+    function repair(o) {
+      var n = o.node;
+      var v = st.vaults.get(n.vaultId);
+      var tk;
+      try { tk = VC.ownKey(current(v)); } catch (e) { return Promise.reject(e); }
+      var epoch = st.epoch;
+      var end = function () { VC.wipe(tk); };
+      var name = o.name || nameOf(n);
+      // only what the person was shown: another name or content by now is a conflict
+      var expect = { nameCipher: n.nameCipher, rev: n.rev };
+      var job = !o.content ? VC.encryptName(tk, v.id, v.keyVersion, name).then(function (c) { return U.api('PATCH', 'nodes/' + n.id, { nameCipher: c, expect: expect }); })
+        : decryptParts(n, null, null, null, true).then(function (parts) {
+          var plain = new Blob(parts);
+          return digest(parts).then(function (d) {
+            parts.forEach(function (p) { VC.wipe(p); });
+            if (!o.seen || d !== o.seen) { o.seen = undefined; throw err('vault_swapped'); }
+            return plain;
+          });
+        }).then(function (plain) {
+          return VC.encryptContent(tk, v.id, v.keyVersion, plain);
+        }).then(function (parts) { return window.GC.upload(new Blob(parts, { type: 'application/octet-stream' }), {}); })
+          .then(function (up) { return VC.encryptName(tk, v.id, v.keyVersion, name).then(function (c) { return U.api('POST', 'uploads/commit', { mediaId: up.mediaId, parentId: n.parentId, encrypted: true, name: n.name, expect: expect, baseRev: n.rev, nameCipher: c, keyVersion: v.keyVersion }); }); })
+          // the version before is the unprotected one
+          .then(function () { return U.api('GET', 'nodes/' + n.id + '/versions'); })
+          .then(function (r) { var old = (r.versions || []).filter(function (x) { return x.rev === n.rev; }); return Promise.all(old.map(function (x) { return U.api('DELETE', 'nodes/' + n.id + '/versions/' + x.id); })); });
+      return job.then(function () { end(); if (st.epoch === epoch) st.names.set(n.id, name); }, function (e) { end(); throw e; });
+    }
+
+    /** What was not bound to the vault in this folder: looked at, then repaired or deleted by the person — never by itself. */
+    function showOdd(done) {
+      var list = h('div', { class: 'dp-vault-reqs' });
+      var odd = oddHere();
+      if (!odd.length) { U.closeDialog(); if (done) U.toast(T('p.v.odd_done')); U.renderMain(); return; }
+      odd.forEach(function (o) {
+        var n = o.node;
+        var what = h('span', { class: 'dp-meta', text: T(n.isDir ? 'p.v.odd_folder' : 'p.v.odd_checking') });
+        var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+        var fix = U.btn(T('p.v.odd_fix'), function () { run(function () { return repair(o); }); }, { small: true, primary: true });
+        var del = U.btn(T('p.v.purge'), function () { U.toTrash(n, { nameCipher: n.nameCipher, rev: n.rev }); }, { small: true, danger: true });
+        var see = n.isDir ? null : U.btn(T('p.v.odd_see'), function () { download(n, null, o, function () { fix.disabled = false; what.textContent = T(o.name ? 'p.v.odd_both' : 'p.v.odd_only_content'); }); }, { small: true });
+        function run(job) {
+          fix.disabled = del.disabled = true;
+          errBox.textContent = '';
+          job().then(function () { st.odd.delete(n.id); showOdd(true); U.reload(); }, function (e) {
+            if (e && e.code === 'conflict') { st.odd.delete(n.id); U.closeDialog(); U.toast(T('p.v.odd_moved'), 'error'); U.reload(); return; }
+            del.disabled = false;
+            fix.disabled = !!(e && e.code === 'vault_swapped');
+            errBox.textContent = U.errText(e);
+          });
+        }
+        list.appendChild(h('div', { class: 'dp-vault-req' }, [h('div', null, [h('b', { text: o.name || nameOf(n) }), what]), errBox, h('div', { class: 'dp-actions' }, U.canWrite() ? [see, del, fix] : [see])]));
+        if (!n.isDir) {
+          fix.disabled = see.disabled = true;
+          probeContent(n).then(function (s) {
+            o.content = s === 'odd' || undefined;
+            what.textContent = T(s === 'odd' ? (o.name ? 'p.v.odd_both' : 'p.v.odd_only_content') : s === 'fine' ? 'p.v.odd_only_name' : 'p.v.odd_broken');
+            fix.disabled = s === 'unreadable' || (s === 'odd' && !o.seen);
+            if (s === 'odd' && !o.seen && U.canWrite()) what.textContent += ' ' + T('p.v.odd_look');
+            see.disabled = s === 'unreadable';
+          }, function (e) { what.textContent = U.errText(e); });
+        }
+      });
+      U.dialog(T('p.v.odd_title'), [h('p', { class: 'dp-hint', text: T('p.v.odd_text') }), list, h('p', { class: 'dp-hint', text: T(U.canWrite() ? 'p.v.odd_after' : 'p.v.odd_read') })], { wide: true });
+    }
+
+    /** A key of vault `v` came to this browser without its content: once more from the recovery key, or from another device. */
+    function mend(v) {
+      var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+      var again = U.btn(T('p.v.damaged_again'), function () {
+        again.disabled = true;
+        request(v, true).catch(function (e) {
+          again.disabled = false;
+          errBox.textContent = e && e.extra && e.extra.reason === 'only_device' ? T('p.v.damaged_only') : U.errText(e);
+        });
+      }, {});
+      U.dialog(T('p.v.damaged_title'), [h('p', { class: 'dp-hint', text: T('p.v.damaged_text') }), errBox,
+        h('div', { class: 'dp-actions' }, [again, U.btn(T('p.v.recover'), function () { recover(v); }, { primary: true, icon: 'key' })])]);
+    }
+
+    /** "Neuer Wiederherstellungsschlüssel": every key of the vault wrapped for a new one; the old one stops working once it is kept. */
+    function newRecovery(v) {
+      var m = keysOf(v.id);
+      if (!m) { U.fail(err('vault_locked')); return Promise.resolve(); }
+      if (st.damaged.has(v.id) || m.size !== v.keyVersion) { U.fail(err('vault_key_damaged')); return Promise.resolve(); }
+      var rec = VC.newRecoveryKey();
+      return Promise.all([VC.recoveryKeyPair(rec.key), VC.recoveryAuth(rec.key)]).then(function (x) {
+        return wrapAll(m, x[0].publicRaw, v.id, x[0].privateKey).then(function (wraps) { return { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: wraps }; });
+      }).then(function (body) {
+        VC.wipe(rec.key);
+        return showRecovery(rec.text, T('p.v.recovery_new_text'), function () {
+          return U.api('PUT', 'vaults/' + encodeURIComponent(v.id) + '/recovery', body).then(function (r) { st.vaults.set(v.id, r.vault); U.toast(T('p.v.recovery_new_done')); });
+        });
+      }).catch(function (e) { if (!e || e.code !== 'cancelled') U.fail(e); });
     }
 
     /** The devices asking for vault `v`: compare the number, approve or decline. */
@@ -771,6 +934,7 @@
 
     function rename(n) {
       var v = st.vaults.get(n.vaultId);
+      if (st.odd.has(n.id)) { U.fail(err('vault_odd')); return; }
       U.askName(T('p.rename'), nameOf(n), T('p.save'), function (name) {
         if (taken(name, n.id)) return Promise.reject(err('exists'));
         var epoch = st.epoch;
@@ -784,7 +948,7 @@
      * Decrypt file `n` (or one of its versions: `content` of GET …/versions/<vid>/content) in memory → the plaintext
      * chunks (Uint8Array[]). Stops with `cancelled` at the next read once the vault locked or `alive()` says no.
      */
-    function decryptParts(n, content, alive, onProgress) {
+    function decryptParts(n, content, alive, onProgress, odd) {
       var m = keysOf(n.vaultId);
       if (!m) return Promise.reject(err('vault_locked'));
       var epoch = st.epoch;
@@ -799,25 +963,42 @@
             return new Uint8Array(x.data);
           });
         };
-        return VC.decryptContent(m, n.vaultId, read, c.size, { window: READ_WINDOW, onProgress: onProgress });
+        var all = function (keys) { return VC.decryptContent(keys, n.vaultId, read, c.size, { window: READ_WINDOW, onProgress: onProgress }); };
+        if (odd) return VC.unprotected(function (tk) { return all(function () { return tk; }); });
+        return all(m).catch(function (e) {
+          if (!e || e.code !== 'decrypt' || !live()) throw e;
+          // not made with the vault's key: marked, and only shown from there
+          return probeContent(n).then(function (s) { return s; }, function () { return null; }).then(function (s) {
+            if (s !== 'odd' || st.epoch !== epoch) throw e;
+            st.odd.set(n.id, { node: n, name: (st.odd.get(n.id) || {}).name || null, content: true });
+            U.renderMain();
+            throw err('vault_odd');
+          });
+        });
       });
     }
 
     /** "Herunterladen": file `n` (or a version) decrypted here → a download (the plaintext leaves the tab on purpose). */
-    function download(n, content) {
+    function download(n, content, odd, seen) {
       if (!keysOf(n.vaultId)) { U.toast(T('p.v.locked_title'), 'error'); return; }
-      var name = nameOf(n);
+      var name = odd && odd.name ? odd.name : nameOf(n);
       U.toast(T('p.v.decrypting'));
-      decryptParts(n, content).then(function (parts) {
+      decryptParts(n, content, null, null, !!(odd && odd.content)).then(function (parts) {
         var blob = new Blob(parts, { type: 'application/octet-stream' });
-        parts.forEach(function (p) { p.fill(0); });
+        return (odd && odd.content ? digest(parts) : Promise.resolve(null)).then(function (d) {
+          parts.forEach(function (p) { p.fill(0); });
+          if (d) odd.seen = d;
+          return blob;
+        });
+      }).then(function (blob) {
         var url = URL.createObjectURL(blob);
         var a = h('a', { attrs: { href: url, download: name, rel: 'noopener' } });
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-      }).catch(function (e) { if (e && e.code === 'cancelled') return; U.toast(e && e.code === 'decrypt' ? T('p.v.unreadable') : U.errText(e), 'error'); });
+        if (seen) seen();
+      }).catch(function (e) { if (e && e.code === 'cancelled') return; if (e && e.code === 'vault_odd' && oddHere().length) { showOdd(); return; } U.toast(e && e.code === 'decrypt' ? T('p.v.unreadable') : U.errText(e), 'error'); });
     }
 
     /** "Öffnen": file `n` (or a version) in the viewer — decrypted in memory, never a file (ui/vaultview.js, 1.22.0). */
@@ -906,6 +1087,7 @@
           hint ? h('span', { class: 'dp-menu-tx' }, [h('span', { text: label }), h('span', { class: 'dp-meta', text: hint })]) : h('span', { text: label })]));
       };
       if (keysOf(id)) item('lock', T('p.v.lock'), null, function () { lockAll('manual'); });
+      if (keysOf(id) && (U.areaOf(v.areaId) || {}).role !== 'read') item('key', T('p.v.recovery_new'), T('p.v.recovery_new_hint'), function () { newRecovery(v); });
       if (U.has('vaultDelete')) {
         if (items.length) items.push(h('hr', { class: 'dp-menu-sep' }));
         item('trash', T('p.v.delete'), T('p.v.delete_hint'), function () { remove(id); }, true);
@@ -1054,7 +1236,7 @@
 
     return {
       cached: function (id) { return st.names.has(id) ? st.names.get(id) : null; },
-      supported: supported, nameOf: nameOf, prepare: prepare, renderLocked: renderLocked, banner: banner, create: create, newFolder: newFolder,
+      supported: supported, nameOf: nameOf, isOdd: function (n) { return !!n && st.odd.has(n.id); }, prepare: prepare, renderLocked: renderLocked, banner: banner, create: create, newFolder: newFolder,
       rename: rename, download: download, view: view, viewer: function () { return VV; }, upload: upload, names: names, onEvent: onEvent, folderVault: folderVault, keysOf: keysOf,
       load: loadVaults, list: list, touch: touch, lockAll: lockAll, anyOpen: anyOpen, deviceInfo: deviceInfo,
       // since 1.35.0: the menu of a vault and "Tresor löschen …"
