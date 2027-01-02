@@ -4,7 +4,8 @@
 
 - **Notizen schreiben im Portal:** Getippter Text geht nicht mehr verloren, wenn eine Anfrage langsam ist, scheitert oder ihre Antwort
   ausbleibt. Die Seite speichert immer eine Anfrage nach der anderen und versucht es von selbst erneut. Öffnest du eine andere Notiz,
-  wird vorher gespeichert, auch der Titel. Klappt das nicht, sagt die Seite es, und der Text ist beim nächsten Öffnen noch da.
+  wird vorher gespeichert, auch der Titel. Klappt das nicht, sagt die Seite es, und der Text ist beim nächsten Öffnen noch da. Wechselst
+  du den Tab, lädst die Seite neu oder schließt sie, schickt sie den letzten Stand sofort.
 - **Tresor-Notizen:** Hat jemand die Notiz inzwischen geändert, überschreibt das Portal sie nicht mehr.
 
 ## 1.9.5

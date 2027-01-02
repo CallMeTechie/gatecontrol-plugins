@@ -69,7 +69,7 @@ async function page(vault, fn) {
     f.window.Uint8Array = Uint8Array;
     f.window.document.createElement('template');
     const st = f.window.setTimeout;
-    f.window.setTimeout = (g, ms, ...z) => st(g, ms >= 1000 && ms < 60000 ? ms / 100 : ms, ...z);
+    f.window.setTimeout = (g, ms, ...z) => st(g, ms >= 200 && ms < 60000 ? ms / 100 : ms, ...z);
     f.run();
     const all = () => f.document.body.all();
     const button = (re) => all().filter((x) => x.localName === 'button' && re.test(textOf(x).trim())).pop() || null;
@@ -83,9 +83,10 @@ async function page(vault, fn) {
       await until('the editor', ta);
     };
     await edit();
+    const leave = async () => { button(/^Abbrechen$/).click(); await until('left', () => !ta()); };
     const type = (node, v) => { node.value = v; node.dispatchEvent({ type: 'input', target: node }); };
     const has = (body, t2) => until(`"${body}"${t2 ? ` / "${t2}"` : ''} saved`, async () => { const x = await read(note); return x.body === body && (!t2 || x.title === t2); });
-    await fn({ net, ta, title, type, has, read: () => read(note), write: (t2, b) => write(note, t2, b), button, card, edit, all });
+    await fn({ net, ta, title, type, has, read: () => read(note), write: (t2, b) => write(note, t2, b), button, card, edit, all, f, leave, later: pause });
   } finally { if (f) f.stop(); await h.close(); }
 }
 const gone = () => Object.assign(new Error('network'), { code: 'network', status: 0 });
@@ -161,6 +162,94 @@ for (const vault of [false, true]) {
       await until('the editor', ta);
       assert.equal(ta().value, 'Nicht verloren');
       await has('Nicht verloren');
+    }));
+
+    test('the tab hidden: saved at once', () => page(vault, async ({ net, ta, type, has, f }) => {
+      type(ta(), 'Tab gewechselt');
+      Object.defineProperty(f.document, 'hidden', { value: true });
+      for (const g of f.document.docListeners.visibilitychange) g({ type: 'visibilitychange' });
+      await pause(0);
+      await until('sent', () => net.patches === 1, 6);
+      await has('Tab gewechselt');
+    }));
+
+    test('reloaded or closed, also during a request: what is typed goes out before the page is gone', () => page(vault, async ({ net, ta, type, has, f, later }) => {
+      type(ta(), 'Gleich weg');
+      await pause(15); // (encrypted by now; the request would start later)
+      const before = net.patches;
+      f.window.dispatch('beforeunload');
+      await null; // only what needs no further turn of the page
+      await null;
+      assert.equal(net.patches, before + 1);
+      await has('Gleich weg');
+      // the page stayed: our own text is no conflict
+      type(ta(), 'Doch geblieben');
+      await has('Doch geblieben');
+      await pause(60);
+      net.how = async (when) => { if (when === 'after') await pause(80); };
+      type(ta(), 'Unterwegs');
+      await until('under way', async () => net.busy === 1);
+      await has('Unterwegs');
+      type(ta(), 'Unterwegs und weg');
+      await pause(15);
+      f.window.dispatch('beforeunload');
+      await null;
+      await null;
+      assert.equal(net.busy, 2);
+      await has('Unterwegs und weg');
+      net.how = null;
+      await later(200);
+      await has('Unterwegs und weg');
+    }));
+
+    test('pinned just before: its slow answer does not take the editor away, and is no conflict', () => page(vault, async ({ net, ta, type, has, button, all, leave, read }) => {
+      await leave();
+      let slow = true;
+      net.how = async (when) => { if (when === 'after' && slow) { slow = false; await pause(120); } };
+      all().filter((x) => x.localName === 'button' && x.getAttribute('aria-label') === 'Anheften').pop().click();
+      button(/^Bearbeiten$/).click();
+      await until('the editor', ta);
+      type(ta(), 'Trotzdem da');
+      await pause(200);
+      assert.equal(ta().value, 'Trotzdem da');
+      await has('Trotzdem da');
+      assert.equal(said(all, /inzwischen geändert/), false);
+      assert.equal((await read()).body, 'Trotzdem da');
+    }));
+
+    test('"Fertig" and at once another note, during a request: still one at a time', () => page(vault, async ({ net, ta, type, has, button, card, all }) => {
+      net.how = async (when) => { if (when === 'before') await pause(60); };
+      type(ta(), 'A');
+      await until('sent', () => net.patches === 1);
+      type(ta(), 'AB');
+      button(/^Fertig$/).click();
+      card('Zwei').click();
+      await has('AB');
+      await pause(150);
+      assert.equal(net.most, 1);
+      assert.equal(said(all, /nicht gespeichert/), false);
+    }));
+
+    test('the note is gone: said, and not tried for ever', () => page(vault, async ({ net, ta, type, all }) => {
+      net.how = async () => { throw Object.assign(new Error('http 404'), { status: 404, data: { ok: false, code: 'not_found' } }); };
+      type(ta(), 'Zu spät');
+      await until('said', () => said(all, /^Nicht \(mehr\) da/));
+      const n = net.patches;
+      await pause(250);
+      assert.equal(net.patches, n);
+    }));
+
+    test('cancelled during a request: nothing more is saved', () => page(vault, async ({ net, ta, type, read, button }) => {
+      net.how = async (when) => { if (when === 'before') await pause(80); };
+      type(ta(), 'Erster Stand');
+      await until('sent', () => net.patches === 1);
+      const old = ta();
+      button(/^Abbrechen$/).click();
+      assert.equal(old.disabled, true);
+      type(old, 'Nach dem Abbrechen');
+      await pause(250);
+      assert.equal(net.patches, 1);
+      assert.equal((await read()).body, 'Erster Stand');
     }));
 
     test('"Fertig" during a request: closed with the last text', () => page(vault, async ({ net, ta, type, has, button }) => {
