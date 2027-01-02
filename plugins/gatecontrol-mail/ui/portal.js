@@ -248,7 +248,7 @@
   var S = {
     me: null, features: [], accounts: [], folders: {}, unread: { all: 0, byAccount: {} }, settings: {},
     view: 'box', box: 'all', folderId: null, tab: 'relevant', q: '', items: [], next: null, counts: {}, loading: false,
-    openId: null, open: null, filing: [], outbox: [], expanded: {}, avatars: {},
+    openId: null, open: null, filing: [], outbox: [], drafts: [], expanded: {}, avatars: {},
     ffolds: {}, // since 1.3.4: folder id → its children shown in the menu (this session; ui/foldertree.js)
     area: 'mail', // since 1.3.0: 'mail' | 'calendar' | 'contacts'
     sel: null, // since 1.13.0: the selection of the list (freshSel)
@@ -331,7 +331,16 @@
     var jobs = [api('GET', 'folders').then(function (r) { S.folders = {}; (r.accounts || []).forEach(function (a) { S.folders[a.accountId] = a.folders || []; }); }, function () {})];
     if (has('drive')) jobs.push(api('GET', 'filing').then(function (r) { S.filing = r.items || []; }, function () { S.filing = []; }));
     jobs.push(api('GET', 'outbox').then(function (r) { S.outbox = r.items || []; }, function () { S.outbox = []; }));
+    jobs.push(api('GET', 'drafts').then(function (r) { S.drafts = r.items || []; }, function () {}));
     return Promise.all(jobs).then(function () { renderNav(); return loadList(); });
+  }
+  /** The drafts again (one was written, sent or thrown away); the list of them too, when it is open. */
+  function loadDrafts() {
+    return api('GET', 'drafts').then(function (r) {
+      S.drafts = r.items || [];
+      renderNav();
+      if (S.area === 'mail' && S.view === 'drafts') renderDrafts();
+    }, function () {});
   }
 
   var liveTimer = null;
@@ -467,6 +476,7 @@
     nav.appendChild(navRow(icon('inbox'), T('p.all_inboxes'), S.view === 'box' && S.box === 'all' && !S.folderId, function () { go({ box: 'all', folderId: null }); }, S.unread.all));
     if (has('drive') && S.filing.length) nav.appendChild(navRow(icon('drive'), T('p.filing'), S.view === 'filing', showFiling, S.filing.length));
     if (S.outbox.length) nav.appendChild(navRow(icon('send'), T('p.outbox'), S.view === 'outbox', showOutbox, S.outbox.length));
+    if (S.drafts.length || S.view === 'drafts') nav.appendChild(navRow(icon('pen'), T('p.drafts'), S.view === 'drafts', showDrafts, S.drafts.length));
     nav.appendChild(h('div', { class: 'mp-lab', text: T('p.accounts') }));
     S.accounts.forEach(function (a) {
       var bad = a.state === 'auth_failed' ? T('p.state_auth_failed') : a.state === 'unreachable' ? T('p.state_unreachable') : null;
@@ -1354,7 +1364,7 @@
   }
   /** Closed by the person (the cross, Escape). */
   function dismiss() {
-    if (win && win.o.onClose) win.o.onClose();
+    if (win && win.o.onClose && win.o.onClose() === false) return; // (it closes itself, or stays)
     closeDialog();
   }
   /** A question before `go` (the frame has no window.confirm()): `yes` is the button and the title. What is open below stays. */
@@ -1410,18 +1420,30 @@
   // ── writing ──────────────────────────────────────────────
 
   function people(text) {
-    return String(text || '').split(/[,;]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    // (not at a comma within "…" or <…>: "Brandt, Tim" <tim@example.com>)
+    return (String(text || '').match(/(?:"[^"]*"|<[^<>]*>|[^,;])+/g) || []).map(function (s) { return s.trim(); }).filter(Boolean);
   }
-  function peopleText(list) { return (list || []).map(function (p) { return p.name ? p.name + ' <' + p.email + '>' : p.email; }).join(', '); }
+  function personText(p) {
+    var name = String(p.name || '').replace(/["<>]/g, '').trim();
+    return name ? (/[,;]/.test(name) ? '"' + name + '"' : name) + ' <' + p.email + '>' : p.email;
+  }
+  function peopleText(list) { return (list || []).map(personText).join(', '); }
 
   function compose(o) {
-    if (compose.on) return; // (clicked twice: one draft)
+    var what = o.mode + ':' + o.replyTo;
+    if (o.mode && compose.on === what) return; // (clicked twice: one draft)
     var body = { attachments: [] };
     if (o.mode) { body.mode = o.mode; body.replyTo = o.replyTo; }
     if (o.to) body.to = o.to;
-    if (!o.mode && S.box !== 'all') body.accountId = S.box;
-    compose.on = true;
-    api('POST', 'drafts', body).then(function (r) { compose.on = false; editDraft(r.draft, o.text, true); }, function (e) { compose.on = false; fail(e); });
+    // a new mail is a draft once something is in it; for an answer the server fills in who gets it and the quote
+    if (!o.mode) {
+      var a = accountOf(S.box) || S.accounts[0];
+      if (!a) return;
+      editDraft({ id: null, accountId: a.id, to: (o.to || []).map(function (x) { return typeof x === 'string' ? { name: '', email: x } : x; }), cc: [], bcc: [], subject: '', html: '', attachments: [], warnings: [] }, o.text, true);
+      return;
+    }
+    compose.on = what;
+    api('POST', 'drafts', body).then(function (r) { if (compose.on === what) compose.on = null; editDraft(r.draft, o.text, true); }, function (e) { if (compose.on === what) compose.on = null; fail(e); });
   }
 
   function suggestBox(input) {
@@ -1429,16 +1451,17 @@
     var timer = null;
     input.addEventListener('input', function () {
       if (timer) clearTimeout(timer);
-      var parts = input.value.split(/[,;]/);
-      var q = parts[parts.length - 1].trim();
+      var parts = people(input.value);
+      var q = /[,;]\s*$/.test(input.value) ? '' : parts[parts.length - 1] || '';
       if (q.length < 2) { box.hidden = true; return; }
       timer = setTimeout(function () {
         api('GET', 'contacts', null, { q: q }).then(function (r) {
           clear(box);
           (r.items || []).forEach(function (c) {
             box.appendChild(h('button', { type: 'button', on: { click: function () {
-              parts[parts.length - 1] = ' ' + (c.name ? c.name + ' <' + c.email + '>' : c.email);
-              input.value = parts.join(',').replace(/^\s+/, '') + ', ';
+              parts[parts.length - 1] = personText(c);
+              input.value = parts.join(', ') + ', ';
+              input.dispatchEvent(new Event('input'));
               box.hidden = true;
               input.focus();
             } } }, (c.name ? c.name + ' · ' : '') + c.email));
@@ -1450,11 +1473,49 @@
     return box;
   }
 
+  /** Addresses as typed; `all`: also what is none yet (the server says so then), else only what can be kept. */
+  var MAIL_RE = /^[^\s@<>()"',;:\\[\]]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+$/; // (server/util.js)
+  function isMail(x) { var m = /<([^<>]*)>\s*$/.exec(x); return MAIL_RE.test((m ? m[1] : x).trim()); }
+  function peopleOf(text, all) {
+    return people(text).filter(function (x) { return all || isMail(x); }).map(function (x) {
+      var m = isMail(x) && /^(.*?)<([^<>]*)>\s*$/.exec(x);
+      return m ? { name: m[1].replace(/"/g, '').trim(), email: m[2].trim() } : x;
+    });
+  }
+  /** The rest: no address yet, kept as typed. */
+  function halfOf(text) { return people(text).filter(function (x) { return !isMail(x); }).join(', '); }
+  /** The text of a draft's HTML, in a document of its own: nothing in it is loaded or runs. */
+  function plainText(html) {
+    var lines = String(html || '').replace(/<br\b[^>]*>|<\/(?:p|div|li|blockquote|h[1-6]|tr)>/gi, '\n');
+    var doc = document.implementation && document.implementation.createHTMLDocument ? document.implementation.createHTMLDocument('') : null;
+    if (!doc) return lines.replace(/<[^>]*>/g, '').trim();
+    doc.body.innerHTML = lines;
+    return doc.body.textContent.replace(/\n{3,}/g, '\n\n').trim();
+  }
+  function draftKey() {
+    var out = '';
+    while (out.length < 32) out += Math.random().toString(36).slice(2);
+    return out.slice(0, 32);
+  }
+  var openDrafts = []; // the savers of the mails that are being written (one on top of another at most)
+  var hanging = [];
+  /** GC.unsaved while a saver hangs (not while somebody merely types). */
+  function hangs(saver, on) {
+    var was = hanging.length > 0;
+    hanging = hanging.filter(function (x) { return x !== saver; }).concat(on ? [saver] : []);
+    if (was === hanging.length > 0) return;
+    if (window.GC && typeof window.GC.unsaved === 'function') { try { window.GC.unsaved(hanging.length > 0); } catch (e) { /* an older GateControl */ } }
+  }
+  window.addEventListener('beforeunload', function () { openDrafts.forEach(function (x) { x.last(); }); });
+  window.addEventListener('pagehide', function () { openDrafts.forEach(function (x) { x.last(); }); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) openDrafts.forEach(function (x) { x.save(false).catch(function () {}); }); });
+
   function editDraft(d, text, fresh) {
     var from = h('select', { class: 'dp-input' }, S.accounts.map(function (a) { return h('option', { value: String(a.id), selected: a.id === d.accountId, text: accountLabel(a) }); }));
-    var to = h('input', { class: 'dp-input', type: 'text', value: peopleText(d.to), attrs: { autocomplete: 'off' } });
-    var cc = h('input', { class: 'dp-input', type: 'text', value: peopleText(d.cc), attrs: { autocomplete: 'off' } });
-    var bcc = h('input', { class: 'dp-input', type: 'text', value: peopleText(d.bcc), attrs: { autocomplete: 'off' } });
+    var line = function (k) { return [peopleText(d[k]), d.partial && d.partial[k]].filter(Boolean).join(', '); };
+    var to = h('input', { class: 'dp-input', type: 'text', value: line('to'), attrs: { autocomplete: 'off' } });
+    var cc = h('input', { class: 'dp-input', type: 'text', value: line('cc'), attrs: { autocomplete: 'off' } });
+    var bcc = h('input', { class: 'dp-input', type: 'text', value: line('bcc'), attrs: { autocomplete: 'off' } });
     var subject = h('input', { class: 'dp-input', type: 'text', value: d.subject || '' });
     var editor = h('div', { class: 'mp-editor', attrs: { contenteditable: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': T('p.text') } });
     editor.innerHTML = d.html || ''; // the person's own draft (the server keeps no script in it)
@@ -1465,17 +1526,21 @@
       sg.appendChild(document.createTextNode('-- '));
       acc.signature.split('\n').forEach(function (l) { sg.appendChild(document.createElement('br')); sg.appendChild(document.createTextNode(l)); });
       editor.insertBefore(sg, editor.firstChild);
-      editor.insertBefore(document.createElement('p'), editor.firstChild);
+      var top = document.createElement('p'); // (with a line of its own: an empty one has no height, and typing starts beside the signature)
+      top.appendChild(document.createElement('br'));
+      editor.insertBefore(top, editor.firstChild);
     }
     if (text) { var p = document.createElement('p'); p.textContent = text; editor.insertBefore(p, editor.firstChild); }
     var atts = h('div', { class: 'mp-atts' });
     var warns = h('div', { class: 'mp-warns' });
     var err = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
     var later = h('input', { class: 'dp-input', type: 'datetime-local', style: 'width:auto' });
+    var word = h('span', { class: 'mp-sub mp-dstate', attrs: { role: 'status' } });
     var current = d;
-    var fields = function (extra) {
-      return Object.assign({ accountId: Number(from.value), to: people(to.value), cc: people(cc.value), bcc: people(bcc.value), subject: subject.value, html: editor.innerHTML,
-        attachments: current.attachments.map(function (x) { return { id: x.id }; }) }, extra || {});
+    var strict = false; // sending: every address counts
+    var fields = function () {
+      return { accountId: Number(from.value), to: peopleOf(to.value, strict), cc: peopleOf(cc.value, strict), bcc: peopleOf(bcc.value, strict), subject: subject.value, html: editor.innerHTML,
+        partial: strict ? null : { to: halfOf(to.value), cc: halfOf(cc.value), bcc: halfOf(bcc.value) } };
     };
     var show = function (x) {
       current = x;
@@ -1484,15 +1549,83 @@
         atts.appendChild(h('div', { class: 'mp-att' }, [h('span', { class: 'mp-att-ic', text: t.as === 'link' ? 'LINK' : extOf(t.name) }),
           h('div', { class: 'mp-att-tx' }, [h('b', { text: t.name }), h('span', { class: 'mp-sub', text: t.as === 'link' ? T('p.as_link') : fmtSize(t.size) }), scanEl(t.scan)]),
           ibtn('close', T('p.remove'), function () {
-            current.attachments = current.attachments.filter(function (y) { return y.id !== t.id; });
-            save().then(show, function (e) { err.textContent = errText(e); });
+            saver.detach(t.id).catch(function () {});
           })]));
       });
       clear(warns);
-      (x.warnings || []).forEach(function (w) { warns.appendChild(h('p', { text: w.text })); });
+      (x.warnings || []).forEach(function (w) { if (w.kind !== 'partial_address') warns.appendChild(h('p', { text: w.text })); });
     };
-    var save = function (extra) { return api('PUT', 'drafts/' + current.id, fields(extra)).then(function (r) { return r.draft; }); };
-    var addFiles = function (list) { save({ attachments: fields().attachments.concat(list) }).then(show, function (e) { err.textContent = errText(e); }); };
+    var saver = window.MailDraft.draftSaver({
+      draft: d, api: api, fields: fields, key: draftKey, touched: !!text,
+      setTimeout: function (f, ms) { return setTimeout(f, ms); }, clearTimeout: function (x) { clearTimeout(x); },
+      shown: function (x) { show(x); }, unsaved: function (on) { hangs(saver, on); },
+      state: function (x) { word.textContent = T('p.draft_' + x); },
+      failed: function (e) { err.textContent = ['network', 'failed', 'offline', 'internal'].indexOf(e.code) >= 0 ? T('p.draft_failed') : errText(e); },
+      conflict: function (now, e) { conflicted(now, e); },
+    });
+    // a mail something is in already stays below this one
+    openDrafts = openDrafts.filter(function (x) { return x.touched(); });
+    var over = openDrafts.length > 0;
+    openDrafts.push(saver);
+    var done = false;
+    /** The draft there is, or may be (its answer was lost), is deleted → false when that did not work. */
+    var forget = function (x) {
+      var id = x.id ? Promise.resolve(x.id) : x.maybe ? api('POST', 'drafts', { clientKey: x.maybe }).then(function (r) { return r.draft.id; }) : Promise.resolve(null);
+      return id.then(function (n) { return n ? api('DELETE', 'drafts/' + n) : null; }).then(loadDrafts, function (e) { if (e.code !== 'not_found') toast(T('p.draft_not_deleted'), 'error'); });
+    };
+    var ended = function () {
+      done = true;
+      openDrafts = openDrafts.filter(function (x) { return x !== saver; });
+      hangs(saver, false);
+      closeWindow(mail);
+      loadDrafts();
+    };
+    /** Changed elsewhere (`now`: as it is there), or sent or deleted there: nothing is written over it until the person says what counts. */
+    var open = null; // the question nobody answered yet: nothing is saved until then, and it is there again when something has to be
+    var again = function (e) { if (e && e.held && open) conflicted(open.now, e); };
+    var conflicted = function (now, e) {
+      if (sending && e && e.code === 'not_waiting') return;
+      open = { now: now };
+      var other = now ? h('textarea', { class: 'dp-input', attrs: { rows: '6', readonly: true, 'aria-label': T('p.draft_conflict_title') } }) : null;
+      if (now) { other.value = (now.subject ? now.subject + '\n\n' : '') + plainText(now.html); }
+      var mine = function () { open = null; closeDialog(); err.textContent = ''; saver.mine(now).catch(function () {}); };
+      var alone = function () { open = null; closeDialog(); err.textContent = ''; var had = saver.files(); saver.mine(null).then(function () { toast(T(had ? 'p.draft_both_atts' : 'p.draft_both_done'), had ? 'warn' : undefined); }, function () {}); };
+      var theirs = function () {
+        closeDialog();
+        saver.drop();
+        ended();
+        if (now) editDraft(now);
+      };
+      dialog(T(now ? 'p.draft_conflict_title' : 'p.draft_gone_title'), [h('p', { class: 'dp-hint', text: T(now ? 'p.draft_conflict' : asked ? 'p.draft_sent_maybe' : 'p.draft_gone') }), other,
+        h('div', { class: 'dp-actions' }, [btn(T(now ? 'p.draft_theirs' : 'p.discard'), theirs, { danger: !now }), now ? btn(T('p.draft_mine'), mine) : null,
+          btn(T(now ? 'p.draft_both' : 'p.draft_keep'), alone, { primary: true })])],
+      { over: true });
+    };
+    var addFiles = function (list) { err.textContent = ''; saver.attach(list).catch(function () {}); };
+    /** Is there anything in it? (The signature is none, nor is a quote nobody wrote above.) */
+    var start = null;
+    var empty = function () { return !saver.files() && !to.value.trim() && !cc.value.trim() && !bcc.value.trim() && !subject.value.trim() && (editor.innerHTML === start || (!editor.textContent.trim() && !editor.querySelector('img'))); };
+    var closing = false;
+    /** The window is closed: what was written stays as a draft, nothing written leaves nothing behind. Not saved: it stays open and says so. */
+    var close = function () {
+      if (closing || sending) return false;
+      if (!saver.touched() || empty()) {
+        saver.drop().then(function (x) { if ((x.id || x.maybe) && (fresh || empty())) return forget(x); });
+        ended();
+        return false;
+      }
+      closing = true;
+      err.textContent = '';
+      saver.save(true).then(function () { closing = false; if (done) return; saver.drop(); ended(); toast(T('p.draft_saved')); }, function (e) { closing = false; again(e); });
+      return false;
+    };
+    var discard = function () {
+      var go = function () {
+        ended();
+        saver.drop().then(function (x) { if (x.id || x.maybe) return forget(x); });
+      };
+      if (!saver.touched() && fresh) go(); else ask(T('p.discard_draft'), T('p.discard_q'), go);
+    };
     var fileInput = $('mp-file');
     var onFiles = function () {
       var files = Array.prototype.slice.call(fileInput.files || []);
@@ -1503,19 +1636,35 @@
         .then(addFiles, function (e) { err.textContent = errText({ code: (e && ((e.data && e.data.code) || e.code)) || 'upload_failed' }); });
     };
     fileInput.onchange = onFiles;
+    var sending = false, asked = false; // asked: a send had no answer, the mail may have gone out
     var send = function (sendAt) {
+      if (sending || closing) return;
+      var half = [to, cc, bcc].map(function (x) { return halfOf(x.value); }).filter(Boolean).join(', ');
+      if (half) { err.textContent = T('p.no_address', { text: half }); return; }
+      sending = strict = true;
       err.textContent = '';
-      save().then(function (x) {
-        show(x);
-        return api('POST', 'drafts/' + x.id + '/send', sendAt ? { sendAt: sendAt } : {});
+      saver.save(true).then(function () {
+        var x = saver.at();
+        if (!x.id) throw codeErr('invalid');
+        return api('POST', 'drafts/' + x.id + '/send', Object.assign(x.rev ? { rev: x.rev } : {}, sendAt ? { sendAt: sendAt } : {}))
+          .then(null, function (e) { if (['network', 'failed', 'internal'].indexOf(e.code) >= 0) asked = true; throw e; });
       }).then(function (r) {
-        closeDialog();
+        saver.drop();
+        ended();
         if (sendAt) { toast(T('p.planned', { when: fmtFull(r.sendAt) })); reloadAll(); return; }
         snack(T('p.sending'), T('p.undo'), function () {
           api('POST', 'outbox/' + r.outboxId + '/cancel').then(function (c) { api('GET', 'drafts/' + c.draftId).then(function (g) { editDraft(g.draft); }, fail); }, fail);
         }, Math.max(1000, r.undoUntil - Date.now()));
         setTimeout(reloadAll, Math.max(1000, r.undoUntil - Date.now()) + 1500);
-      }, function (e) { err.textContent = errText(e); });
+      }, function (e) {
+        sending = strict = false;
+        // (sent the first time already, only the answer was lost)
+        if (e.code === 'not_waiting') { saver.drop(); ended(); toast(errText(e)); reloadAll(); return; }
+        if (e.code === 'conflict' && e.extra && e.extra.draft && !e.held) { conflicted(e.extra.draft, e); return; }
+        again(e);
+        if (e.code === 'not_found' && !open) { conflicted(null, e); return; }
+        if (!e.held && e.code !== 'not_found') err.textContent = errText(e);
+      });
     };
     show(d);
     var rows = [
@@ -1534,17 +1683,23 @@
             dialog(f.name, [h('p', { class: 'dp-hint', text: T('p.as_link_q') }), h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), btn(T('p.as_copy_do'), add('copy')), btn(T('p.as_link_do'), add('link'), { primary: true })])], { over: true });
           });
         }, { small: true, icon: 'drive' }) : null,
+        word,
       ]),
       warns, err,
       h('div', { class: 'dp-actions' }, [
-        btn(T('p.discard'), function () { api('DELETE', 'drafts/' + current.id).then(closeDialog, fail); }, { danger: true }),
+        btn(T('p.discard'), discard, { danger: true }),
         later,
         btn(T('p.send_later'), function () { var t = later.value ? new Date(later.value).getTime() : NaN; if (!isFinite(t)) { later.focus(); return; } send(t); }, { icon: 'clock' }),
-        btn(T('p.save_draft'), function () { save().then(function (x) { show(x); toast(T('p.draft_saved')); }, function (e) { err.textContent = errText(e); }); }),
+        btn(T('p.save_draft'), function () { err.textContent = ''; saver.save(true).then(function (x) { if (x) toast(T('p.draft_saved')); }, again); }),
         btn(T('p.send'), function () { send(null); }, { primary: true, icon: 'send' }),
       ]),
     ];
-    dialog(d.subject || T('p.new_mail'), rows, { wide: true });
+    [to, cc, bcc, subject, editor].forEach(function (x) { x.addEventListener('input', saver.changed); });
+    from.addEventListener('change', saver.changed);
+    start = editor.innerHTML;
+    if (text) saver.changed();
+    dialog(d.subject || T('p.new_mail'), rows, { wide: true, onClose: close, over: over });
+    var mail = win;
     (d.to && d.to.length ? editor : to).focus();
   }
 
@@ -1853,6 +2008,38 @@
       });
       el.appendChild(list);
     }, fail);
+  }
+
+  function showDrafts() {
+    S.view = 'drafts'; AI.end();
+    renderNav();
+    showPane('list');
+    renderDrafts();
+    loadDrafts();
+  }
+  function renderDrafts() {
+    var el = $('mp-list');
+    clear(el);
+    el.appendChild(h('div', { class: 'mp-head' }, [ibtn('menu', T('p.menu'), function () { showPane('nav'); }, 'mp-menu-btn'), h('div', { class: 'mp-head-tx' }, h('h2', { text: T('p.drafts') })),
+      btn(T('p.new_mail'), function () { compose({}); }, { icon: 'pen', primary: true, small: true })]));
+    var list = h('div', { class: 'mp-atts' });
+    var open = function (d) { return function () { api('GET', 'drafts/' + d.id).then(function (r) { editDraft(r.draft); }, function (e) { fail(e); loadDrafts(); }); }; };
+    S.drafts.forEach(function (d) {
+      var who = d.to.map(function (p) { return p.name || p.email; }).join(', ') + (d.toCount > d.to.length ? ' +' + (d.toCount - d.to.length) : '');
+      var a = S.accounts.length > 1 ? accountOf(d.accountId) : null;
+      var name = d.subject || T('p.no_subject');
+      list.appendChild(h('div', { class: 'mp-att mp-draft' }, [icon('pen'),
+        h('button', { type: 'button', class: 'mp-att-tx mp-draft-open', on: { click: open(d) } }, [h('b', { text: name }),
+          h('span', { class: 'mp-sub', text: [who ? T('p.to') + ': ' + who : null, d.snippet].filter(Boolean).join(' · ') }),
+          h('span', { class: 'mp-sub', text: [fmtTime(d.updatedAt), d.attachments ? T(d.attachments === 1 ? 'p.draft_att_1' : 'p.draft_att_n', { n: d.attachments }) : null, a ? accountLabel(a) : null].filter(Boolean).join(' · ') })]),
+        ibtn('trash', T('p.draft_delete') + ': ' + name, function () {
+          ask(T('p.draft_delete'), T('p.draft_delete_q', { subject: name }), function () {
+            api('DELETE', 'drafts/' + d.id).then(loadDrafts, function (e) { if (e.code !== 'not_found') fail(e); loadDrafts(); });
+          });
+        })]));
+    });
+    if (!S.drafts.length) list.appendChild(h('div', { class: 'mp-empty', text: T('p.empty') }));
+    el.appendChild(list);
   }
 
   function showOutbox() {

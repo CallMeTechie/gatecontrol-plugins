@@ -242,11 +242,24 @@ removed? }` since 1.8.0 once the attachment's copy was checked (see "Virus scan"
 |---|---|
 | `POST drafts` | `{ accountId, to, cc, bcc, subject, html, replyTo?: messageId, mode?: 'reply'\|'replyAll'\|'forward', attachments: [Att] }` → `{ draft }` |
 | `PUT drafts/<id>` | the same body (only what changes; `attachments` is the whole list — `{ id }` keeps one) → `{ draft }` |
+| `GET drafts` | since 1.26.0 (feature `drafts`): `{ items: [{ id, rev, accountId, to (≤ 3), toCount, subject, snippet, attachments: n, mode, updatedAt }] }`, last changed first, ≤ 200; not what waits in the outbox, nothing empty, no answer nobody wrote in |
 | `GET drafts/<id>` / `DELETE drafts/<id>` | `{ draft }` / `{ ok }` |
-| `POST drafts/<id>/send` | `{ sendAt? }` → `{ outboxId, undoUntil, sendAt }` |
+| `POST drafts/<id>/send` | `{ sendAt?, rev? }` → `{ outboxId, undoUntil, sendAt }` |
 | `POST outbox/<id>/cancel` | `{ draftId }` (waiting or failed) |
 | `GET outbox` | `{ items: [{ id, draftId, accountId, subject, sendAt, state: 'waiting'\|'sending'\|'failed', error? }] }` |
 | `GET contacts?q=` | `{ items: [{ name, email, source: 'person'\|'recent' }] }` (≤ 10) |
+
+**Since 1.26.0 a draft is never written over unseen.** All of this is optional; a body without it works as before. `draft` also has `rev`, `saveKey`,
+`mode`, `replyTo`, `updatedAt`; keys are made by the app (16–64 characters `A–Z a–z 0–9 _ -`, a new random one each time).
+- `rev` (`PUT`, `send`): the state the change was made on. Another one by now → 409 `conflict { draft }` with the draft as it is, nothing changed.
+- `saveKey` (`POST`, `PUT`): names this change; `draft.saveKey` is the last one. No answer came: read the draft, or try again — a `conflict` whose draft
+  has one's own `saveKey` is one's own change.
+- `after` (with `rev`, for a page that closes): the `saveKey` of the request still under way; this one may follow right behind it.
+- `clientKey` (`POST`): the new draft. Asked again it is the same draft (`existing: true`, unchanged unless `after` is its `saveKey`), never a second one.
+- `key` (an entry of `attachments`): the attachment. Sent again it is there once; `draft.attachments[].key`.
+- `partial` `{ to, cc, bcc }` (`POST`, `PUT`; in `draft`): what was typed there and is no address yet, as text. It goes nowhere; while there is some, `draft`
+  has the warning `partial_address`. Not sent: it stays as it is; `null`: gone.
+- A refused attachment of a `PUT`: recipients, subject and text are saved, the error has the new `rev`.
 
 `Att` = `{ mediaId, name? }` (uploaded by the device, `PUT …/media`; the person's own, unused) | `{ messageId,
 attachmentId }` | `{ driveNodeId, as: 'copy'|'link', expiresDays?, password? }` | `{ id }` (an attachment of this draft).

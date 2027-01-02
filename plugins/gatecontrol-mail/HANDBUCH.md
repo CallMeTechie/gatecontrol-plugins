@@ -1,4 +1,4 @@
-<!-- version: 1.25.2 -->
+<!-- version: 1.26.0 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,13 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.26.0
+
+- **Entwürfe in der Weboberfläche:** Was du in einer neuen Mail schreibst, speichert Mail kurz danach von selbst als Entwurf, auch wenn du das Fenster schließt. Unter „Entwürfe“ in der Leiste öffnest du ihn wieder, mit Anhängen und Absender.
+- **Lässt sich nicht speichern** (zum Beispiel ohne Verbindung): Das Fenster bleibt offen, und Mail versucht es weiter. Mit „Verwerfen“ kommst du trotzdem heraus.
+- **Auf zwei Geräten geöffnet:** Hat sich der Entwurf anderswo geändert, zeigt Mail dir den anderen Text und fragt, was bleiben soll. „Beide behalten“ macht aus deinem einen eigenen Entwurf.
+- **Löschen:** über den Papierkorb in der Liste oder „Verwerfen“, beides mit Rückfrage. Ein gelöschter Entwurf lässt sich nicht zurückholen.
 
 ## Neu in 1.25.2
 

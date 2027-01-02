@@ -126,6 +126,8 @@ async function features(gc, cfg, userId) {
   out.push('purge');
   // since 1.23.0: `job: true` with the changes of many mails (≤ 2000 ids), GET messages/jobs/<id>
   out.push('jobs');
+  // since 1.26.0: GET drafts (the list), `rev`, `saveKey`, `after` and `clientKey` of a draft
+  out.push('drafts');
   // since 1.9.0: free/busy and the planner, sharing GateControl calendars, resources; bookingRequests: the person decides
   // on the requests of a resource
   if (cfg.calendar.enabled && cfg.calendar.freeBusy) out.push('freeBusy');
@@ -240,6 +242,7 @@ async function route(gc, ctx, req, seg) {
     case 'cid': if (n === 3 && m === 'GET') return messages.cid(gc, ctx.userId, s1, s2); break;
     case 'drafts':
       if (n === 1 && m === 'POST') return compose.create(gc, ctx, b);
+      if (n === 1 && m === 'GET') return compose.list(gc, ctx);
       if (n === 2 && m === 'GET') return compose.get(gc, ctx, s1);
       if (n === 2 && m === 'PUT') return compose.update(gc, ctx, s1, b);
       if (n === 2 && m === 'DELETE') return compose.remove(gc, ctx, s1);

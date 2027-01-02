@@ -25,7 +25,7 @@ const FILES = {
   common: read('common.css'),
   portal: {
     css: read('portal.css'), html: read('portal.html'),
-    js: ['find.js', 'findai.js', 'searchai.js', 'pimlogic.js', 'foldertree.js', 'calendar.js', 'planner.js', 'contacts.js', 'portal.js'].map((f) => inlineScript(f, read(f))).join('\n'),
+    js: ['find.js', 'findai.js', 'searchai.js', 'pimlogic.js', 'foldertree.js', 'draftsaver.js', 'calendar.js', 'planner.js', 'contacts.js', 'portal.js'].map((f) => inlineScript(f, read(f))).join('\n'),
   },
   admin: { css: read('admin.css'), html: read('admin.html'), js: inlineScript('admin.js', read('admin.js')) },
 };

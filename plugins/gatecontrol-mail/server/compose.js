@@ -21,6 +21,7 @@ const storage = require('./storage');
 const scan = require('./scan');
 const originals = require('./originals');
 const { fail, posInt, people, parse, clip, line, esc, textHtml, htmlText } = require('./util');
+const { scrub } = require('./scrub'); // a draft's HTML is the person's own text and quotes: its pictures stay as they are
 
 const MEDIA_RE = /^[0-9a-f]{32}$/;
 
@@ -59,15 +60,6 @@ function quoteOf(lang, m, full, mode) {
       + `${esc(t(lang, 'compose.subject'))}: ${esc(m.subject)}<br>${esc(t(lang, 'compose.to'))}: ${esc(to)}</p>${body}`;
   }
   return `<p>${esc(t(lang, 'compose.wrote', { when, who: from }))}</p><blockquote>${body}</blockquote>`;
-}
-
-/** No script, frame, form or event handler in a draft's HTML (its pictures stay as they are — the mail needs them). */
-function scrub(html) {
-  return String(html || '')
-    .replace(/<(script|style|iframe|object|embed|form)\b[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<(script|iframe|object|embed|form|input|button|meta|link|base)\b[^>]*>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, '$1="#"');
 }
 
 /** The original's body for a quote: its external pictures as they were (the stored copy has gc-img:<n>). */
@@ -111,7 +103,7 @@ const blockedAtt = (x) => { const s = attScan(x); return !!(s && s.blocked && !(
 async function attsOf(gc, draftId) {
   return (await attRows(gc, draftId)).map((x) => ({
     id: x.id, name: x.name, size: x.size, mime: x.mime, as: x.as_link ? 'link' : 'copy', ...(x.as_link ? { url: x.url } : {}),
-    ...(attScan(x) ? { scan: attScan(x) } : {}),
+    ...(attScan(x) ? { scan: attScan(x) } : {}), ...(x.att_key ? { key: x.att_key } : {}),
   }));
 }
 
@@ -129,6 +121,8 @@ async function warnings(gc, lang, d, a) {
   const out = [];
   const atts = await store.all(gc, 'SELECT * FROM draft_atts WHERE draft_id = ?', [d.id]);
   if (!String(d.subject || '').trim()) out.push({ kind: 'no_subject', text: t(lang, 'warn.no_subject') });
+  const half = Object.values(parse(d.partial_json, {})).join(', ');
+  if (half) out.push({ kind: 'partial_address', text: t(lang, 'warn.partial_address', { text: half }) });
   if (atts.some((x) => x.has_password)) out.push({ kind: 'password', text: t(lang, 'warn.link_password') });
   else if (/\b(passwor[dt]|kennwort|pin)\s*[:=]\s*\S{3,}/i.test(htmlText(d.html || ''))) out.push({ kind: 'password', text: t(lang, 'warn.password') });
   if (atts.some((x) => x.auto_link)) out.push({ kind: 'too_large', text: t(lang, linksOnly(gc, a) ? 'warn.graph_links' : 'warn.too_large') });
@@ -143,10 +137,39 @@ async function warnings(gc, lang, d, a) {
 async function view(gc, lang, d) {
   const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [d.account_id]);
   return {
-    id: d.id, accountId: d.account_id, to: parse(d.to_json, []), cc: parse(d.cc_json, []), bcc: parse(d.bcc_json, []), subject: d.subject, html: d.html,
+    id: d.id, accountId: d.account_id, to: parse(d.to_json, []), cc: parse(d.cc_json, []), bcc: parse(d.bcc_json, []), subject: d.subject, html: scrub(d.html), // (also one saved by an older version)
     attachments: await attsOf(gc, d.id), warnings: a ? await warnings(gc, lang, d, a) : [],
+    partial: { to: '', cc: '', bcc: '', ...parse(d.partial_json, {}) },
+    rev: d.rev, saveKey: d.save_key || null, mode: d.mode || null, replyTo: d.reply_msg || null, updatedAt: d.updated_at,
   };
 }
+
+const KEY_RE = /^[A-Za-z0-9_-]{16,64}$/;
+/** A key an app made (`saveKey`, `clientKey`, `after`), or null. */
+function keyOf(v, field) {
+  if (v == null) return null;
+  if (typeof v !== 'string' || !KEY_RE.test(v)) throw fail('invalid', { field });
+  return v;
+}
+
+/** `partial`: what is no address yet, as typed → its column (nothing in it: null; not sent: as it was). */
+function partialOf(v, was) {
+  if (v === undefined) return was;
+  if (v !== null && typeof v !== 'object') throw fail('invalid', { field: 'partial' });
+  const out = {};
+  for (const k of ['to', 'cc', 'bcc']) {
+    const s = v && v[k];
+    if (s != null && (typeof s !== 'string' || s.length > 2000)) throw fail('invalid', { field: 'partial' });
+    if (s && line(s).trim()) out[k] = line(s).trim();
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : null;
+}
+
+/**
+ * Whether body `b` was made on the draft as it is: no `rev` (older apps: as before), its rev, or the one before it when the last
+ * change is the one the app still had under way (`after`: that one's saveKey).
+ */
+const follows = (d, b) => b.rev == null || b.rev === d.rev || (b.rev + 1 === d.rev && b.after != null && b.after === d.save_key);
 
 /** Add attachment `x` (one of the Att forms) to draft `d`. */
 async function addAtt(gc, ctx, d, a, x) {
@@ -160,15 +183,15 @@ async function addAtt(gc, ctx, d, a, x) {
     const sc = scan.norm(info.scan);
     if (sc && sc.blocked && sc.state !== 'pending') throw fail(sc.state === 'infected' ? 'infected' : 'scan_blocked', { name: x.name || info.name || null, finding: sc.finding });
     await gc.media.claim(x.mediaId);
-    await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    const row = await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [d.id, 'media', x.mediaId, clip(line(x.name || info.name || '') || 'Datei', 200), info.mime, info.bytes, ...scan.cols(sc)]);
-    return;
+    return row;
   }
   if (x.messageId != null) {
     const { m, t: att } = await messages.attachmentRow(gc, ctx.userId, x.messageId, x.attachmentId);
-    await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, src_message, src_att, src_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    const row = await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, src_message, src_att, src_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       [d.id, 'message', att.name, att.mime, att.size, m.id, att.id, originals.noteOf(m, att)]);
-    return;
+    return row;
   }
   if (x.driveNodeId != null) {
     const node = posInt(x.driveNodeId);
@@ -177,17 +200,17 @@ async function addAtt(gc, ctx, d, a, x) {
     if (as === 'link') {
       const days = x.expiresDays == null ? 14 : Number(x.expiresDays);
       const link = await drive.shareLink(gc, ctx.userId, node, days, x.password);
-      await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, as_link, url, drive_node, link_days, has_password) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
+      const row = await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, name, mime, size, as_link, url, drive_node, link_days, has_password) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
         [d.id, 'drive', clip(line(x.name || '') || link.name || 'Drive', 200), 'text/uri-list', 0, link.url, node, days, x.password ? 1 : 0]);
-      return;
+      return row;
     }
     const f = await drive.giveFile(gc, ctx.userId, node);
     await gc.media.claim(f.mediaId);
     // the hand-over kept the virus scan's state of the Drive file (Drive refuses a held-back one: quarantined, …)
     const fi = await gc.media.info(f.mediaId).catch(() => null);
-    await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, drive_node, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    const row = await store.add(gc, 'INSERT INTO draft_atts (draft_id, kind, media_id, name, mime, size, drive_node, scan_state, scan_blocked, scan_finding) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [d.id, 'drive', f.mediaId, f.name, f.mime, f.size, node, ...scan.cols(scan.norm(fi && fi.scan))]);
-    return;
+    return row;
   }
   if (x.id != null) return; // an attachment of this draft that stays (handled by the caller)
   throw fail('invalid', { field: 'attachments' });
@@ -213,6 +236,21 @@ async function fit(gc, ctx, d, a, staying = () => true) {
   if (!graphAcc && total * 1.37 > limit) throw fail('too_large', { max: limit });
 }
 
+// one request at a time per draft (and per draft to be made): files from Drive take a while, a second request must not add them again
+const turns = new Map();
+function inTurn(key, fn) {
+  const p = (turns.get(key) || Promise.resolve()).then(fn, fn);
+  const end = p.then(() => {}, () => {}).then(() => { if (turns.get(key) === end) turns.delete(key); });
+  turns.set(key, end);
+  return p;
+}
+
+/** The error for a draft somebody changed meanwhile: 409 conflict with the draft as it is, or not_found. */
+async function changed(gc, ctx, id) {
+  const now = await store.one(gc, 'SELECT * FROM drafts WHERE id = ? AND user_id = ?', [id, ctx.userId]);
+  return now ? fail('conflict', { draft: await view(gc, ctx.lang, now) }) : fail('not_found');
+}
+
 /** Fill a draft row from body `b` (POST and PUT). */
 async function fill(gc, ctx, d, b, creating) {
   const a = await accountOf(gc, ctx.userId, b.accountId != null ? b.accountId : d.account_id);
@@ -224,15 +262,24 @@ async function fill(gc, ctx, d, b, creating) {
   // the draft's HTML is the person's own text (and quotes of sanitized mail): scripts, frames and event handlers never stay
   const html = b.html !== undefined ? scrub(b.html) : d.html;
   const subject = b.subject !== undefined ? clip(line(b.subject), 500) : d.subject;
-  await store.run(gc, 'UPDATE drafts SET account_id = ?, to_json = ?, cc_json = ?, bcc_json = ?, subject = ?, html = ?, updated_at = ? WHERE id = ?',
-    [a.id, JSON.stringify(to), JSON.stringify(cc), JSON.stringify(bcc), subject, html, Date.now(), d.id]);
+  const partial = partialOf(b.partial, d.partial_json);
+  // one statement: of two changes made on the same rev only one goes in
+  const done = await store.run(gc, 'UPDATE drafts SET account_id = ?, to_json = ?, cc_json = ?, bcc_json = ?, subject = ?, html = ?, partial_json = ?, updated_at = ?, save_key = ?, rev = rev + ? WHERE id = ? AND (? IS NULL OR rev = ?)',
+    [a.id, JSON.stringify(to), JSON.stringify(cc), JSON.stringify(bcc), subject, html, partial, Date.now(), keyOf(b.saveKey, 'saveKey'), creating ? 0 : 1, d.id, b.rev == null && !creating ? null : d.rev, d.rev]);
+  if (!done.changes) throw await changed(gc, ctx, d.id);
   const before = new Set((await store.all(gc, 'SELECT id FROM draft_atts WHERE draft_id = ?', [d.id])).map((x) => x.id));
   let keep = null;
   try {
     if (b.attachments !== undefined) {
       if (!Array.isArray(b.attachments) || b.attachments.length > ATTS_MAX) throw fail('invalid', { field: 'attachments' });
       keep = new Set(b.attachments.filter((x) => x && x.id != null).map((x) => posInt(x.id)));
-      for (const x of b.attachments) await addAtt(gc, ctx, d, a, x);
+      for (const x of b.attachments) {
+        const key = x && x.id == null ? keyOf(x.key, 'attachments') : null;
+        const had = key && await store.one(gc, 'SELECT id FROM draft_atts WHERE draft_id = ? AND att_key = ?', [d.id, key]);
+        if (had) { keep.add(had.id); continue; } // (asked for again: its answer was lost)
+        const r = await addAtt(gc, ctx, d, a, x);
+        if (key && r) await store.run(gc, 'UPDATE draft_atts SET att_key = ? WHERE id = ?', [key, Number(r.lastInsertRowid)]);
+      }
     }
     // the size counts what stays
     const staying = keep ? (x) => !before.has(x.id) || keep.has(x.id) : () => true;
@@ -244,6 +291,8 @@ async function fill(gc, ctx, d, b, creating) {
       if (x.media_id && x.kind !== 'message') { try { await gc.media.delete(x.media_id); } catch { /* gone */ } }
       await store.run(gc, 'DELETE FROM draft_atts WHERE id = ?', [x.id]);
     }
+    // (the text is in: the app goes on from there)
+    if (!creating && e && e.extra !== undefined) e.extra = { ...e.extra, rev: (await store.one(gc, 'SELECT rev FROM drafts WHERE id = ?', [d.id]) || {}).rev };
     throw e;
   }
   if (keep && !creating) {
@@ -258,7 +307,22 @@ async function fill(gc, ctx, d, b, creating) {
 
 /** POST drafts { accountId, to, cc, bcc, subject, html, replyTo?, mode?, attachments } → { draft } */
 async function create(gc, ctx, b) {
+  const key = b && typeof b === 'object' ? keyOf(b.clientKey, 'clientKey') : null;
+  return key ? inTurn(`c${ctx.userId}:${key}`, () => make(gc, ctx, b)) : make(gc, ctx, b);
+}
+
+async function make(gc, ctx, b) {
   const body = b && typeof b === 'object' ? { ...b } : {};
+  const clientKey = keyOf(body.clientKey, 'clientKey');
+  // asked again (the answer was lost): the draft is there already. What a page sends right behind its first request goes in
+  const twice = async () => {
+    const d = clientKey && await store.one(gc, 'SELECT * FROM drafts WHERE user_id = ? AND client_key = ?', [ctx.userId, clientKey]);
+    if (!d) return null;
+    if (body.after != null && body.after === d.save_key) return { ...(await update(gc, ctx, d.id, { ...body, rev: d.rev })), existing: true };
+    return { draft: await view(gc, ctx.lang, d), existing: true };
+  };
+  const there = await twice();
+  if (there) return there;
   let original = null;
   const mode = body.mode == null ? null : String(body.mode);
   if (mode && !['reply', 'replyAll', 'forward'].includes(mode)) throw fail('invalid', { field: 'mode' });
@@ -273,6 +337,7 @@ async function create(gc, ctx, b) {
     body.accountId = first.id;
   }
   const a = await accountOf(gc, ctx.userId, body.accountId);
+  const filled = body.html === undefined; // an answer with a text of its own is no mere template (rev 1: GET drafts leaves those out)
   if (original && mode) {
     await messages.full(gc, original); // the body from the server when it is not here
     const full = await originalBody(gc, original);
@@ -299,8 +364,15 @@ async function create(gc, ctx, b) {
   }
   const now = Date.now();
   const refs = original ? [...String(original.refs || '').split(/\s+/).filter(Boolean), original.message_id].filter(Boolean).slice(-20).join(' ') : null;
-  const r = await store.add(gc, 'INSERT INTO drafts (user_id, account_id, subject, html, reply_msg, reply_ref, mode, in_reply_to, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [ctx.userId, a.id, '', '', original ? original.id : null, original ? originals.noteOf(original) : null, mode, original && mode !== 'forward' ? original.message_id : null, mode !== 'forward' ? refs : null, now, now]);
+  let r;
+  try {
+    r = await store.add(gc, 'INSERT INTO drafts (rev, client_key, save_key, user_id, account_id, subject, html, reply_msg, reply_ref, mode, in_reply_to, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [mode && !filled ? 2 : 1, clientKey, keyOf(body.saveKey, 'saveKey'), ctx.userId, a.id, '', '', original ? original.id : null, original ? originals.noteOf(original) : null, mode, original && mode !== 'forward' ? original.message_id : null, mode !== 'forward' ? refs : null, now, now]);
+  } catch (e) {
+    const d = await twice(); // (both at once)
+    if (d) return d;
+    throw e;
+  }
   const d = await store.one(gc, 'SELECT * FROM drafts WHERE id = ?', [Number(r.lastInsertRowid)]);
   try {
     return { draft: await view(gc, ctx.lang, await fill(gc, ctx, d, body, true)) };
@@ -311,13 +383,54 @@ async function create(gc, ctx, b) {
 }
 
 /** PUT drafts/<id> */
-async function update(gc, ctx, id, b) {
+function update(gc, ctx, id, b) { return inTurn('d' + Number(id), () => change(gc, ctx, id, b)); }
+async function change(gc, ctx, id, b) {
   const d = await own(gc, ctx.userId, id);
   if (await store.one(gc, "SELECT 1 AS x FROM outbox WHERE draft_id = ? AND state IN ('waiting', 'sending')", [d.id])) throw fail('not_waiting');
-  return { draft: await view(gc, ctx.lang, await fill(gc, ctx, d, b && typeof b === 'object' ? b : {}, false)) };
+  const body = b && typeof b === 'object' ? b : {};
+  if (body.rev != null && !posInt(body.rev)) throw fail('invalid', { field: 'rev' });
+  if (!follows(d, body)) throw await changed(gc, ctx, d.id);
+  return { draft: await view(gc, ctx.lang, await fill(gc, ctx, d, body, false)) };
 }
 
-async function get(gc, ctx, id) {
+const LIST_MAX = 200;
+const HEAD = 6000; // characters of the HTML looked at for the line in the list
+
+/** Is the text only what an app puts there by itself: nothing, or the account's signature? */
+function onlySignature(text, signature) {
+  const flat = (s) => String(s || '').replace(/^\s*--\s*/, '').replace(/\s+/g, ' ').trim();
+  const s = flat(text);
+  return s === '' || s === flat(signature);
+}
+
+/**
+ * GET drafts → { items: [{ id, rev, accountId, to (≤ 3), toCount, subject, snippet (≤ 160), attachments (how many), mode, updatedAt }] }, the last
+ * changed first (≤ 200): the person's own, of accounts they have. Not listed: what waits in the outbox (GET outbox), a draft
+ * without any content, and an answer the server filled in that nobody wrote in.
+ */
+async function list(gc, ctx) {
+  const rows = await store.all(gc, `SELECT d.id, d.rev, d.account_id, d.to_json, d.cc_json, d.bcc_json, d.partial_json, d.subject, substr(d.html, 1, ${HEAD}) AS head, length(d.html) AS size, d.mode, d.updated_at,
+      a.signature, (SELECT COUNT(*) FROM draft_atts x WHERE x.draft_id = d.id) AS atts
+    FROM drafts d JOIN accounts a ON a.id = d.account_id AND a.user_id = d.user_id
+    WHERE d.user_id = ? AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id) AND NOT (d.mode IS NOT NULL AND d.rev = 1)
+    ORDER BY d.updated_at DESC, d.id DESC LIMIT ${LIST_MAX * 2}`, [ctx.userId]);
+  const items = [];
+  for (const d of rows) {
+    if (items.length >= LIST_MAX) break;
+    const to = [...parse(d.to_json, []), ...parse(d.cc_json, []), ...parse(d.bcc_json, [])];
+    const text = htmlText(d.head);
+    if (!to.length && !d.partial_json && !d.subject && !d.atts && d.size <= HEAD && !/<img\b/i.test(d.head) && onlySignature(text, d.signature)) continue;
+    items.push({
+      id: d.id, rev: d.rev, accountId: d.account_id, to: to.slice(0, 3), toCount: to.length, subject: d.subject, snippet: clip(onlySignature(text, d.signature) ? '' : text.replace(/\s+/g, ' ').trim(), 160),
+      attachments: d.atts, mode: d.mode || null, updatedAt: d.updated_at,
+    });
+  }
+  return { items };
+}
+
+/** (In turn: never half a change, the text already in and its files still on the way.) */
+function get(gc, ctx, id) { return inTurn('d' + Number(id), () => getNow(gc, ctx, id)); }
+async function getNow(gc, ctx, id) {
   return { draft: await view(gc, ctx.lang, await own(gc, ctx.userId, id)) };
 }
 
@@ -330,7 +443,8 @@ async function drop(gc, id) {
   await store.run(gc, 'DELETE FROM drafts WHERE id = ?', [id]);
 }
 
-async function remove(gc, ctx, id) {
+function remove(gc, ctx, id) { return inTurn('d' + Number(id), () => removeNow(gc, ctx, id)); }
+async function removeNow(gc, ctx, id) {
   const d = await own(gc, ctx.userId, id);
   await store.run(gc, "DELETE FROM outbox WHERE draft_id = ? AND state IN ('waiting', 'failed')", [d.id]);
   await drop(gc, d.id);
@@ -340,8 +454,11 @@ async function remove(gc, ctx, id) {
 // ─── the outbox ─────────────────────────────────
 
 /** POST drafts/<id>/send { sendAt? } → { outboxId, undoUntil, sendAt } */
-async function send(gc, ctx, id, b) {
+function send(gc, ctx, id, b) { return inTurn('d' + Number(id), () => sendNow(gc, ctx, id, b)); }
+async function sendNow(gc, ctx, id, b) {
   const d = await own(gc, ctx.userId, id);
+  // 1.26.0: `rev` says which state the person saw: another one does not go out unseen
+  if (b && b.rev != null && b.rev !== d.rev) throw await changed(gc, ctx, d.id);
   const to = [...parse(d.to_json, []), ...parse(d.cc_json, []), ...parse(d.bcc_json, [])];
   if (!to.length) throw fail('invalid', { field: 'to' });
   const now = Date.now();
@@ -636,4 +753,4 @@ async function serviceDraft(gc, user, payload) {
   }
 }
 
-module.exports = { create, update, get, remove, send, cancel, outbox, due, sendOne, contacts, serviceDraft, stop, prefixed };
+module.exports = { create, update, get, list, remove, send, cancel, outbox, due, sendOne, contacts, serviceDraft, stop, prefixed };
