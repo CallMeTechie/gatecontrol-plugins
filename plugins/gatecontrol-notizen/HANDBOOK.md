@@ -1,5 +1,10 @@
-<!-- version: 1.9.7 -->
+<!-- version: 1.9.8 -->
 # Notes & Tasks
+
+## New in 1.9.8
+
+- Unsaved text of a note in a vault notebook stays there even after a quick double click. Once a note or a notebook is deleted, the page no
+  longer asks about it when you leave.
 
 ## New in 1.9.7
 

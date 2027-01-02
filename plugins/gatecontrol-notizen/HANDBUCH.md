@@ -1,5 +1,10 @@
-<!-- version: 1.9.7 -->
+<!-- version: 1.9.8 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.8
+
+- Nicht gespeicherter Text einer Tresor-Notiz bleibt auch bei einem schnellen Doppelklick da. Nach dem Löschen einer Notiz oder eines
+  Notizbuchs fragt die Seite beim Verlassen nicht mehr danach.
 
 ## Neu in 1.9.7
 

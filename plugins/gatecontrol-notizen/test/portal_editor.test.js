@@ -57,6 +57,7 @@ async function page(vault, fn, slower = 1) {
         if (patch) { net.patches++; net.busy++; net.most = Math.max(net.most, net.busy); }
         try {
           if (how) await how('before');
+          if (method === 'GET' && /^notes\/\d+$/.test(pth) && net.look) await net.look();
           const r = await h.host.request({ method, path: pth, body: body === undefined ? null : body, query: Object.fromEntries(new URLSearchParams(qs || '')), user: { ...ANNA, portal: true, loggedIn: true }, lang: 'de' });
           if (how) await how('after');
           if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
@@ -88,7 +89,7 @@ async function page(vault, fn, slower = 1) {
     const leave = async () => { button(/^Abbrechen$/).click(); await until('left', () => !ta()); };
     const type = (node, v) => { node.value = v; node.dispatchEvent({ type: 'input', target: node }); };
     const has = (body, t2) => until(`"${body}"${t2 ? ` / "${t2}"` : ''} saved`, async () => { const x = await read(note); return x.body === body && (!t2 || x.title === t2); });
-    await fn({ net, ta, title, type, has, read: () => read(note), write: (t2, b) => write(note, t2, b), button, card, edit, all, f, leave, told, later: pause });
+    await fn({ net, ta, title, type, has, read: () => read(note), write: (t2, b) => write(note, t2, b), button, card, edit, all, f, leave, told, later: pause, h, note });
   } finally { if (f) f.stop(); await h.close(); }
 }
 const gone = () => Object.assign(new Error('network'), { code: 'network', status: 0 });
@@ -310,6 +311,71 @@ for (const vault of [false, true]) {
       await pause(150);
       assert.equal((await read()).body, 'Anfang');
       assert.equal(said(all, /nicht gespeichert:/), false);
+    }));
+
+    test('a draft, and the note clicked twice: the editor shows the draft, and it is saved', () => page(vault, async ({ net, ta, type, has, all, told, card }) => {
+      net.how = async (when) => { if (when === 'before') throw gone(); };
+      type(ta(), 'Mein Entwurf');
+      card('Zwei').click();
+      await until('a draft', () => said(all, /nicht gespeichert:/));
+      await pause(60);
+      const c = card('Eins');
+      c.click();
+      c.click();
+      await until('the draft in the editor', () => ta() && ta().value === 'Mein Entwurf');
+      await pause(60);
+      assert.equal(ta().value, 'Mein Entwurf');
+      net.how = null;
+      await has('Mein Entwurf');
+      await until('no more', () => told.at(-1) === false);
+      assert.equal(ta().value, 'Mein Entwurf');
+    }));
+
+    test('a draft, and the note is deleted elsewhere: said when it is opened, nothing is asked about any more', () => page(vault, async ({ net, ta, type, all, told, card, h, note }) => {
+      net.how = async () => { throw gone(); };
+      type(ta(), 'Mein Entwurf');
+      card('Zwei').click();
+      await until('a draft', () => said(all, /nicht gespeichert:/));
+      assert.equal(told.at(-1), true);
+      await h.ok(ANNA, 'DELETE', 'notes/' + note.id);
+      card('Eins').click();
+      await until('said', () => said(all, /letzte Änderung an der Notiz wurde nicht gespeichert/));
+      assert.equal(told.at(-1), false);
+    }));
+
+    test('pinned again and again just then, or not to be looked at: no change of somebody else, saved in the end', () => page(vault, async ({ net, ta, type, has, all, h, note, told }) => {
+      const others = () => said(all, /^Jemand anderes/);
+      let n = 0;
+      net.how = async (when) => { if (when === 'before' && n++ < 3) await h.ok(ANNA, 'PATCH', 'notes/' + note.id, { pinned: n !== 2 }); };
+      type(ta(), 'Eins angeheftet');
+      await has('Eins angeheftet');
+      assert.deepEqual([net.patches, others()], [4, false]);
+      n = 1; // (one more change beside it: no longer pinned)
+      let looks = 0;
+      net.look = async () => { if (looks++ < 1) throw gone(); };
+      type(ta(), 'Nachsehen scheitert');
+      await until('tried', () => looks === 1);
+      await until('asked about', () => told.at(-1) === true);
+      assert.equal(others(), false);
+      await has('Nachsehen scheitert');
+      await until('no more', () => told.at(-1) === false);
+    }));
+
+    if (vault) test('a draft, and its notebook deleted: nothing is asked about; brought back, it is again', () => page(true, async ({ net, ta, type, all, told, card, button, f }) => {
+      net.how = async () => { throw gone(); };
+      type(ta(), 'Mein Entwurf');
+      card('Zwei').click();
+      await until('a draft', () => said(all, /nicht gespeichert:/));
+      assert.equal(told.at(-1), true);
+      all().find((x) => x.localName === 'button' && /Privates/.test(x.getAttribute('aria-label') || '') && x.getAttribute('aria-haspopup')).click();
+      (await until('the menu', () => button(/^Notizbuch löschen …$/))).click();
+      const dlg = f.document.getElementById('na-dialog');
+      type(await until('the name asked', () => dlg.all().find((x) => x.localName === 'input')), 'Privates');
+      dlg.all().find((x) => x.localName === 'button' && textOf(x).trim() === 'Löschen').click();
+      (await until('deleted', () => button(/^Rückgängig$/)));
+      assert.equal(told.at(-1), false);
+      button(/^Rückgängig$/).click();
+      await until('brought back', () => told.at(-1) === true);
     }));
 
     test('left while the note is gone by now: said, no draft nobody can open', () => page(vault, async ({ net, ta, type, all, told, card }) => {
