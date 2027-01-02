@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {} }, editing: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, drafts: {}, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -271,6 +271,7 @@
     // 1.1 pages of the menu's foot are part of „Einstellungen“ now
     if (view.kind === 'sources' || view.kind === 'import') view = { kind: 'settings' };
     closePop();
+    leaveEditor();
     S.view = view;
     S.detail = null;
     S.editing = false;
@@ -1330,21 +1331,26 @@
   // ── details ──────────────────────────────────────────────
 
   function openDetail(x) {
+    leaveEditor();
     S.detail = { uid: x.uid, type: x.type, id: x.id };
     S.editing = false;
     setPane('detail');
     renderMain();
     reloadDetail();
   }
-  function closeDetail() { S.detail = null; S.editing = false; setPane('list'); renderSide(); renderMain(); }
+  function closeDetail() { leaveEditor(); S.detail = null; S.editing = false; setPane('list'); renderSide(); renderMain(); }
   function reloadDetail() {
     var d = S.detail;
     if (!d) return renderSide();
+    // just left with something typed: shown again once that is saved (or kept as a draft)
+    if (d.type === 'note' && S.leaving[d.id]) return S.leaving[d.id].then(function () { if (S.detail === d) return reloadDetail(); });
     var p = d.type === 'task' ? api('GET', 'tasks/' + d.id) : d.type === 'source' ? api('GET', 'items/' + d.id) : api('GET', 'notes/' + d.id);
     return p.then(function (r) { S.detailData = r; renderSide(); }, function (e) { if (e.code === 'not_found') { S.detail = null; renderSide(); } else fail(e); });
   }
   function renderSide() {
     var side = document.getElementById('na-side');
+    // the note is being written: the editor stays as it is, whatever came in beside it (pinned, a file added, loaded again)
+    if (S.editing && S.editor && S.detail && S.detail.type === 'note' && S.detail.id === S.editor.id) return;
     clear(side);
     var wide = S.view.kind === 'settings';
     app().classList.toggle('no-side', wide);
@@ -2030,6 +2036,7 @@
     api('POST', 'notes', { notebookId: nb ? nb.id : null, area: S.area, title: '', body: '' }).then(function (r) { soon(); openNote(r.note.id, true); }, fail);
   }
   function openNote(id, edit) {
+    leaveEditor();
     S.detail = { uid: 'n:' + id, type: 'note', id: id };
     S.editing = !!edit;
     setPane('detail');
@@ -2037,6 +2044,7 @@
   }
   /** The text of a note, its toolbar, its check boxes (a line → a task), attachments, pin, colour, move. */
   function noteDetail(n) {
+    if (S.drafts[n.id]) S.editing = true; // typed here and not saved yet
     var card = h('div', { class: 'na-card' });
     card.appendChild(closeRow());
     var nb = notebookOf(n.notebookId);
@@ -2129,6 +2137,132 @@
     node.appendChild(tpl.content);
   }
 
+  /** `p`, or an error 'timeout' after `ms`: an answer that never comes holds nothing up. */
+  function within(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var t = setTimeout(function () { reject(codeErr('timeout')); }, ms);
+      p.then(function (x) { clearTimeout(t); resolve(x); }, function (e) { clearTimeout(t); reject(e); });
+    });
+  }
+  /**
+   * What is typed into the editor of note `n` → the server: one request at a time, always with the note's rev. A request that
+   * fails is made again by itself; where the answer was lost the note is looked at — our own text there is no conflict.
+   * read() → { title, body }; said(text) shows an error ('': none). `draft`: typed before and not saved (S.drafts).
+   */
+  function noteSaver(n, vaultNb, pt, draft, read, said) {
+    var rev = draft ? draft.rev : n.rev;
+    var unsure = draft ? draft.unsure : []; // sent, no answer: it may be there
+    var saved = draft ? draft.saved : raw({ title: pt.title || '', body: pt.body || '' });
+    var known = draft ? draft.known : kept({ title: pt.title || '', body: pt.body || '' });
+    var over = false;
+    var running = null;
+    var ready = null;   // { raw, body }: a Tresor note's text, encrypted in time for last()
+    var timer = null;
+    var sealer = null;
+    function raw(v) { return JSON.stringify([v.title, v.body]); }
+    // as the server keeps it (server/util.js line, text)
+    function kept(v) { return JSON.stringify([String(v.title || '').replace(/\s+/g, ' ').trim(), String(v.body || '').replace(/\r\n?/g, '\n')]); }
+    function seal(v) { return vaultNb ? sealVaultNote(vaultNb, n, v.title, v.body) : Promise.resolve({ title: v.title, body: v.body }); }
+    function there() {
+      return api('GET', 'notes/' + n.id).then(function (r) {
+        var x = r.note || r;
+        return (vaultNb ? decryptNote(vaultNb, x) : Promise.resolve({ title: x.title, body: x.body })).then(function (p) { return { rev: x.rev, text: kept(p) }; });
+      });
+    }
+    function send(v, sealed, again) {
+      return sealed.then(function (body) {
+        body.rev = rev;
+        return within(api('PATCH', 'notes/' + n.id, body), 30000);
+      }).then(function (r) { rev = (r.note || r).rev; saved = raw(v); known = kept(v); unsure = []; }, function (e) {
+        if (e && e.code === 'conflict' && !again) {
+          return there().then(function (x) {
+            // the text there is the one we know (only pinned, coloured, moved …), or our own whose answer was lost
+            if (x.text !== known && unsure.indexOf(x.text) < 0) throw e;
+            rev = x.rev;
+            return send(v, sealed, true);
+          }, function () { throw e; });
+        }
+        if (!e || e.code !== 'conflict') unsure.push(kept(v));
+        throw e;
+      });
+    }
+    function one(v, sealed) {
+      var p = send(v, sealed).then(function () { running = null; }, function (e) { running = null; throw e; });
+      running = p;
+      return p;
+    }
+    function free() { return running ? running.then(function () {}, function () {}).then(free) : Promise.resolve(); }
+    /** `all`: until nothing typed is left. */
+    function save(all) {
+      clearTimeout(timer);
+      return free().then(function () {
+        if (over) return null; // (cancelled while this one waited)
+        if (running) return save(all);
+        var v = read();
+        if (raw(v) === saved) return null;
+        return one(v, seal(v)).then(function () {
+          said('');
+          soon();
+          return all ? save(true) : null;
+        }, function (e) {
+          said(e && e.code === 'conflict' ? T('err.note_conflict') : errText(e));
+          // (not again by itself where a second try cannot end otherwise)
+          if (S.editor === self && !(e && ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked'].indexOf(e.code) >= 0)) later(5000);
+          throw e;
+        });
+      });
+    }
+    function later(ms) { clearTimeout(timer); if (over) return; timer = setTimeout(function () { save(false).catch(function () {}); }, ms || 2500); }
+    var self = {
+      id: n.id,
+      save: save,
+      later: function () {
+        later();
+        if (!vaultNb) return;
+        clearTimeout(sealer);
+        sealer = setTimeout(function () {
+          var v = read();
+          seal(v).then(function (body) { ready = { raw: raw(v), body: body }; }, function () {});
+        }, 250);
+      },
+      /**
+       * The page may be gone in a moment (reloaded, closed): what is typed goes out at once, without waiting for an answer —
+       * not beside a request under way: which rev holds after it is not known, and a change of somebody else weighs more.
+       */
+      last: function () {
+        var v = read();
+        if (running || raw(v) === saved) return;
+        var at = rev;
+        var go = function (body) { return api('PATCH', 'notes/' + n.id, Object.assign({}, body, { rev: at })); };
+        unsure.push(kept(v));
+        (ready && ready.raw === raw(v) ? go(ready.body) : seal(v).then(go)).catch(function () {});
+        later(1000); // (the page stayed)
+      },
+      /** Cancelled: what is not sent yet is not wanted. */
+      drop: function () { over = true; clearTimeout(timer); return free(); },
+      /** The note is left: what is typed is sealed at once (a Tresor may lock now) and sent; not saved: said, and kept as a draft. */
+      leave: function () {
+        over = true;
+        clearTimeout(timer);
+        var v = read();
+        if (raw(v) === saved && !running) return;
+        var sealed = seal(v);
+        sealed.catch(function () {});
+        var locks = S.vault.locks;
+        var go = function () { return free().then(function () { return running ? go() : raw(v) === saved ? null : one(v, sealed); }); };
+        var p = go().then(soon, function (e) {
+          var open = !vaultNb || S.vault.locks === locks;
+          if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb };
+          toast(T(open ? 'p.note_draft' : 'p.note_lost', { why: e && e.code === 'conflict' ? T('err.conflict') : errText(e) }), 'error');
+        }).then(function () { if (S.leaving[n.id] === p) delete S.leaving[n.id]; });
+        S.leaving[n.id] = p;
+      },
+    };
+    return self;
+  }
+  window.addEventListener('beforeunload', function () { if (S.editor) S.editor.last(); });
+  function leaveEditor() { var e = S.editor; S.editor = null; if (e) e.leave(); }
+
   function editNote(holder, n, pt, vaultNb) {
     var title = h('input', { class: 'dp-input', type: 'text', value: pt.title || '', attrs: { placeholder: T('p.title_field'), 'aria-label': T('p.title_field'), maxlength: '300' } });
     var ta = h('textarea', { class: 'dp-input na-editor', attrs: { 'aria-label': T('p.text'), placeholder: T('p.text_ph'), spellcheck: 'true' } });
@@ -2138,12 +2272,14 @@
       var sel = ta.value.slice(s, e) || ph || '';
       ta.setRangeText(before + sel + (after || ''), s, e, 'end');
       ta.focus();
+      saver.later();
     }
     function prefix(p) {
       var s = ta.selectionStart;
       var start = ta.value.lastIndexOf('\n', s - 1) + 1;
       ta.setRangeText(p, start, start, 'end');
       ta.focus();
+      saver.later();
     }
     var tools = h('div', { class: 'na-tools', role: 'toolbar', attrs: { 'aria-label': T('p.format') } }, [
       h('button', { type: 'button', text: 'H', title: T('f.heading'), on: { click: function () { prefix('## '); } } }),
@@ -2163,22 +2299,24 @@
       } } }),
     ]);
     var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
-    function save(close) {
-      var p = vaultNb ? saveVaultNote(vaultNb, n, title.value, ta.value) : api('PATCH', 'notes/' + n.id, { title: title.value, body: ta.value, rev: n.rev });
-      return p.then(function (r) {
-        if (close) { S.editing = false; reloadDetail(); } else if (r && r.note) n.rev = r.note.rev;
-        soon();
-      }, function (e) { errBox.textContent = e.code === 'conflict' ? T('err.note_conflict') : errText(e); });
+    var draft = S.drafts[n.id];
+    delete S.drafts[n.id];
+    if (draft) { title.value = draft.title; ta.value = draft.body; }
+    var saver = noteSaver(n, vaultNb, pt, draft, function () { return { title: title.value, body: ta.value }; }, function (text) { errBox.textContent = text; });
+    S.editor = saver;
+    if (draft) saver.later();
+    function finish() {
+      saver.save(true).then(function () { if (S.editor !== saver) return; S.editor = null; S.editing = false; reloadDetail(); }, function () {});
     }
-    var timer = null;
-    ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { save(false); }, 2500); });
-    ta.addEventListener('keydown', function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); clearTimeout(timer); save(true); } });
+    var typed = function () { if (vaultNb) touchVault(); saver.later(); };
+    var keys = function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); finish(); } };
+    [title, ta].forEach(function (x) { x.addEventListener('input', typed); x.addEventListener('keydown', keys); });
     holder.appendChild(title);
     holder.appendChild(tools);
     holder.appendChild(ta);
     holder.appendChild(h('p', { class: 'dp-hint', text: T('p.md_hint') }));
     holder.appendChild(errBox);
-    holder.appendChild(h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), function () { clearTimeout(timer); S.editing = false; reloadDetail(); }), btn(T('p.done'), function () { clearTimeout(timer); save(true); }, { primary: true, icon: 'check' })]));
+    holder.appendChild(h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), function () { S.editor = null; S.editing = false; title.disabled = ta.disabled = true; saver.drop().then(reloadDetail); }), btn(T('p.done'), finish, { primary: true, icon: 'check' })]));
     setTimeout(function () { (pt.title ? ta : title).focus(); }, 0);
   }
 
@@ -2236,18 +2374,29 @@
     return T('p.device_portal', { browser: b });
   }
   /** The keys of a Tresor for this browser → 'approved' (keys kept), 'pending', 'none', 'unsupported'. */
-  function vaultReady(nb) {
+  function vaultReady(nb, byPerson) {
     var v = nb.vault;
     if (S.vault.keys[v.id]) return Promise.resolve('approved');
+    // after a lock nothing opens by itself (the page redraws, something changed elsewhere): only "Öffnen" does
+    if (byPerson) S.vault.opened[v.id] = true;
+    var asks = !byPerson && S.vault.shut && !S.vault.opened[v.id];
+    if (asks && (S.vault.state[v.id] || 'locked') === 'locked') return Promise.resolve('locked');
+    return vaultState(v, asks).then(function (s) { S.vault.state[v.id] = s === 'approved' ? 'locked' : s; return s; });
+  }
+  /** `only`: is it approved by now? Without opening it → 'locked'. */
+  function vaultState(v, only) {
+    var locks = S.vault.locks;
     return vaultSupported().then(function (ok) {
       if (!ok) return 'unsupported';
       return device().then(function (d) {
         return api('GET', 'vaults/' + v.id + '/keys', null, { deviceId: d.id }).then(function (r) {
           if (r.state !== 'approved') return r.state;
+          if (only) return 'locked';
           var m = new Map();
           var chain = Promise.resolve();
           (r.keys || []).forEach(function (k) { chain = chain.then(function () { return VC.unwrapKey(k.wrap, d.privateKey, d.publicRaw, v.id, k.keyVersion).then(function (tk) { m.set(k.keyVersion, tk); }); }); });
           return chain.then(function () {
+            if (S.vault.locks !== locks) { m.forEach(function (tk) { VC.wipe(tk); }); return 'locked'; } // (locked meanwhile: it stays closed)
             S.vault.keys[v.id] = m;
             return VC.decryptName(m, v.id, v.nameCipher).then(function (name) { S.vault.names[v.id] = name; renderNav(); }, function () {}).then(function () { touchVault(); return 'approved'; });
           });
@@ -2258,6 +2407,11 @@
   var lockTimer = null;
   function touchVault() { clearTimeout(lockTimer); lockTimer = setTimeout(function () { lockAll(); }, 15 * 60000); }
   function lockAll() {
+    leaveEditor(); // (what was typed is encrypted before the keys go)
+    Object.keys(S.drafts).forEach(function (k) { if (S.drafts[k].vault) delete S.drafts[k]; });
+    S.vault.locks++;
+    S.vault.shut = true;
+    S.vault.opened = {};
     Object.keys(S.vault.keys).forEach(function (k) { S.vault.keys[k].forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not bytes */ } }); });
     S.vault.keys = {};
     S.vault.names = {};
@@ -2271,7 +2425,7 @@
     if (state === 'pending') box.appendChild(h('p', { class: 'dp-hint', text: T('p.vault_pending') }));
     else box.appendChild(h('p', { class: 'dp-hint', text: T('p.vault_new_device') }));
     var acts = h('div', { class: 'dp-actions', style: 'justify-content:center' });
-    if (state === 'locked') acts.appendChild(btn(T('p.unlock'), function () { vaultReady(nb).then(function () { reloadView(); reloadDetail(); }, fail); }, { primary: true, icon: 'lock' }));
+    if (state === 'locked') acts.appendChild(btn(T('p.unlock'), function () { vaultReady(nb, true).then(function () { reloadView(); reloadDetail(); }, fail); }, { primary: true, icon: 'lock' }));
     if (state === 'none' || state === 'revoked') acts.appendChild(btn(T('p.vault_ask'), function () { askAccess(nb); }, { primary: true }));
     acts.appendChild(btn(T('p.vault_recover'), function () { recover(nb); }));
     box.appendChild(acts);
@@ -2284,11 +2438,25 @@
       dialog(T('p.vault_asked'), [h('p', { class: 'dp-hint', text: T('p.vault_asked_text') }), h('p', { class: 'dp-safety', text: num }), h('div', { class: 'dp-actions' }, [btn(T('p.close'), function () { closeDialog(); reloadView(); }, { primary: true })])]);
     }, fail);
   }
-  function wrapAll(m, pubRaw, vid) {
+  /**
+   * Every key of `m` wrapped for public key `pubRaw` → [{ keyVersion, wrap }]. The keys are copied at once (a lock empties
+   * `m`). `opens`: the private key of `pubRaw` when it is known here — each wrap is opened again before it is sent.
+   */
+  function wrapAll(m, pubRaw, vid, opens) {
+    var held = [];
+    try {
+      if (!m || !m.size) throw codeErr('vault_locked');
+      m.forEach(function (tk, kv) { held.push({ kv: kv, tk: VC.ownKey(tk) }); });
+    } catch (e) { return Promise.reject(e); }
     var out = [];
     var chain = Promise.resolve();
-    m.forEach(function (tk, kv) { chain = chain.then(function () { return VC.wrapKey(tk, pubRaw, vid, kv).then(function (w) { out.push({ keyVersion: kv, wrap: w }); }); }); });
-    return chain.then(function () { return out; });
+    held.forEach(function (k) {
+      chain = chain.then(function () { return VC.wrapKey(k.tk, pubRaw, vid, k.kv); })
+        .then(function (w) { return opens ? VC.checkWrap(w, k.tk, opens, pubRaw, vid, k.kv) : w; })
+        .then(function (w) { out.push({ keyVersion: k.kv, wrap: w }); });
+    });
+    var end = function () { held.forEach(function (k) { VC.wipe(k.tk); }); };
+    return chain.then(function () { end(); return out; }, function (e) { end(); throw e; });
   }
   function recover(nb) {
     var v = nb.vault;
@@ -2299,6 +2467,7 @@
       var key;
       try { key = VC.parseRecoveryKey(input.value); } catch (e) { errBox.textContent = T('p.recovery_wrong'); return; }
       var rec, auth;
+      var locks = S.vault.locks;
       Promise.all([VC.recoveryKeyPair(key), VC.recoveryAuth(key)]).then(function (x) {
         rec = x[0]; auth = x[1]; VC.wipe(key);
         return api('GET', 'vaults/' + v.id + '/recovery');
@@ -2311,9 +2480,13 @@
       }).then(function (m) {
         return device().then(function (d) {
           return api('POST', 'vaults/' + v.id + '/devices', { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' })
-            .then(function () { return wrapAll(m, d.publicRaw, v.id); })
+            .then(function () { return wrapAll(m, d.publicRaw, v.id, d.privateKey); })
             .then(function (wraps) { return api('POST', 'vaults/' + v.id + '/devices/' + d.id + '/approve', { wraps: wraps, via: 'recovery', recoveryAuth: auth }); });
-        }).then(function () { S.vault.keys[v.id] = m; return VC.decryptName(m, v.id, v.nameCipher).then(function (n) { S.vault.names[v.id] = n; }, function () {}); });
+        }).then(function () {
+          if (S.vault.locks !== locks) { m.forEach(function (tk) { VC.wipe(tk); }); return null; } // (this browser is approved; the Tresor stays closed)
+          S.vault.keys[v.id] = m;
+          return VC.decryptName(m, v.id, v.nameCipher).then(function (n) { S.vault.names[v.id] = n; }, function () {});
+        });
       }).then(function () { closeDialog(); toast(T('p.recovered')); renderNav(); reloadView(); }, function (e) {
         errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt') ? T('p.recovery_wrong') : errText(e);
       });
@@ -2379,6 +2552,8 @@
         var rec = VC.newRecoveryKey();
         return VC.recoveryKeyPair(rec.key).then(function (kp) {
           return Promise.all([VC.encryptName(tk, id, 1, name), VC.wrapKey(tk, kp.publicRaw, id, 1), VC.wrapKey(tk, d.publicRaw, id, 1), VC.recoveryAuth(rec.key)]).then(function (x) {
+            return VC.checkWrap(x[1], tk, kp.privateKey, kp.publicRaw, id, 1).then(function () { return VC.checkWrap(x[2], tk, d.privateKey, d.publicRaw, id, 1); }).then(function () { return x; });
+          }).then(function (x) {
             var body = { id: id, area: S.area, nameCipher: x[0], recoveryPub: VC.b64u(kp.publicRaw), recoveryAuth: x[3], recoveryWrap: x[1], device: { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }, wrap: x[2] };
             return showRecovery(rec.text, function () {
               return api('POST', 'vaults', body).then(function (r) {
@@ -2394,42 +2569,58 @@
       });
     }).catch(function (e) { if (e && e.code !== 'cancelled') fail(e); });
   }
+  /** A new key is there: kept with the others — or, locked (and perhaps opened again) meanwhile, all are fetched anew. */
+  function newKey(id, m, kv, tk) {
+    var now = S.vault.keys[id];
+    if (now === m) { m.set(kv, tk); return; }
+    VC.wipe(tk);
+    if (now) { now.forEach(function (k) { VC.wipe(k); }); delete S.vault.keys[id]; }
+  }
   function rotate(nb, vv, newRecovery) {
     var v = nb.vault;
     var m = S.vault.keys[v.id];
-    if (!m) return;
+    if (!m) { fail(codeErr('vault_locked')); return; }
     var next = vv.keyVersion + 1;
     var tk = VC.newVaultKey();
     var rec = newRecovery ? VC.newRecoveryKey() : null;
+    // the keys of now, copied before anything waits: a lock overwrites those in memory (the older ones only for a new recovery key)
+    var held = new Map();
+    try { m.forEach(function (k, kv) { if (rec || kv === vv.keyVersion) held.set(kv, VC.ownKey(k)); }); } catch (e) { fail(e); return; }
+    var drop = function () { held.forEach(function (k) { VC.wipe(k); }); };
     api('GET', 'vaults/' + v.id + '/devices').then(function (r) {
       var wraps = [];
       var chain = Promise.resolve();
-      (r.devices || []).filter(function (d) { return d.state === 'approved'; }).forEach(function (d) { chain = chain.then(function () { return VC.wrapKey(tk, VC.unb64u(d.publicKey), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
+      (r.devices || []).filter(function (d) { return d.state === 'approved'; }).forEach(function (d) { chain = chain.then(function () { return VC.wrapNext(tk, VC.unb64u(d.publicKey), held.get(vv.keyVersion), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
       return chain.then(function () {
         if (!rec) return VC.wrapKey(tk, VC.unb64u(vv.recoveryPub), v.id, next).then(function (w) { return { keyVersion: next, wraps: wraps, recoveryWrap: w }; });
         return Promise.all([VC.recoveryKeyPair(rec.key), VC.recoveryAuth(rec.key)]).then(function (x) {
-          var all = new Map(m); all.set(next, tk);
-          return wrapAll(all, x[0].publicRaw, v.id).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
+          var all = new Map(held); all.set(next, tk);
+          return wrapAll(all, x[0].publicRaw, v.id, x[0].privateKey).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
         });
       });
-    }).then(function (body) {
-      var send = function () { return api('POST', 'vaults/' + v.id + '/rotate', body).then(function () { m.set(next, tk); toast(T('p.rotated')); reloadNav(); reloadView(); }); };
+    }).then(function (body) { drop(); return body; }, function (e) { drop(); throw e; }).then(function (body) {
+      var send = function () { return api('POST', 'vaults/' + v.id + '/rotate', body).then(function () { newKey(v.id, m, next, tk); toast(T('p.rotated')); reloadNav(); reloadView(); }); };
       return rec ? showRecovery(rec.text, send) : send();
     }).catch(function (e) {
       if (e && e.code === 'conflict' && e.extra && e.extra.reason === 'recovery_required') return rotate(nb, vv, true);
       if (e && e.code !== 'cancelled') fail(e);
     });
   }
-  function currentKey(nb) { var m = S.vault.keys[nb.vault.id]; var kv = 0; m.forEach(function (_, k) { if (k > kv) kv = k; }); return { kv: kv, tk: m.get(kv) }; }
+  function currentKey(nb) { var m = S.vault.keys[nb.vault.id]; if (!m || !m.size) throw codeErr('vault_locked'); var kv = 0; m.forEach(function (_, k) { if (k > kv) kv = k; }); return { kv: kv, tk: m.get(kv) }; }
   function concatParts(parts) { var n = 0; parts.forEach(function (p) { n += p.length; }); var out = new Uint8Array(n); var o = 0; parts.forEach(function (p) { out.set(p, o); o += p.length; }); return out; }
   function encryptNote(nb, title, body) {
-    var k = currentKey(nb);
+    var k;
+    try { k = currentKey(nb); } catch (e) { return Promise.reject(e); }
     return Promise.all([VC.encryptName(k.tk, nb.vault.id, k.kv, String(title || T('p.untitled')).slice(0, 300)), VC.encryptContent(k.tk, nb.vault.id, k.kv, new TextEncoder().encode(body || ''))]).then(function (x) {
       return { titleCipher: x[0], cipher: VC.b64u(concatParts(x[1])), keyVersion: k.kv };
     });
   }
+  function sealVaultNote(nb, n, title, body) {
+    var locks = S.vault.locks;
+    return encryptNote(nb, title, body).then(function (enc) { if (S.vault.locks === locks) S.vault.names['n' + n.id] = title || T('p.untitled'); return enc; });
+  }
   function saveVaultNote(nb, n, title, body) {
-    return encryptNote(nb, title, body).then(function (enc) { S.vault.names['n' + n.id] = title || T('p.untitled'); return api('PATCH', 'notes/' + n.id, enc); });
+    return sealVaultNote(nb, n, title, body).then(function (enc) { return api('PATCH', 'notes/' + n.id, enc); });
   }
   function decryptNote(nb, n) {
     var m = S.vault.keys[nb.vault.id];
@@ -2446,7 +2637,8 @@
     return Promise.all(list.map(function (n) { return n.titleCipher ? VC.decryptName(m, nb.vault.id, n.titleCipher).then(function (t) { S.vault.names['n' + n.id] = t; }, function () {}) : null; }));
   }
   function encryptFile(nb, bytes, name) {
-    var k = currentKey(nb);
+    var k;
+    try { k = currentKey(nb); } catch (e) { return Promise.reject(e); }
     return Promise.all([VC.encryptContent(k.tk, nb.vault.id, k.kv, bytes), VC.encryptName(k.tk, nb.vault.id, k.kv, name)]).then(function (x) { return { parts: x[0], nameCipher: x[1] }; });
   }
   function showVaultAttachment(nb, a, el) {
@@ -2816,6 +3008,8 @@
         var rec = VC.newRecoveryKey();
         return VC.recoveryKeyPair(rec.key).then(function (kp) {
           return Promise.all([VC.encryptName(tk, id, 1, name), VC.wrapKey(tk, kp.publicRaw, id, 1), VC.wrapKey(tk, d.publicRaw, id, 1), VC.recoveryAuth(rec.key)]).then(function (x) {
+            return VC.checkWrap(x[1], tk, kp.privateKey, kp.publicRaw, id, 1).then(function () { return VC.checkWrap(x[2], tk, d.privateKey, d.publicRaw, id, 1); }).then(function () { return x; });
+          }).then(function (x) {
             var body = { id: id, area: S.area, nameCipher: x[0], recoveryPub: VC.b64u(kp.publicRaw), recoveryAuth: x[3], recoveryWrap: x[1], device: { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }, wrap: x[2] };
             return showRecovery(rec.text, function () {
               return api('POST', 'vaults', body).then(function (r) {
@@ -2839,6 +3033,7 @@
       var chain = Promise.resolve();
       batch.forEach(function (n) {
         chain = chain.then(function () {
+          if (vaultInfo) touchVault(); // (a long import is use)
           var att = [];
           var byRef = {};
           var c2 = Promise.resolve();
@@ -2899,7 +3094,7 @@
       if (ev.type === 'vault' && ev.data && ev.data.event === 'approved') soon();
     });
   }
-  document.addEventListener('visibilitychange', function () { if (document.hidden) { /* keep */ } });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && S.editor) S.editor.save(false).catch(function () {}); /* another tab, the phone put away */ });
   window.addEventListener('pagehide', lockAll);
   PL.init({ h: h, T: T, icon: icon, btn: btn, ib: ib, clear: clear, api: api, fail: fail, toast: toast, dialog: dialog, closeDialog: closeDialog, state: function () { return S; }, rerender: function () { renderMain(); } });
   app().setAttribute('data-pane', 'list');

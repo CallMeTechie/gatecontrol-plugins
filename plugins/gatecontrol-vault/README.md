@@ -138,12 +138,16 @@ the trash state. The new revision is `baseRev + 1` (1 for a new entry) — the a
   "account": Account | null,               // when since = 0 or it changed since `since`
   "vaults": [Vault, …],                    // every vault of the caller, always complete
   "items": [Item, …],                      // changed entries (tombstones too), by seq, ≤ limit (200, max 500)
-  "more": false, "next": 1240 }            // more pages: call again with since = next
+  "more": false, "next": 1240,             // more pages: call again with since = next
+  "epoch": "q1x…" }                        // 1.8.1: 16 characters without a meaning, another value when the data came back from a backup (GateControl ≥ 1.409.2; before that it stays)
+  // "ended": [{ "id", "created", "at" }]     1.8.2, last page without `vault=`: vaults that ended for the caller, the newest 500, kept 400 days
 ```
 
 The app stores `next` of the last page as its new `since`. A vault in `vaults` it does not know yet (just shared with
-the person): `vault=<id>&since=0` for its entries. A vault missing from `vaults` is gone for the caller — drop its
-copy. An entry of a vault in a key change may still use the old `keyRev` (both keys are in the vault).
+the person): `vault=<id>&since=0` for its entries. A vault missing from `vaults` and named in `ended` (1.8.2: deleted, or the caller is no
+member any more) with the same `created` as the app knows it is gone for the caller — drop its copy, but show changes never sent before they go. One missing without
+that (the data came back from a backup older than the vault, a plugin before 1.8.2) stays on the device: readable, with a
+hint, to be taken over into a new vault. An entry of a vault in a key change may still use the old `keyRev` (both keys are in the vault).
 
 ### Notfallzugriff (emergency access)
 
@@ -272,6 +276,13 @@ plus the plaintext. The **AD** (UTF-8) binds each ciphertext to its place, so th
 **Sealed** (`sealedKey` of a member, `pending.sealedKey`, an emergency's `sealedKey`):
 `crypto_box_seal(key, recipient publicKey)` — 80 bytes for a 32-byte key. A member's holds the vault key; an
 emergency's holds the grantor's user key (→ `privateKeyEnc` → the grantor's `sealedKey`s).
+
+**A new vault key** (`rekey/start`, since 1.8.1): the same seal, its one-time secret key is `HMAC-SHA256(vault key before,
+"gcv1:next:<vaultId>:<keyRev>:" ‖ recipient's publicKey ‖ new vault key)` instead of a random one. Whoever knows the key
+before sees that the new one follows it (`follows`, `test/fixtures/vault-next-key-vectors.json`, the same for every app);
+older apps open it as any other. The apps remember the keys they know (client-core docs/vault.md "Known keys"). The
+portal tab does so while it is open only — it has no storage, and its page comes from the server: it saves nothing
+with a key it cannot place (`err.key_check`), every unlock starts anew. For more, use an app.
 
 The entry JSON (`{ "v": 1, "type": "login" | "totp" | "note" | "card" | "wifi" | "identity" | "apikey", "title", "fav",
 "notes", "urls": [], "match"?, "apps": [], "fields": {}, "custom": [{ "name", "value", "secret" }], "tags"?, "backup"? }`) is defined in

@@ -1,4 +1,4 @@
-<!-- version: 1.8.0 -->
+<!-- version: 1.8.2 -->
 # Vault
 
 ## What the plugin does
@@ -152,6 +152,14 @@ Tags in vaults you may only view stay as they are – the dialog names them. Who
 
 **The Wi-Fi card on the tablet shows an old password.**
 A share is a copy. After changing the entry, the entry offers to update the share.
+
+## New in 1.8.2
+
+- **A vault is missing after a backup was brought back:** If the backup did not contain a vault yet, the apps will keep their copy with one of their next versions. You can still read it and take it over into a new vault.
+
+## New in 1.8.1
+
+- **Vault keys:** The apps and this page now check more closely where a new key comes from. If the page cannot place one, you can still read everything but save nothing. Then check the vault in a GateControl app.
 
 ## New in 1.8.0
 

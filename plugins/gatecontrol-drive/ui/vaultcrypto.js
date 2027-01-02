@@ -78,6 +78,23 @@
   function hex(b) { return Array.prototype.map.call(u8(b), function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join(''); }
   function unhex(s) { var b = new Uint8Array(s.length / 2); for (var i = 0; i < b.length; i++) b[i] = parseInt(s.substr(i * 2, 2), 16); return b; }
   function wipe(b) { if (b && b.fill) b.fill(0); }
+  /**
+   * A vault key for one piece of work: a copy of its own, taken at once. WebCrypto answers later, and a lock meanwhile
+   * overwrites the key in memory: nothing is ever encrypted or wrapped with what is left then. No key, or one of zeros: an
+   * error ('vault_locked').
+   */
+  function ownKey(tk) {
+    if (!(tk instanceof Uint8Array) || tk.length !== 32 || tk.every(function (x) { return x === 0; })) throw err('vault_locked');
+    return tk.slice();
+  }
+  /** job(copy of tk) → its promise; the copy is overwritten when it has ended. */
+  function withKey(tk, job) {
+    var own;
+    try { own = ownKey(tk); } catch (e) { return Promise.reject(e); }
+    var p;
+    try { p = Promise.resolve(job(own)); } catch (e) { p = Promise.reject(e); }
+    return p.then(function (r) { wipe(own); return r; }, function (e) { wipe(own); throw e; });
+  }
 
   // ── primitives (WebCrypto) ─────────────────────────────
 
@@ -199,7 +216,21 @@
   function wrapInfo(vaultId, keyVersion) { return utf8('gcdrive-v1:tk:' + vaultId + ':' + keyVersion); }
   /** TK → the wrap for public key `pubRaw` (base64url, 108 characters). */
   function wrapKey(tk, pubRaw, vaultId, keyVersion, o) {
-    return hpkeSeal(u8(pubRaw), wrapInfo(vaultId, keyVersion), new Uint8Array(0), u8(tk), o).then(function (sealed) { return b64u(concat(new Uint8Array([1]), sealed)); });
+    return withKey(tk, function (own) {
+      return hpkeSeal(u8(pubRaw), wrapInfo(vaultId, keyVersion), new Uint8Array(0), own, o).then(function (sealed) { return b64u(concat(new Uint8Array([1]), sealed)); });
+    });
+  }
+  /**
+   * The new TK wrapped by a holder of the TK before it: the ephemeral key is HMAC-SHA256(before, "<prefix>:next:<vaultId>:
+   * <version>:" ‖ recipient's public key ‖ new TK) — a wrap like any other, by which the apps see which key it follows.
+   */
+  function wrapNext(tk, pubRaw, before, vaultId, keyVersion) {
+    return withKey(tk, function (own) {
+      return withKey(before, function (b) {
+        return hmac(b, concat(utf8('gcdrive-v1:next:' + vaultId + ':' + keyVersion + ':'), u8(pubRaw), own)).then(keyFromSeed)
+          .then(function (e) { return wrapKey(own, pubRaw, vaultId, keyVersion, { ephemeral: e }); });
+      });
+    });
   }
   /** A wrap → TK, with the device's (or the recovery key's) private key and its public key. */
   function unwrapKey(wrap, privateKey, pubRaw, vaultId, keyVersion) {
@@ -209,6 +240,19 @@
     return hpkeOpen(privateKey, u8(pubRaw), wrapInfo(vaultId, keyVersion), new Uint8Array(0), b.subarray(1)).then(function (tk) {
       if (tk.length !== 32) throw err('decrypt');
       return tk;
+    });
+  }
+
+  /** Before a wrap is sent: opened again with the key pair it is for (this device, the recovery key) it has to give `tk`. */
+  function checkWrap(wrap, tk, privateKey, pubRaw, vaultId, keyVersion) {
+    return withKey(tk, function (own) {
+      return unwrapKey(wrap, privateKey, pubRaw, vaultId, keyVersion).then(function (got) {
+        var d = 0;
+        for (var i = 0; i < 32; i++) d |= got[i] ^ own[i];
+        wipe(got);
+        if (d !== 0) throw err('wrap_check');
+        return wrap;
+      });
     });
   }
 
@@ -232,7 +276,7 @@
   function encryptName(tk, vaultId, keyVersion, name, o) {
     var head = concat(new Uint8Array([1]), u32(keyVersion));
     var nonce = (o && o.nonce) ? u8(o.nonce) : random(12);
-    return nameKey(tk, vaultId).then(function (k) { return seal(k, nonce, head, pad(utf8(String(name).normalize('NFC')))); })
+    return withKey(tk, function (own) { return nameKey(own, vaultId); }).then(function (k) { return seal(k, nonce, head, pad(utf8(String(name).normalize('NFC')))); })
       .then(function (ct) { return b64u(concat(head, nonce, ct)); });
   }
   /** The key version of a nameCipher. */
@@ -282,7 +326,7 @@
       if (data instanceof Uint8Array) return Promise.resolve(data.subarray(a, b));
       return data.slice(a, b).arrayBuffer().then(u8);
     };
-    return fileKey(tk, vaultId, salt).then(function (key) {
+    return withKey(tk, function (own) { return fileKey(own, vaultId, salt); }).then(function (key) {
       var i = 0;
       function next() {
         if (i >= n) return parts;
@@ -450,7 +494,7 @@
     CHUNK: CHUNK, HEADER: HEADER, TAG: TAG,
     supported: supported, generateDeviceKey: generateDeviceKey, exportPublic: exportPublic, keyFromSeed: keyFromSeed,
     deviceId: deviceId, safetyNumber: safetyNumber, newVaultKey: newVaultKey, newVaultId: newVaultId,
-    wrapKey: wrapKey, unwrapKey: unwrapKey, hpkeSeal: hpkeSeal, hpkeOpen: hpkeOpen,
+    wrapKey: wrapKey, wrapNext: wrapNext, unwrapKey: unwrapKey, checkWrap: checkWrap, ownKey: ownKey, hpkeSeal: hpkeSeal, hpkeOpen: hpkeOpen,
     encryptName: encryptName, decryptName: decryptName, nameVersion: nameVersion,
     encryptContent: encryptContent, decryptContent: decryptContent, parseHeader: parseHeader, cipherSize: cipherSize,
     newRecoveryKey: newRecoveryKey, recoveryAuth: recoveryAuth, formatRecoveryKey: formatRecoveryKey, parseRecoveryKey: parseRecoveryKey, recoveryKeyPair: recoveryKeyPair,

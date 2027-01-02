@@ -112,7 +112,9 @@ class FakeMail {
         world.sessions.push(s);
         const box = () => { if (!s.cur) throw hostError('ERR_MAIL_PROTOCOL', 'no mailbox open'); return l.boxes.get(s.cur); };
         const match = (m, q) => {
-          if (q.uid && !inRange(q.uid, 1e9)(m.uid)) return false;
+          if (typeof q.uid === 'string' && q.uid.length > 1000) throw hostError('ERR_INVALID', 'invalid search uid');
+          if (q.uid && !inRange(q.uid, 4294967295)(m.uid)) return false;
+          if (q.modseq != null && (m.modseq || 0) < Number(q.modseq)) return false;
           if (q.since && m.internalDate < ms(q.since)) return false;
           if (q.before && m.internalDate >= ms(q.before)) return false;
           // SENTSINCE / SENTBEFORE: the day of the Date header (UTC here), as imapflow sends them — a whole day; BEFORE a
@@ -154,7 +156,10 @@ class FakeMail {
             if (o2.envelope && world.hold) { world.held = (world.held || 0) + 1; await world.hold; }
             const b = box();
             const test = inRange(range, b.uidNext - 1);
-            return [...b.msgs.values()].filter((m) => test(m.uid) && (o2.changedSince == null || (m.modseq || 0) > o2.changedSince)).map((m) => ({
+            const list = [...b.msgs.values()].filter((m) => test(m.uid) && (o2.changedSince == null || (m.modseq || 0) > o2.changedSince));
+            // as gc.mail: refused before anything is fetched
+            if (list.length > 500) throw hostError('ERR_INVALID', 'more than 500 messages in the range');
+            return list.map((m) => ({
               uid: m.uid, flags: [...m.flags], ...(o2.size ? { size: m.size } : {}), ...(o2.internalDate ? { internalDate: m.internalDate } : {}),
               ...(o2.envelope ? { envelope: m.envelope } : {}), ...(o2.headers ? { headers: m.headers } : {}), ...(o2.bodyStructure ? { bodyStructure: m.bodyStructure } : {}),
             }));
@@ -177,6 +182,7 @@ class FakeMail {
             const test = inRange(range, b.uidNext - 1);
             for (const m of b.msgs.values()) {
               if (!test(m.uid)) continue;
+              if (b.modseq != null) m.modseq = ++b.modseq;
               for (const f of o2.add || []) if (!m.flags.includes(f)) m.flags.push(f);
               m.flags = m.flags.filter((f) => !(o2.remove || []).includes(f));
             }
@@ -191,7 +197,8 @@ class FakeMail {
               if (!test(m.uid)) continue;
               b.msgs.delete(m.uid);
               const nu = d.uidNext++;
-              d.msgs.set(nu, { ...m, uid: nu });
+              if (d.modseq != null) d.modseq++;
+              d.msgs.set(nu, { ...m, uid: nu, modseq: d.modseq });
               uidMap[m.uid] = nu;
             }
             // world.noUidPlus: a server without UIDPLUS answers without the new UIDs (1.13.0)

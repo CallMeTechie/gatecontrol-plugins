@@ -2,7 +2,7 @@
 
 // The admin API (GateControl's admin UI, administrators only — the page "Einstellungen" of the plugin):
 //   GET admin/settings → { settings, usage: { bytes, quotaBytes, people: [{ userId, name, bytes, accounts }] },
-//                          microsoft: { clientId, consentUrl, accounts, lastSignIn }, ai: { ready }, version }
+//                          microsoft: { clientId, consentUrl, accounts, lastSignIn }, ai: { ready, costs: { search, answer } }, version }
 //   PUT admin/settings (a part of settings) → the same
 //   GET admin/overview → { people, accounts, byState: { ok, syncing, auth_failed, unreachable }, bytes, seats }
 //   PUT admin/seats/<userId> { kind: 'family' | 'business' | null } → { seat, seats } — a person's place in the licence
@@ -19,6 +19,7 @@ const store = require('./store');
 const config = require('./config');
 const mailstore = require('./mailstore');
 const ai = require('./ai');
+const aicosts = require('./aicosts');
 const seats = require('./seats');
 const pimstore = require('./pimstore');
 const storage = require('./storage');
@@ -62,7 +63,8 @@ async function settingsView(gc, cfg) {
     microsoft: { clientId, defaultClientId: config.DEFAULT_MS_CLIENT_ID, consentUrl: config.adminConsentUrl(clientId), accounts: ms.n, lastSignIn: ms.last || null,
       // since 1.2.0: what a sign-in asks for, and what the app registration needs besides the mail (the note of the page)
       scopes: config.msScopes(cfg), registrationNeeds: [config.MS_CALENDAR_SCOPE, config.MS_CONTACTS_SCOPE, config.MS_TASKS_SCOPE] },
-    ai: { ready: await ai.ready(gc) }, version: gc.plugin.version,
+    // since 1.25.0 `costs`: what the last answers in the search cost (aicosts.js)
+    ai: { ready: await ai.ready(gc), costs: await aicosts.view(gc) }, version: gc.plugin.version,
     // since 1.1.0: the licence and its people (seats.js)
     seats: await seats.summary(gc, cfg),
     // since 1.5.0: where the attachments lie (read only — chosen in GateControl's „Speicherorte“)

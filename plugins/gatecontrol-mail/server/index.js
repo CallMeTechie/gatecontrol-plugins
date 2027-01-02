@@ -27,6 +27,7 @@ const compose = require('./compose');
 const mailstore = require('./mailstore');
 const tidy = require('./tidy');
 const recheck = require('./recheck');
+const empties = require('./empties');
 const ai = require('./ai');
 const messages = require('./messages');
 const drive = require('./drive');
@@ -127,6 +128,8 @@ async function parts(gc, run) {
   // per run (search.js); off and nothing there: no statement
   if (left() > 0) await part('search index', async () => searchIndex.tick(gc, (await config.get(gc)).search.fulltext, left), 'search index failed');
   if (left() > 0) await part('ai', () => ai.tick(gc, left), 'ai sorting failed');
+  // 1.25.1: once after the update
+  if (left() > 0) await part('empties', () => empties.tick(gc, Date.now(), left, skip), 'empties failed');
   // 1.20.3: once after the update, a few mails a run
   if (left() > 0) await part('recheck', () => recheck.tick(gc, Date.now(), left, skip), 'recheck failed');
   if (left() > 0) await part('filing', () => drive.tick(gc, Date.now(), left), 'filing failed');

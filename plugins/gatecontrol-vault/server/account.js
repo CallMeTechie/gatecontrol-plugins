@@ -118,9 +118,10 @@ async function remove(ctx, body) {
     for (const v of mine) {
       const others = await store.all(gc, 'SELECT user_id, role FROM members WHERE vault_id = ? AND user_id != ? ORDER BY added_at, user_id', [v.id, viewer]);
       if (v.kind === 'personal' || !others.length) {
-        await dropVault(gc, v.id);
+        await dropVault(gc, v.id, now);
         continue;
       }
+      await store.endFor(gc, now, v.id, viewer);
       await store.run(gc, 'DELETE FROM members WHERE vault_id = ? AND user_id = ?', [v.id, viewer]);
       if (!others.some((o) => o.role === 'manage')) {
         await store.run(gc, "UPDATE members SET role = 'manage', seq = ? WHERE vault_id = ? AND user_id = ?", [seq, v.id, others[0].user_id]);
@@ -136,7 +137,8 @@ async function remove(ctx, body) {
 }
 
 /** A vault with everything in it (inside tx). */
-async function dropVault(gc, id) {
+async function dropVault(gc, id, now) {
+  await store.endFor(gc, now, id);
   await require('./wifi').dropVault(gc, id); // its Wi-Fi shares (lazy: wifi.js needs this module)
   await store.run(gc, 'DELETE FROM history WHERE item_id IN (SELECT id FROM items WHERE vault_id = ?)', [id]);
   await store.run(gc, 'DELETE FROM items WHERE vault_id = ?', [id]);

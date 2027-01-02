@@ -215,6 +215,21 @@
     }
   }
 
+  /**
+   * 1.8.1: does `sealed` (opened: `next`) come from a holder of the vault key `before`? The one-time secret key of such a
+   * seal is HMAC-SHA256(before, "gcv1:next:<vaultId>:<rev>:" ‖ recipient's public key ‖ next) (README "Kryptoformat").
+   */
+  function follows(sealed, next, publicKey, before, vaultId, rev) {
+    try {
+      var esk = N.hmac(N.sha256, bytes(before, 32, 'key'), concat(utf8('gcv1:next:' + vaultId + ':' + rev + ':'), bytes(publicKey, 32, 'publicKey'), bytes(next, 32, 'key')));
+      var ok = equal(N.x25519.getPublicKey(esk), bytes(sealed, null, 'sealed').subarray(0, 32));
+      wipe(esk);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function openSealed(sealed, publicKey, secretKey) {
     var s = bytes(sealed, null, 'sealed');
     var pk = bytes(publicKey, 32, 'publicKey');
@@ -535,7 +550,7 @@
   root.VaultCrypto = Object.freeze({
     VaultCryptoError: VaultCryptoError, AD: AD, ITEM_TYPES: ITEM_TYPES, DEFAULT_KDF: DEFAULT_KDF, KDF_BOUNDS: KDF_BOUNDS, MAX_M_BROWSER: MAX_M_BROWSER,
     b64: b64, unb64: unb64, utf8: utf8, fromUtf8: fromUtf8, randomBytes: randomBytes, equal: equal, newId: newId,
-    wrap: wrap, unwrap: unwrap, boxKeypair: boxKeypair, seal: seal, openSealed: openSealed, pad: pad, unpad: unpad,
+    wrap: wrap, unwrap: unwrap, boxKeypair: boxKeypair, seal: seal, openSealed: openSealed, follows: follows, pad: pad, unpad: unpad,
     newKdf: newKdf, checkKdf: checkKdf, masterKey: masterKey, formatRecoveryKey: formatRecoveryKey, parseRecoveryKey: parseRecoveryKey,
     createAccount: createAccount, keysFrom: keysFrom, unlock: unlock, unlockWithRecovery: unlockWithRecovery,
     changePassword: changePassword, recover: recover,

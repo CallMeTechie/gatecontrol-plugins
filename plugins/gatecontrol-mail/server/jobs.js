@@ -1,7 +1,7 @@
 'use strict';
 
-// 1.23.0: changes to many mails (messages.js, undo.js) as a job: part by part (STEP_IMAP mails per IMAP command, a batch of STEP_GRAPH
-// for Microsoft), each part first in the account's line, the accounts side by side; the background work of these accounts waits
+// 1.23.0: changes to many mails (messages.js, undo.js) as a job: part by part (as many mails per IMAP command as the
+// server does in some ten seconds, a batch of STEP_GRAPH for Microsoft), each part first in the account's line, the accounts side by side; the background work of these accounts waits
 // (engine.hold). GateControl ends a request after 30 s — the answer comes after ANSWER_MS at the latest with what is done by then, the
 // job goes on. An app that asks for a job (`job: true`) gets its state after QUICK_MS and asks GET messages/jobs/<id> for the rest.
 //
@@ -14,19 +14,29 @@ const push = require('./push');
 const { t } = require('./text');
 const { fail, isKnown } = require('./util');
 
-const limits = { answerMs: 20000, quickMs: 1000, keepMs: 10 * 60000, liveMs: 5000, pauseMs: 1000 };
-const STEP_IMAP = 100;
+const limits = {
+  answerMs: 20000, quickMs: 1000, keepMs: 10 * 60000, liveMs: 5000, pauseMs: 1000,
+  // 1.24.1: mails per IMAP command — the first ones, then as many as the server does in about partMs (some need a second per mail)
+  first: 25, least: 5, most: 200, partMs: 10000,
+};
 const STEP_GRAPH = 20;
 const KEEP_MAX = 200;
 const RUNNING_MAX = 10;      // jobs of one person at a time
 const ACCOUNTS_AT_ONCE = 4;
 
 const jobs = new Map();      // id → job
+const pace = new Map();      // IMAP account → ms per mail, as its server was last
 let stopping = false;
 
 /** Codes that concern the account or the connection: the rest of the account's mails would only fail too. */
 const ofAccount = (code) => ['auth_failed', 'unreachable', 'busy', 'tls', 'imap_disabled', 'no_folder', 'stopped'].includes(code);
 const codeOf = (e) => (isKnown(e) ? e.code : 'internal');
+
+/** Mails for the next command of IMAP account `id`: what it does in partMs at its last pace, at most `max`. */
+function sizeFor(id, max) {
+  const ms = pace.get(id);
+  return Math.max(limits.least, Math.min(limits.most, max, ms ? Math.floor(limits.partMs / ms) : limits.most));
+}
 
 /** One more job for person `userId`? Else too_many_jobs. */
 function room(userId) {
@@ -61,11 +71,13 @@ function start(gc, userId, kind, total, work) {
   job.each = async (list, step, { once = false } = {}) => {
     const queue = [...list];
     const one = async ({ a, list: items }) => {
-      const size = engine.isGraph(a) ? STEP_GRAPH : STEP_IMAP;
+      let size = engine.isGraph(a) ? STEP_GRAPH : sizeFor(a.id, limits.first);
       const release = engine.hold(a.id);
       try {
-        for (let i = 0; i < items.length; i += size) {
+        for (let i = 0, next = 0; i < items.length; i = next) {
           const part = items.slice(i, i + size);
+          next = i + part.length;
+          const since = Date.now();
           let out = null;
           const memo = {};
           for (let n = 0; !out; n++) {
@@ -76,6 +88,7 @@ function start(gc, userId, kind, total, work) {
             }
           }
           for (const id of out.done) job.done.add(id);
+          if (!engine.isGraph(a) && out.done.length) { pace.set(a.id, (Date.now() - since) / out.done.length); size = sizeFor(a.id, size * 4); }
           const error = out.error && !out.thrown && out.error.code !== 'stopped' ? await engine.mailError(gc, a, out.error) : out.error || out.thrown;
           for (const f of out.failed) if (!job.done.has(f.id)) job.failed.set(f.id, f.code);
           if (error && !job.error) { job.error = error; job.code = codeOf(error); }
@@ -100,6 +113,8 @@ function start(gc, userId, kind, total, work) {
     }
     job.state = job.stop ? 'stopped' : 'done';
     job.endedAt = Date.now();
+    // for the log, without the mails: what stayed as it was, and why
+    if (job.failed.size) gc.log.warn('mail change incomplete', `${kind}: ${job.done.size} done, ${job.failed.size} not`, job.code || [...job.failed.values()][0], `${Math.round((job.endedAt - job.startedAt) / 1000)} s`);
     await live().catch(() => {});
   })();
   return job;
@@ -142,8 +157,8 @@ function halt(userId, id) { const j = own(userId, id); j.stop = true; return { o
 /** The running job that wrote undo token `token`. */
 const ofToken = (userId, token) => [...jobs.values()].find((j) => j.userId === userId && j.token === token && !j.endedAt) || null;
 
-function reset() { jobs.clear(); stopping = false; }
+function reset() { jobs.clear(); pace.clear(); stopping = false; }
 /** The plugin stops: every job ends after the part it is at. */
 function stop() { stopping = true; }
 
-module.exports = { start, room, answer, full, view, own, list, halt, ofToken, limits, reset, stop, STEP_IMAP, STEP_GRAPH };
+module.exports = { start, room, answer, full, view, own, list, halt, ofToken, limits, reset, stop, STEP_GRAPH };

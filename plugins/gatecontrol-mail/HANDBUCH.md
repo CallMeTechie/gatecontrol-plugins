@@ -1,4 +1,4 @@
-<!-- version: 1.24.0 -->
+<!-- version: 1.25.1 -->
 # Mail
 
 ## Was das Plugin kann
@@ -112,9 +112,28 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
 
+## Neu in 1.25.1
+
+- **Leere Einträge verschwinden:** In manchen Ordnern standen Einträge ohne Absender und Betreff. Mail holt diese Mails nach dem Update einmal im Hintergrund neu. Gibt es eine Mail auf dem Mailserver nicht mehr, verschwindet ihr Eintrag. Du musst nichts tun.
+
+## Neu in 1.25.0
+
+- **KI-Suche im Browser:** „Mit KI“ und „Antwort aus den Treffern“ gibt es jetzt auch im Portal, am PC und am Handy.
+- **„Mit KI“:** Schreib einen Satz ins Suchfeld und drück auf „Mit KI“ oder Strg+Enter. Die Filter stehen darunter. Tipp auf einen, um ihn zu ändern, auf ✕, um ihn zu entfernen.
+- **„Antwort aus den Treffern“:** Der Knopf steht über den Treffern. Du siehst vorher, welche Mails an wen gehen. Erst „Mails senden und fragen“ schickt sie ab.
+- **Zu jedem Satz der Beleg:** Darunter steht das Zitat mit Name, Mailadresse und Datum. Ein Klick öffnet die Mail. Die KI kann sich irren, prüfe wichtige Angaben.
+- **Weniger Spuren:** Was du im Browser suchst, steht nicht mehr im Zugriffsprotokoll des Servers.
+- **Was es kostet (für Administratoren):** Unter Einstellungen › Plugins › Mail › „KI“ steht bei beiden Schaltern, was die letzten Sätze und Fragen gekostet haben. Die Beträge rechnet GateControl aus. Kennt es den Preis des Modells nicht, nimmt es einen absichtlich hohen Wert an. Vor der ersten Frage steht dort noch keine Zahl, denn der Preis hängt vom KI-Modell und von der Länge der Mails ab. Eine KI zu Hause kostet nichts je Frage.
+
+## Neu in 1.24.1
+
+- **Ordner bleiben nicht mehr stehen:** Haben sich in einem Ordner auf einen Schlag mehr als 500 Mails geändert, zum Beispiel im Papierkorb nach dem Löschen sehr vieler Mails, hat Mail ihn bei manchen Anbietern nicht mehr abgeglichen. Das holt Mail jetzt von selbst nach.
+- **Langsame Anbieter:** Mail verschiebt und löscht in kleineren Gruppen und wartet länger auf die Antwort.
+- **Lehnt der Anbieter das Verschieben ab,** etwa weil das Postfach voll ist, bleiben die Mails in der Liste, und Mail sagt es.
+
 ## Neu in 1.24.0
 
-- **„Antwort aus den Treffern“:** Stell eine Frage zu den gefundenen Mails, zum Beispiel „Wann läuft mein Vertrag aus?“. Die KI antwortet und nennt zu jeder Aussage die Mail und die Stelle darin. Die Apps zeigen den Knopf nach ihrem nächsten Update, im Portal gibt es ihn noch nicht.
+- **„Antwort aus den Treffern“:** Stell eine Frage zu den gefundenen Mails, zum Beispiel „Wann läuft mein Vertrag aus?“. Die KI antwortet und nennt zu jeder Aussage die Mail und die Stelle darin. Die Apps zeigen den Knopf nach ihrem nächsten Update, das Portal ab Version 1.25.0.
 - **Du entscheidest, was hinausgeht:** Vorher siehst du, welche Mails an wen gehen, und kannst sie abwählen. Höchstens fünf sind es, Werbung ist schon abgewählt. Absendername, Betreff, Datum und Text gehen mit. Empfänger und Anhänge bleiben hier.
 - **Läuft die KI bei dir zu Hause**, verlässt nichts das Haus, und die App sagt das auch.
 - **Ohne Beleg keine Antwort:** Jeder Satz braucht ein wörtliches Zitat aus der genannten Mail, sonst fällt er weg. Internetadressen, Ruf- und Kontonummern werden entfernt, die findest du in der Mail selbst. Die KI kann sich trotzdem irren, prüfe wichtige Angaben.
@@ -129,7 +148,7 @@ Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kollegin
 
 ## Neu in 1.22.0
 
-- **„Mit KI“ suchen:** Beschreibe in einem Satz, was du suchst, zum Beispiel „Rechnung vom Stromanbieter aus dem Sommer mit Anhang“. Die KI macht daraus Suchfilter, die du ändern oder entfernen kannst. Die Apps zeigen den Knopf nach ihrem nächsten Update, im Portal gibt es ihn noch nicht.
+- **„Mit KI“ suchen:** Beschreibe in einem Satz, was du suchst, zum Beispiel „Rechnung vom Stromanbieter aus dem Sommer mit Anhang“. Die KI macht daraus Suchfilter, die du ändern oder entfernen kannst. Die Apps zeigen den Knopf nach ihrem nächsten Update, das Portal ab Version 1.25.0.
 - **An die KI geht nur der Satz**, dazu das heutige Datum und die Sprache. Keine Mail, keine Adresse, kein Kontoname. Sie wird nur gefragt, wenn du auf den Knopf drückst.
 - **Findet sich vom geratenen Absender nichts**, sucht die App ohne ihn weiter und sagt es dazu.
 - **Für Administratoren:** Der Schalter „KI bei der Suche“ steht unter Einstellungen › Plugins › Mail › „KI“. Er ist eingeschaltet, außer „Kurz gesagt“ und das Sortieren mit KI waren vor dem Update beide aus. Es gelten auch das Monatslimit und die Konten, die von der KI ausgenommen sind. Je Person sind es höchstens 20 Sätze in der Stunde.

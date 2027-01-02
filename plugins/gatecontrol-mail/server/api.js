@@ -100,6 +100,8 @@ async function features(gc, cfg, userId) {
   const out = ['mail'];
   // the live search while typing (GET search?stage=…, live.js)
   out.push('searchLive');
+  // 1.25.0: POST search — what a person looks for in the body, not in the address (access logs, a firewall in front)
+  out.push('searchPost');
   // „Mit KI“ in the search: a sentence → filters (POST search/understand, aisearch.js)
   if (await aisearch.on(gc, cfg, userId)) out.push('aiSearch');
   if (cfg.ai.bar && await ai.ready(gc)) out.push('ai');
@@ -228,7 +230,7 @@ async function route(gc, ctx, req, seg) {
       if (n === 6 && s2 === 'attachments' && s4 === 'drive' && s5 === 'save' && m === 'POST') return drive.save(gc, ctx.userId, ctx.lang, s1, s3, b);
       if (n === 4 && s2 === 'drive' && s3 === 'save-all' && m === 'POST') return drive.saveAll(gc, ctx.userId, ctx.lang, s1);
       break;
-    case 'search': if (n === 1 && m === 'GET') return q.stage ? live.search(gc, ctx.userId, q) : messages.search(gc, ctx.userId, q);
+    case 'search': if (n === 1 && (m === 'GET' || m === 'POST')) { const x = m === 'POST' ? live.fromBody(b) : q; return x.stage ? live.search(gc, ctx.userId, x) : messages.search(gc, ctx.userId, x); }
       if (n === 2 && s1 === 'understand' && m === 'POST') return aisearch.understand(gc, ctx, b);
       if (n === 2 && s1 === 'answer' && m === 'POST') return aianswer.answer(gc, ctx, b);
       if (n === 3 && s1 === 'ai' && m === 'GET') return aijobs.get(ctx.userId, s2);

@@ -1,5 +1,24 @@
-<!-- version: 1.9.2 -->
+<!-- version: 1.9.6 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.6
+
+- Beim Schreiben einer Notiz im Portal geht bei schlechter Verbindung nichts mehr verloren. Wechselst du zu einer anderen Notiz, wird
+  vorher gespeichert. Klappt das nicht, sagt die Seite es, und dein Text ist beim nächsten Öffnen noch da.
+
+## Neu in 1.9.5
+
+- Sperrt sich ein Tresor-Notizbuch im Portal nach einiger Zeit, bleibt es geschlossen, bis du „Öffnen“ wählst. Ein langer Import aus
+  DS Note sperrt nicht mehr mittendrin.
+
+## Neu in 1.9.4
+
+- Wird ein Tresor-Notizbuch im Portal gesperrt, während noch etwas gespeichert oder freigegeben wird, wird es richtig fertig oder gar
+  nicht gesendet. Solange du in einer Tresor-Notiz tippst, sperrt die Seite nicht.
+
+## Neu in 1.9.3
+
+- **Neuer Schlüssel für ein Tresor-Notizbuch:** Erzeugst du ihn im Portal, erkennen die Apps, dass er von einem eurer Geräte kommt, und fragen nicht nach. Du musst nichts tun.
 
 ## Neu in 1.9.2
 

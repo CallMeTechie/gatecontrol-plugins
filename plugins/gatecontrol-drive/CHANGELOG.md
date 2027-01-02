@@ -2,6 +2,31 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.9
+
+- **Gesperrt bleibt gesperrt:** Wird ein Tresor im Portal gesperrt, während er gerade öffnet, bleibt er zu, bis du „Entsperren“ wählst.
+  Auch entschlüsselte Namen merkt sich die Seite dann nicht mehr. „Tresor löschen“ startet die Zeit bis zur Sperre neu.
+- **Ältere Schlüssel:** Fehlt diesem Browser ein älterer Schlüssel, lässt sich trotzdem ein neuer erzeugen. Freigeben geht dann nur
+  von einem anderen Gerät aus, die Seite sagt das.
+
+## 1.37.8
+
+- **Tresore im Portal: Sperren mitten in einer Arbeit:** Hochladen, Freigeben und neue Schlüssel arbeiten jetzt mit einer
+  eigenen Kopie des Tresorschlüssels. Wird währenddessen gesperrt, wird Begonnenes richtig fertig oder gar nicht gesendet.
+  Umschläge für dieses Gerät und den Wiederherstellungsschlüssel werden vor dem Senden geprüft.
+
+## 1.37.7
+
+- **Neuer Schlüssel eines Tresors im Portal nur nach Vergleich:** Vorher zeigt die Seite jedes andere freigegebene Gerät mit seiner
+  Sicherheitsnummer und einem leeren Häkchen. Der neue Schlüssel geht genau an diese Geräte. Der Wiederherstellungsschlüssel
+  wird einmal eingegeben oder neu erzeugt.
+
+## 1.37.6
+
+- **Neuer Tresorschlüssel schließt an den bisherigen an:** Beim Wechsel im Portal entstehen die Umschläge der Geräte so,
+  dass die Apps den Anschluss erkennen (README „Kryptografie“, `wrapNext` in `ui/vaultcrypto.js`). Format wie bisher, ältere
+  Apps öffnen sie wie gewohnt.
+
 ## 1.37.5
 
 - **Apps erkennen eine eingespielte Sicherung:** `GET me` und `GET offline` nennen `restored`. Der Wert ändert sich mit jeder eingespielten

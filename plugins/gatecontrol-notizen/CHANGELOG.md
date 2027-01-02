@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.9.6
+
+- **Notizen schreiben im Portal:** Getippter Text geht nicht mehr verloren, wenn eine Anfrage langsam ist, scheitert oder ihre Antwort
+  ausbleibt. Die Seite speichert immer eine Anfrage nach der anderen und versucht es von selbst erneut. Öffnest du eine andere Notiz,
+  wird vorher gespeichert, auch der Titel. Klappt das nicht, sagt die Seite es, und der Text ist beim nächsten Öffnen noch da. Wechselst
+  du den Tab, lädst die Seite neu oder schließt sie, schickt sie den letzten Stand sofort.
+- **Tresor-Notizen:** Hat jemand die Notiz inzwischen geändert, überschreibt das Portal sie nicht mehr.
+
+## 1.9.5
+
+- **Gesperrt bleibt gesperrt:** Ein Tresor-Notizbuch, das im Portal gerade zu sehen ist, bleibt nach der Zeitsperre geschlossen, bis du
+  „Öffnen“ wählst.
+- **DS Note in einen Tresor:** Ein langer Import zählt als Nutzung, die Seite sperrt dabei nicht.
+
+## 1.9.4
+
+- **Tresor-Notizbücher im Portal: Sperren mitten in einer Arbeit:** Speichern, Anhänge, Freigeben und neue Schlüssel arbeiten
+  jetzt mit einer eigenen Kopie des Schlüssels. Wird währenddessen gesperrt, wird Begonnenes richtig fertig oder gar nicht
+  gesendet. Umschläge für dieses Gerät und den Wiederherstellungsschlüssel werden vor dem Senden geprüft.
+- **Schreiben gilt als Nutzung:** Solange du in einer Tresor-Notiz tippst, sperrt die Seite nicht.
+
+## 1.9.3
+
+- **Neuer Schlüssel eines Tresor-Notizbuchs schließt an den bisherigen an:** Beim Wechsel im Portal entstehen die Umschläge der Geräte so,
+  dass die Apps den Anschluss erkennen (README „Kryptografie“, `wrapNext` in `ui/vaultcrypto.js`). Format wie bisher, ältere
+  Apps öffnen sie wie gewohnt.
+
 ## 1.9.2
 
 **Lange Packlisten aus Familie:** Passt eine Liste nicht in eine Antwort (16 KB), gibt es sie in Teilen.

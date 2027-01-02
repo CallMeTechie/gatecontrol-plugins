@@ -1,5 +1,24 @@
-<!-- version: 1.9.2 -->
+<!-- version: 1.9.6 -->
 # Notes & Tasks
+
+## New in 1.9.6
+
+- While you write a note in the portal, nothing is lost on a bad connection any more. When you go to another note, it is saved first. If
+  that does not work, the page says so, and your text is still there the next time you open it.
+
+## New in 1.9.5
+
+- When a Tresor notebook locks in the portal after some time, it stays closed until you choose “Open”. A long import from DS Note no
+  longer locks halfway.
+
+## New in 1.9.4
+
+- If a Tresor notebook is locked in the portal while something is still being saved or approved, it is finished correctly or not sent
+  at all. While you type in a Tresor note, the page does not lock.
+
+## New in 1.9.3
+
+- **New key for a vault notebook:** When you create it in the portal, the apps see that it comes from one of your devices and do not ask. You do not have to do anything.
 
 ## New in 1.9.2
 

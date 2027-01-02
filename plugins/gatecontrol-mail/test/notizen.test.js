@@ -43,7 +43,7 @@ async function setup(host, c, o = {}) {
 }
 
 test('plugin.json: todo_items and todo_complete (600 an hour), todo_changed of the hub', () => {
-  assert.ok(['1.11.0', '1.12.0', '1.12.1', '1.13.0', '1.13.1', '1.14.0', '1.15.0', '1.15.1', '1.16.0', '1.17.0', '1.17.1', '1.17.2', '1.17.3', '1.18.0', '1.19.0', '1.19.1', '1.19.2', '1.20.0', '1.20.1', '1.20.2', '1.20.3', '1.20.4', '1.20.5', '1.21.0', '1.21.1', '1.22.0', '1.23.0', '1.24.0'].includes(manifest.version));
+  assert.ok(['1.11.0', '1.12.0', '1.12.1', '1.13.0', '1.13.1', '1.14.0', '1.15.0', '1.15.1', '1.16.0', '1.17.0', '1.17.1', '1.17.2', '1.17.3', '1.18.0', '1.19.0', '1.19.1', '1.19.2', '1.20.0', '1.20.1', '1.20.2', '1.20.3', '1.20.4', '1.20.5', '1.21.0', '1.21.1', '1.22.0', '1.23.0', '1.24.0', '1.24.1', '1.25.0', '1.25.1'].includes(manifest.version));
   for (const n of ['todo_items', 'todo_complete']) assert.equal(manifest.services.provides[n].maxPerHour, 600);
   assert.ok(manifest.permissions.services.includes('gatecontrol-notizen:todo_changed'));
 });

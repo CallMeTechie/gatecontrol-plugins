@@ -11,7 +11,7 @@ const { fail, b64, SIZE, clientId, posInt, nonNeg, optLine, canWrite, iso } = re
 
 // vaultChars: the encrypted entries of one vault (base64 text) — 64 MiB; with ≤ 21 vaults per person that bounds what
 // one account can store (versions add at most 10 × an entry's size).
-const LIMITS = { batch: 100, perVault: 5000, vaultChars: 64 * 1024 * 1024, history: 10, trashDays: 30, page: 200, pageMax: 500 };
+const LIMITS = { batch: 100, perVault: 5000, vaultChars: 64 * 1024 * 1024, history: 10, trashDays: 30, page: 200, pageMax: 500, ended: 500 };
 const STATE = ['live', 'trash', 'purged'];
 
 function view(r) {
@@ -231,6 +231,9 @@ async function syncIn(ctx, since, limit, vault) {
     items: rows.map(view),
     more,
     next: more ? rows[rows.length - 1].seq : seq,
+    epoch: await store.epochOf(gc), // 1.8.1: another one when the data came back from a backup
+    // 1.8.2: the vaults that ended for this person, the newest first, with the last page of a whole sync
+    ...(more || vault ? {} : { ended: (await store.all(gc, 'SELECT vault_id AS id, created, at FROM endings WHERE user_id = ? ORDER BY at DESC, vault_id LIMIT ?', [viewer, LIMITS.ended])).map((r) => ({ id: r.id, created: iso(r.created), at: iso(r.at) })) }),
   };
 }
 

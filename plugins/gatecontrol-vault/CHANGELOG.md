@@ -2,6 +2,21 @@
 
 Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüsselt.
 
+## 1.8.2
+
+- **Der Abgleich sagt, welche Tresore für die Person beendet sind** (`GET sync` → `ended: [{ id, created, at }]`, Migration 004, Tabelle
+  `endings`): gelöscht, oder kein Mitglied mehr. Nur Kennung, Anlage- und Endzeitpunkt, nur für die Person selbst, 400 Tage lang. Der Tresor
+  nennt dafür `created`. Fehlt ein
+  Tresor ohne diese Angabe, zum Beispiel nach dem Einspielen einer älteren Sicherung, behalten die Apps ihre Kopie.
+
+## 1.8.1
+
+- **Der persönliche Tresor behält seinen Schlüssel**, geteilte Tresore wechseln ihn nur nachvollziehbar: Ein neuer
+  Schlüssel schließt an den bisherigen an (README „Kryptoformat“, `follows` in `ui/crypto.js`, Testfälle für alle Apps in
+  `test/fixtures/vault-next-key-vectors.json`). Kann die Portalseite einen Schlüssel nicht zuordnen, bleibt alles lesbar,
+  gespeichert wird damit nichts (`err.key_check`). Umschläge und Einträge haben dasselbe Format wie bisher.
+- `GET sync` nennt `epoch`: ein anderer Wert, wenn die Daten aus einer Sicherung stammen (Migration 003, Tabelle `starts`).
+
 ## 1.8.0
 
 - **Backup-Codes am Login- und 2FA-Eintrag** (`backup`, Schlüssel auf oberster Ebene im verschlüsselten Eintrag:
