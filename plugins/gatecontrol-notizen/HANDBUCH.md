@@ -1,5 +1,10 @@
-<!-- version: 1.9.6 -->
+<!-- version: 1.9.7 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.7
+
+- Beim Schreiben einer Notiz im Portal siehst du neben dem Notizbuch, ob dein Text gespeichert ist. Hängt etwas, fragt eine neuere
+  GateControl-Version nach, bevor du die Seite schließt.
 
 ## Neu in 1.9.6
 

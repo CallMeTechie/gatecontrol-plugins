@@ -1,5 +1,10 @@
-<!-- version: 1.9.6 -->
+<!-- version: 1.9.7 -->
 # Notes & Tasks
+
+## New in 1.9.7
+
+- While you write a note in the portal, you see beside the notebook whether your text is saved. If something hangs, a newer GateControl
+  version asks before you close the page.
 
 ## New in 1.9.6
 
