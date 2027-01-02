@@ -144,7 +144,9 @@
         var later = setTimeout(function () { st.old = st.old.filter(function (x) { return x !== old; }); drop(old); }, 10000);
         if (later && later.unref) later.unref();
       }
+      if (!old) st.lastUse = Date.now(); // (opened just now; fetched again is no use)
       st.keys.set(id, m);
+      schedule(); // (open from now on: the time runs)
     }
     /** The decrypted names of vault `v` that this page remembers. */
     function forgetNames(v) {
@@ -264,6 +266,22 @@
       w.box.querySelectorAll('input, textarea').forEach(function (x) { x.value = ''; });
       st.win = null;
       U.closeDialog();
+    }
+
+    /** A change in vault `v`, with this browser's device. Not approved any more ('vault_device'): the vault closes here. */
+    function put(v, method, path, body) {
+      if (st.device) body.vaultDevice = st.device.id;
+      return U.api(method, path, body).catch(function (e) {
+        if (!(e && e.code === 'forbidden' && e.extra && e.extra.reason === 'vault_device')) throw e;
+        var m = keysOf(v.id);
+        if (m) { drop(m); st.keys.delete(v.id); }
+        forgetNames(v);
+        st.state.set(v.id, 'revoked');
+        st.epoch++;
+        U.renderNav();
+        U.reload();
+        throw e;
+      });
     }
 
     /** Lock every vault: the keys overwritten and forgotten, the decrypted names too, a vault shown closes. */
@@ -592,7 +610,7 @@
       var name = o.name || nameOf(n);
       // only what the person was shown: another name or content by now is a conflict
       var expect = { nameCipher: n.nameCipher, rev: n.rev };
-      var job = !o.content ? VC.encryptName(tk, v.id, v.keyVersion, name).then(function (c) { return U.api('PATCH', 'nodes/' + n.id, { nameCipher: c, expect: expect }); })
+      var job = !o.content ? VC.encryptName(tk, v.id, v.keyVersion, name).then(function (c) { return put(v, 'PATCH', 'nodes/' + n.id, { nameCipher: c, expect: expect }); })
         : decryptParts(n, null, null, null, true).then(function (parts) {
           var plain = new Blob(parts);
           return digest(parts).then(function (d) {
@@ -603,7 +621,7 @@
         }).then(function (plain) {
           return VC.encryptContent(tk, v.id, v.keyVersion, plain);
         }).then(function (parts) { return window.GC.upload(new Blob(parts, { type: 'application/octet-stream' }), {}); })
-          .then(function (up) { return VC.encryptName(tk, v.id, v.keyVersion, name).then(function (c) { return U.api('POST', 'uploads/commit', { mediaId: up.mediaId, parentId: n.parentId, encrypted: true, name: n.name, expect: expect, baseRev: n.rev, nameCipher: c, keyVersion: v.keyVersion }); }); })
+          .then(function (up) { return VC.encryptName(tk, v.id, v.keyVersion, name).then(function (c) { return put(v, 'POST', 'uploads/commit', { mediaId: up.mediaId, parentId: n.parentId, encrypted: true, name: n.name, expect: expect, baseRev: n.rev, nameCipher: c, keyVersion: v.keyVersion }); }); })
           // the version before is the unprotected one
           .then(function () { return U.api('GET', 'nodes/' + n.id + '/versions'); })
           .then(function (r) { var old = (r.versions || []).filter(function (x) { return x.rev === n.rev; }); return Promise.all(old.map(function (x) { return U.api('DELETE', 'nodes/' + n.id + '/versions/' + x.id); })); });
@@ -789,15 +807,15 @@
     function sendRotate(v, o) {
       var m = keysOf(v.id);
       if (!m) return;
-      var next = v.keyVersion + 1;
-      var tk = VC.newVaultKey();
       var rec = o.rec;
+      // (the older ones only for a new recovery key)
+      if (rec && st.damaged.has(v.id)) { VC.wipe(rec.key); U.fail(err('vault_key_damaged')); return; }
+      var next = v.keyVersion + 1;
       var used = false; // `tk` is with the keys here (or overwritten): not ended without it
       // the keys of now, copied before anything waits: a lock overwrites those in memory
       var held = new Map();
-      // (the older ones only for a new recovery key)
-      if (rec && st.damaged.has(v.id)) { U.fail(err('vault_key_damaged')); return; }
       try { m.forEach(function (k, kv) { if (rec || kv === v.keyVersion) held.set(kv, VC.ownKey(k)); }); } catch (e) { U.fail(e); return; }
+      var tk = VC.newVaultKey();
       var dropHeld = function () { held.forEach(function (k) { VC.wipe(k); }); };
       return Promise.resolve().then(function () {
         var wraps = [];
@@ -962,7 +980,7 @@
         if (taken(name)) return Promise.reject(err('exists'));
         var epoch = st.epoch;
         return VC.encryptName(current(v), v.id, v.keyVersion, name).then(function (c) {
-          return U.api('POST', 'nodes', { parentId: parent.id, encrypted: true, nameCipher: c, keyVersion: v.keyVersion });
+          return put(v, 'POST', 'nodes', { parentId: parent.id, encrypted: true, nameCipher: c, keyVersion: v.keyVersion });
         }).then(function (r) { if (st.epoch === epoch) st.names.set(r.node.id, name); U.reload(); });
       });
     }
@@ -980,7 +998,7 @@
         if (taken(name, n.id)) return Promise.reject(err('exists'));
         var epoch = st.epoch;
         return VC.encryptName(current(v), v.id, v.keyVersion, name).then(function (c) {
-          return U.api('PATCH', 'nodes/' + n.id, { nameCipher: c });
+          return put(v, 'PATCH', 'nodes/' + n.id, { nameCipher: c });
         }).then(function () { if (st.epoch === epoch) st.names.set(n.id, name); U.reload(); U.toast(T('p.renamed')); });
       });
     }
@@ -1080,7 +1098,7 @@
           return VC.encryptName(tk, v.id, v.keyVersion, name).then(function (c2) {
             var body = { mediaId: up.mediaId, parentId: u.parentId, encrypted: true, nameCipher: c2, keyVersion: v.keyVersion, mtime: u.file.lastModified || undefined };
             if (asVersion) { body.name = same.name; body.onConflict = 'version'; }
-            return U.api('POST', 'uploads/commit', body);
+            return put(v, 'POST', 'uploads/commit', body);
           });
         }).then(function (r) { end(); if (st.epoch === epoch) st.names.set(r.node.id, name); return 'done'; }, function (e) { end(); throw e; });
       });
@@ -1241,10 +1259,12 @@
     /** "Noch nicht möglich": the folders of "Nur auf diesem Gerät" and their devices (names decrypted where a key is here). */
     function blocked(v, folders) {
       var m = keysOf(v.id);
+      var epoch = st.epoch;
       Promise.all(folders.map(function (f) {
         if (!m || !f.nameCipher) return Promise.resolve(T('p.v.locked_name'));
         return VC.decryptName(m, v.id, f.nameCipher).catch(function () { return T('p.v.unreadable'); });
       })).then(function (names) {
+        if (st.epoch !== epoch) names = names.map(function () { return T('p.v.locked_name'); }); // (locked meanwhile)
         var list = h('ul', { class: 'dp-vault-local' }, folders.map(function (f, i) {
           return h('li', null, [U.icon('folder'), h('b', { text: names[i] }), h('span', { class: 'dp-meta', text: T('p.v.delete_on_device', { device: f.deviceName || T('p.v.delete_device_unknown') }) })]);
         }));

@@ -360,6 +360,23 @@ test('portal: a lock closes the windows of the vaults, and what was typed in the
       late();
       await until('locked', () => textOf($('dp-nav')).includes('Privat · gesperrt'));
       gone('the question before a new key');
+      // this browser removed meanwhile (on another device): said, and the vault closes
+      navItem($('dp-nav'), 'Verschlüsselt').click();
+      await until('the lock screen', () => byText($('dp-main'), 'span', 'Entsperren'));
+      click($('dp-main'), 'Entsperren');
+      await until('open', () => navItem($('dp-nav'), 'Steuer'));
+      const me = (await a('GET', `vaults/${v.id}/devices`)).json.devices[0].deviceId;
+      const state = (x) => host.gc.db.run('UPDATE vault_devices SET state = ? WHERE vault_id = ? AND device_id = ?', [x, v.id, me]);
+      await state('revoked');
+      await until('inside', () => textOf($('dp-crumbs')).includes('Steuer') && byText($('dp-tools'), 'span', 'Neu'));
+      click($('dp-tools'), 'Neu');
+      click(await until('the menu', () => byText(dlg(), 'span', 'Neuer Ordner') && dlg()), 'Neuer Ordner');
+      (await until('the name', () => dlg().querySelector('input'))).value = 'Belege';
+      byText(dlg(), 'span', 'Anlegen') ? click(dlg(), 'Anlegen') : dlg().querySelectorAll('button').filter((b) => /is-primary|primary/.test(b.className)).pop().click();
+      await until('said', () => /nicht mehr freigegeben/.test(textOf(w.document.body)));
+      await until('closed', () => !navItem($('dp-nav'), 'Steuer'));
+      if (!dlg().hidden) click(dlg(), 'Abbrechen');
+      await state('approved');
       // locked while the devices come: nothing is asked any more
       await ask();
       w.window.dispatch('pagehide');
