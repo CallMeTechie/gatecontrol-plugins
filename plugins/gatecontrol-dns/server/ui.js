@@ -14,7 +14,7 @@ const FILES = {
   css: read('style.css'),
   icons: read('icons.html'),
   common: read('common.js'),
-  admin: { html: read('admin.html'), js: read('admin.js') },
+  admin: { html: read('admin.html'), js: read('home-admin.js') + '</script><script>' + read('admin.js') },
   portal: { html: read('portal.html'), js: read('portal-pages.js') + '</script><script>' + read('portal.js') },
 };
 

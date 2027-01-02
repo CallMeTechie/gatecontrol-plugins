@@ -25,6 +25,7 @@ const config = require('./config');
 const rights = require('./rights');
 const api = require('./api');
 const pages = require('./pages');
+const home = require('./home');
 const { fail, host, posInt, clip } = require('./util');
 
 const SETTINGS_KEYS = ['enabled', 'upstream', 'blockResponse', 'allow', 'deny', 'log', 'excluded', 'blockForeignDns', 'homeInternet', 'pages'];
@@ -49,17 +50,17 @@ function peerGroupsOf(devices) {
   return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function all(gc) {
+async function all(gc, user) {
   const [status, settings, catalog, devices, lists, stats, pauses, homes, cfg, nm] = await Promise.all([
     host(() => v(gc).status()), host(() => v(gc).get()), host(() => v(gc).catalog()), host(() => v(gc).devices()), host(() => v(gc).lists()),
     host(() => v(gc).stats({ days: 7 })), host(() => v(gc).pauses()), host(() => v(gc).homes()), config.load(gc), names(gc),
   ]);
-  return { status, settings, catalog, devices, lists, stats, pauses, homes, config: cfg, users: nm.users, groups: nm.groups, peerGroups: peerGroupsOf(devices), durations: rights.DURATIONS, maxMinutes: config.MAX_MINUTES, pages: await pages.summary(gc), childrenNotice: (await config.loadState(gc)).childrenNotice === 'open' };
+  return { homeRequests: await home.requests(gc, user), status, settings, catalog, devices, lists, stats, pauses, homes, config: cfg, users: nm.users, groups: nm.groups, peerGroups: peerGroupsOf(devices), durations: rights.DURATIONS, maxMinutes: config.MAX_MINUTES, pages: await pages.summary(gc), childrenNotice: (await config.loadState(gc)).childrenNotice === 'open' };
 }
 
-async function live(gc) {
+async function live(gc, user) {
   const [status, devices, pauses, stats] = await Promise.all([host(() => v(gc).status()), host(() => v(gc).devices()), host(() => v(gc).pauses()), host(() => v(gc).stats({ days: 1 }))]);
-  return { status, devices, pauses, today: stats.today, pages: await pages.summary(gc) };
+  return { status, devices, pauses, today: stats.today, pages: await pages.summary(gc), homeRequests: await home.requests(gc, user) };
 }
 
 const actor = (user) => ({ actor: user.id });
@@ -236,14 +237,14 @@ async function noticeSeen(gc) {
   if (s.childrenNotice === 'open') await config.saveState(gc, { ...s, childrenNotice: 'done' });
 }
 
-async function route(req, gc, seg) {
+async function route(req, gc, seg, t) {
   const m = String(req.method || 'GET').toUpperCase();
   const b = req.body && typeof req.body === 'object' ? req.body : {};
   const user = req.user;
   const what = seg[1];
   const n = seg.length;
-  if (what === 'all' && m === 'GET' && n === 2) return all(gc);
-  if (what === 'live' && m === 'GET' && n === 2) return live(gc);
+  if (what === 'all' && m === 'GET' && n === 2) return all(gc, user);
+  if (what === 'live' && m === 'GET' && n === 2) return live(gc, user);
   if (what === 'settings' && m === 'PUT' && n === 2) {
     const patch = {};
     for (const k of Object.keys(b)) { if (!SETTINGS_KEYS.includes(k)) throw fail('invalid', { detail: k }); patch[k] = b[k]; }
@@ -266,6 +267,9 @@ async function route(req, gc, seg) {
     await host(() => v(gc).endGrant({ peerId }, actor(user)));
     return { pages: await pages.summary(gc) };
   }
+  // 1.4.0: „Um Zuordnung bitten“ — a person says that a device of the home network is theirs (server/home.js)
+  if (what === 'home-requests' && m === 'GET' && n === 2) return { requests: await home.requests(gc, user) };
+  if (what === 'home-answer' && m === 'POST' && n === 2) return home.answer(gc, t, user, b);
   if (what === 'profiles') {
     if (m === 'POST' && n === 2) return saveProfile(gc, user, null, b);
     if (m === 'PUT' && n === 3) return saveProfile(gc, user, seg[2], b);

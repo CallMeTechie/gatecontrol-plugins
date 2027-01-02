@@ -1,4 +1,4 @@
-<!-- version: 1.3.0 -->
+<!-- version: 1.4.0 -->
 # DNS-Schutz
 
 ## Was das Plugin kann
@@ -148,6 +148,20 @@ Die Freigabe gilt für diese Adresse mit allem darunter, nur für dieses Gerät,
 
 Der Admin schaltet das unter **Einstellungen › „Einzelne Seiten erlauben“** ein oder aus und legt fest, wer es darf, wie lange höchstens und ob zuletzt Gesperrtes gezeigt wird.
 
+### Zu Hause ohne VPN {#zuhause}
+
+Hat dein Heimnetz-Gateway einen DNS-Filter, lässt sich eine gesperrte Seite in der App auch ohne VPN für kurze Zeit erlauben. Dafür muss GateControl sicher wissen, an welchem Gerät jemand sitzt und wem es gehört:
+
+- **Das Gerät** stellt das Gateway selbst fest. Was eine App über sich behauptet, zählt nicht.
+- **Wem es gehört**, sagt ein Administrator. Ist das Gerät noch nicht zugeordnet, tippt die Person in der App auf **„Um Zuordnung bitten“**. Das gilt auch für Erwachsene.
+
+**Die Bitte beantworten:** Administratoren bekommen eine Mitteilung und sehen in der Übersicht eine Karte. „Vom Gateway gesehen“ ist geprüft, „Vom Gerät behauptet“ nicht. Darunter steht, welches Filterprofil und welche Sperrzeiten danach gelten. Gehört das Gerät schon jemandem, steht auch das da und muss eigens bestätigt werden.
+
+- **Router und Verstärker:** Eine Zuordnung gilt dann für alle Geräte dahinter. Ordne sie keiner Person zu.
+- Höchstens drei Bitten am Tag, nach einem Nein für dasselbe Gerät erst am nächsten Tag wieder.
+- Kinder fragen auch zu Hause ihre Eltern. Pausen, Zeiten und gefährliche Seiten sind wie im VPN geregelt.
+- Im Browser geht es ohne VPN nicht, nur in den Apps.
+
 ### In den Apps und im Portal
 
 - **Android- und Windows-App:** Zustand, Zähler und Unterbrechen für das eigene Gerät.
@@ -205,6 +219,12 @@ Auf dem Gerät ist ein fester Anbieter als „Privates DNS“ eingetragen. Stell
 
 **„Im Heimnetz gibt es schon ein Profil mit diesem Namen“.**
 Verbinde mit dem vorhandenen Heimnetz-Profil, statt es neu anzulegen – oder gib dem Profil erst einen anderen Namen.
+
+## Neu in 1.4.0
+
+- **Eine Seite auch zu Hause ohne VPN erlauben**, mit dem DNS-Filter des Heimnetz-Gateways: [Zu Hause ohne VPN](#zuhause).
+- **„Um Zuordnung bitten“:** Wer sein Gerät zu Hause benutzen will, fragt danach. Ein Administrator sieht vor dem Zustimmen, was sich ändert.
+- Braucht ein neues GateControl und ein neues Gateway.
 
 ## Neu in 1.3.0
 

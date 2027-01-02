@@ -1,4 +1,4 @@
-<!-- version: 1.3.0 -->
+<!-- version: 1.4.0 -->
 # DNS Protection
 
 ## What the plugin does
@@ -148,6 +148,20 @@ It holds for this address with everything below it, only for this device, and en
 
 The administrator switches this on or off under **Settings › “Allow single pages”** and decides who may do it, for how long at most and whether what was last blocked is shown.
 
+### At home without the VPN {#home}
+
+If the gateway of your home network has a DNS filter, a blocked page can be allowed for a short time in the app without the VPN as well. For that GateControl has to know for certain which device somebody is on and whose it is:
+
+- **The device** is found out by the gateway itself. What an app claims about itself does not count.
+- **Whose it is** an administrator says. If the device is not assigned yet, the person taps **“Ask for assignment”** in the app. That goes for adults, too.
+
+**Answering the request:** administrators get a notice and see a card in the overview. “Seen by the gateway” is checked, “Claimed by the device” is not. Below it stands which filter profile and which blocked times hold afterwards. If the device already belongs to somebody, that is shown as well and has to be confirmed separately.
+
+- **Routers and repeaters:** an assignment then holds for every device behind them. Do not assign them to a person.
+- At most three requests a day; after a no, the same device only again the next day.
+- Children ask their parents at home as well. Pauses, times and dangerous pages work as in the VPN.
+- Without the VPN it does not work in a browser, only in the apps.
+
 ### In the apps and the portal
 
 - **Android and Windows app:** state, counters and suspending for the own device.
@@ -205,6 +219,12 @@ The device has a fixed provider as “Private DNS”. Set “Private DNS” to �
 
 **“The home network already has a profile with this name”.**
 Link to the existing home profile instead of creating it – or give the profile another name first.
+
+## New in 1.4.0
+
+- **Allow a page at home without the VPN as well**, with the DNS filter of the home network's gateway: [At home without the VPN](#home).
+- **“Ask for assignment”:** whoever wants to use their device at home asks for it. An administrator sees what changes before agreeing.
+- Needs a new GateControl and a new gateway.
 
 ## New in 1.3.0
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+Braucht `gc.vpnDns` 6 (`gc.vpnDns.home`) und Gateways mit der Fähigkeit `home-proof`; ohne beides ändert sich nichts.
+
+* **Eine Seite auch zu Hause ohne VPN erlauben** (`server/home.js`): mit dem DNS-Filter des Heimnetz-Gateways. Welches Gerät jemand benutzt,
+  stellt das Gateway fest; wem es gehört, sagt ein Administrator. Kinder fragen wie bisher ihre Eltern (`pages/answer`).
+* **„Um Zuordnung bitten“** (`ui/home-admin.js`): Karte in der Übersicht mit „Vom Gateway gesehen“ und „Vom Gerät behauptet“, Profil und Sperrzeiten
+  danach, Hinweis auf Router und Verstärker. Hat sich inzwischen etwas geändert, wird neu gefragt. Mitteilungen `home_device`.
+* **App-API**: `status.home`, `pages/home-prove|recent|check|allow|end|ask|request|withdraw` (README).
+
 ## 1.3.0
 
 Braucht GateControl **1.423.0** (`gc.vpnDns` 5, `permissions.vpnDnsPages`).
