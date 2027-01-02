@@ -285,3 +285,18 @@ test('1.26.0 an answer made with its own text is listed at once; no event handle
   assert.equal(d.html, '<p>Ja</p><img src="x"><a href="https://example.com/online=1" title="onlinekurs = neu">x</a>');
   assert.deepEqual((await c.as(ANNA)('GET', 'drafts')).json.items.map((x) => x.id), [d.id]);
 }));
+
+test('1.26.0 a draft saved by an older version is cleaned when it is read; the quote of an answer too', () => withMail({}, async (host, c) => {
+  c.mail.login('anna@gmx.de', 'geheim-123');
+  c.mail.mail('anna@gmx.de', 'INBOX', { from: { name: 'Tim', address: 'tim@example.com' }, subject: 'Frage', text: 'x', html: '<p>Geht das?</p><svg><set to=x /></svg>' });
+  await c.addGmx(ANNA);
+  await c.tick();
+  const anna = c.as(ANNA);
+  const [m] = (await c.list(ANNA, {})).items;
+  const reply = (await anna('POST', 'drafts', { mode: 'reply', replyTo: m.id })).json.draft;
+  assert.match(reply.html, /Geht das\?/);
+  assert.ok(!/<svg|<set/.test(reply.html));
+  const d = (await anna('POST', 'drafts', { subject: 'Alt' })).json.draft;
+  await host.gc.db.run('UPDATE drafts SET html = ? WHERE id = ?', ['<p>Text online=ja</p><svg><set to=x /></svg>', d.id]);
+  assert.equal((await anna('GET', 'drafts/' + d.id)).json.draft.html, '<p>Text online=ja</p>');
+}));

@@ -137,7 +137,7 @@ async function warnings(gc, lang, d, a) {
 async function view(gc, lang, d) {
   const a = await store.one(gc, 'SELECT * FROM accounts WHERE id = ?', [d.account_id]);
   return {
-    id: d.id, accountId: d.account_id, to: parse(d.to_json, []), cc: parse(d.cc_json, []), bcc: parse(d.bcc_json, []), subject: d.subject, html: d.html,
+    id: d.id, accountId: d.account_id, to: parse(d.to_json, []), cc: parse(d.cc_json, []), bcc: parse(d.bcc_json, []), subject: d.subject, html: scrub(d.html), // (also one saved by an older version)
     attachments: await attsOf(gc, d.id), warnings: a ? await warnings(gc, lang, d, a) : [],
     partial: { to: '', cc: '', bcc: '', ...parse(d.partial_json, {}) },
     rev: d.rev, saveKey: d.save_key || null, mode: d.mode || null, replyTo: d.reply_msg || null, updatedAt: d.updated_at,

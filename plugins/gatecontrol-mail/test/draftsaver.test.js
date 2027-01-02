@@ -157,7 +157,7 @@ test('thrown away while the first request is under way: its draft is known, and 
 
 test('random runs: in the end the last text, every attachment once, one draft; what another device wrote is never written over unseen', async () => {
   let seed = 1;
-  const R = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const R = (n) => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
   for (let run = 0; run < (Number(process.env.RUNS) || 1500); run++) {
     seed = run + 1;
     let calm = false;

@@ -26,13 +26,16 @@ test('nothing that runs stays', () => {
     '<!--><img src=x onerror=a()>-->', '<!-- a --!><img src=x onerror=a()>', '<![CDATA[><img src=x onerror=a()>]]>', '<title><img alt="</title><img src=x onerror=a()>"></title>',
     '<textarea><p title="</textarea><img src=x onerror=a()>"></textarea>', '<a title="<img src=x onerror=a()>">x</a>', '<img src=x onerror="a()', '<p x="<img src=x onerror=a()>',
     '<a href="javascript:a()">x</a>', '<a href=javascript:a()>x</a>', "<a href=' java\nscript:a()'>x</a>", '<a href="&#106;avascript&colon;a()">x</a>', '<a href="&#x6A;ava&Tab;script:a()">x</a>',
+    '<svg><a><animate attributeName="href" values="#;javascript:a()"></a></svg>', '<svg><a><animate attributeName="href" values="#;javascript:a()">', '<svg><set attributeName=href to=javascript:a()>',
+    '<a href="&#x00000006a;avascript:a()">x</a>', `<a href="&#${'0'.repeat(3000)}106;avascript:a()">x</a>`, `<a href="${' '.repeat(3000)}javascript:a()">x</a>`, `<a href="java${'\n'.repeat(3000)}script:a()">x</a>`,
+    '<math><a href="javascript:a()">x</a></math>', '<noscript><p title="</noscript><img src=x onerror=a()>"></noscript>', '<template><img src=x onerror=a()></template>', '<xmp><p title="</xmp><img src=x onerror=a()>"></xmp>',
     '<a href="\u0001javascript:a()">x</a>', '<svg><a xlink:href="javascript:a()">x</a></svg>', '<a href="data:text/html,x">x</a>',
   ];
   for (const s of X) {
     const o = scrub(s);
     // what a browser would find in it: no such tag, no such attribute, in whatever place the reading begins
     for (const m of o.matchAll(/<(\/?)([a-z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)) {
-      assert.ok(!/^(script|style|iframe|object|embed|form|input|button|meta|link|base)$/i.test(m[2]), s + ' → ' + o);
+      assert.ok(!/^(script|style|iframe|object|embed|form|input|button|meta|link|base|svg|math|animate\w*|set|noscript|template|xmp|title|textarea|plaintext|noembed|noframes|frame|frameset)$/i.test(m[2]), s + ' → ' + o);
       assert.ok(!/(?:^|[\s/"'])on[a-z]+\s*=/i.test(m[3]) || /title="&lt;/.test(m[3]) || /(?:alt|title|x)="[^"]*&lt;/.test(m[3]), s + ' → ' + o);
       assert.ok(!/javascript|data:text/i.test(m[3]), s + ' → ' + o);
     }
@@ -44,10 +47,21 @@ test('nothing that runs stays', () => {
   assert.equal(scrub('<a title="<img src=x onerror=a()>">x</a>'), '<a title="&lt;img src=x onerror=a()&gt;">x</a>');
 });
 
-test('long input takes no long time', () => {
-  for (const s of ['<a ', '<a b="', '<script>', '<!--', '<form><', '<', '<a x=\'"', '="\'']) {
-    const from = Date.now();
-    scrub(s.repeat(150000));
-    assert.ok(Date.now() - from < 3000, s);
+test('a form goes, what is written in it stays; an empty element takes nothing with it', () => {
+  assert.equal(scrub('<form action=x><p>Mein ganzer <b>Text</b></p><input name=y></form>'), '<p>Mein ganzer <b>Text</b></p>');
+  assert.equal(scrub('<p>eins<svg/>zwei</p><svg><path d=x /></svg>'), '<p>einszwei</p>');
+});
+
+test('the work grows with the length only, however the text is made', () => {
+  const size = 400000;
+  for (const s of ['<a ', '<a b="', '<script>', '<script></script ', '</script ', '<svg><svg>', '<svg></svg ', '<!--', '<form><', '<', '<a x=\'"', '="\'', '<a href="&#00', '<b<', '</']) {
+    for (const head of ['', '<script>', '<svg>', '<a b="']) {
+      for (const tail of ['', '>', '">', '-->']) {
+        const text = (head + s.repeat(Math.ceil(size / s.length))).slice(0, size) + tail;
+        const meter = { n: 0 };
+        scrub(text, meter);
+        assert.ok(meter.n <= 25 * size, `${head} ${s} ${tail}: ${meter.n}`);
+      }
+    }
   }
 });
