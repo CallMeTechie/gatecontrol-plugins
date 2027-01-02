@@ -2902,6 +2902,7 @@
           if (S.vault.locks !== locks) { m.forEach(function (tk) { VC.wipe(tk); }); return null; } // (this browser is approved; the Tresor stays closed)
           S.vault.damaged[v.id] = lost;
           S.vault.keys[v.id] = m;
+          touchVault(); // (open from now on: the time runs)
           return VC.decryptName(m, v.id, v.nameCipher).then(function (n) { if (S.vault.locks === locks) S.vault.names[v.id] = n; }, function () {});
         });
       }).then(function () { closeDialog(); toast(T('p.recovered')); renderNav(); reloadView(); }, function (e) {
@@ -3640,6 +3641,7 @@
                 used = true;
                 S.vault.keys[id] = new Map([[1, tk]]);
                 S.vault.names[id] = name;
+                touchVault();
                 return reloadNav().then(function () { resolve(notebookOf(r.notebook.id) || { id: r.notebook.id, vault: { id: id, keyVersion: 1 } }); });
               });
             });

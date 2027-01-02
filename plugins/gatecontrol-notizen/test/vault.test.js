@@ -426,6 +426,7 @@ test('portal: a new key for a Tresor only after each other device was compared, 
     assert.equal(await version(), 3);
     // closed while it is being sent: the answer still finds the real key
     await fresh();
+    const last = textOf(shown());
     boxes().forEach(tick);
     const { call } = f.window.GC;
     let ends = null;
@@ -465,6 +466,18 @@ test('portal: a new key for a Tresor only after each other device was compared, 
     field.dispatchEvent({ type: 'input', target: field });
     time();
     assert.deepEqual([dlg.hidden, field.value], [true, '']);
+    // opened with it, and nothing else done: locked after the time as ever
+    rec().click();
+    const again = await until('the field again', () => dlg.querySelector('textarea'));
+    again.value = last;
+    time = null;
+    button(dlg, 'Öffnen').click();
+    await until('open', () => dlg.hidden && /Versicherungen/.test(textOf(doc.getElementById('na-nav'))));
+    await settle();
+    assert.ok(time, 'the time runs');
+    time();
+    await settle();
+    assert.ok(!/Versicherungen/.test(textOf(doc.getElementById('na-nav'))), 'locked');
   } finally {
     if (f) f.stop();
     await h.close();

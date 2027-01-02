@@ -4,6 +4,7 @@
 
 - **Beim Sperren schließen sich auch die Fenster der Tresor-Notizbücher**, und eingetippte Angaben werden geleert. Ein neuer
   Wiederherstellungsschlüssel bleibt stehen, bis du „Weiter“ wählst oder die Seite schließt.
+- **Mit dem Wiederherstellungsschlüssel geöffnet:** Auch dann sperrt sich das Notizbuch nach 15 Minuten ohne Nutzung wieder.
 - **Neuer Schlüssel:** Ist der Tresor gesperrt oder ein Schlüssel in diesem Browser beschädigt, sagt die Seite das vor dem Vergleichen.
 
 ## 1.11.0
