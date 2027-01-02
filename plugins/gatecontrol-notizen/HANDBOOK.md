@@ -1,5 +1,11 @@
-<!-- version: 1.10.2 -->
+<!-- version: 1.11.0 -->
 # Notes & Tasks
+
+## New in 1.11.0
+
+- **New key for a vault notebook:** Before you create it in the portal, you compare the numbers of the other devices and enter the recovery key
+  once. If you no longer have it, the page creates a new one.
+- **Safety number:** It is in the menu of the open vault notebook, in the browser and on the phone (from Android app 1.185.3).
 
 ## New in 1.10.2
 

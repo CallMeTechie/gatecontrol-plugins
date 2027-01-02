@@ -150,7 +150,7 @@
     var back = document.getElementById('na-dialog');
     clear(back);
     var box = h('div', { class: 'dp-dialog' + (o && o.wide ? ' is-wide' : ''), role: 'dialog', attrs: { 'aria-modal': 'true', 'aria-label': title } },
-      [h('div', { class: 'na-set-h' }, [h('h3', { text: title, style: 'flex:1;margin:0' }), ib('x', T('p.close'), closeDialog)])].concat(kids));
+      [h('div', { class: 'na-set-h' }, [h('h3', { text: title, style: 'flex:1;margin:0' }), ib('x', T('p.close'), closeDialog)])].concat(kids.filter(Boolean)));
     back.appendChild(box);
     back.hidden = false;
     back.onclick = function (ev) { if (ev.target === back) closeDialog(); };
@@ -504,11 +504,14 @@
     ];
   }
   function notebookMenu(b) {
-    if (b.role !== 'owner') return [{ icon: 'leave', label: T('p.leave_notebook'), danger: true, fn: function () { leave('notebook', b); } }];
+    // (everybody with the Tresor open: another device asks for this browser's number before it makes a new key)
+    var number = b.vault && S.vault.keys[b.vault.id] ? { icon: 'lock', label: T('p.vault_number'), fn: myNumber } : null;
+    if (b.role !== 'owner') return [number, { icon: 'leave', label: T('p.leave_notebook'), danger: true, fn: function () { leave('notebook', b); } }].filter(Boolean);
     var nMembers = (b.members || []).length;
     return [
       { icon: 'edit', label: T('p.edit_dots'), fn: function () { editNotebook(b); } },
       { icon: 'users', label: T('p.share_dots'), end: nMembers ? T('p.persons', { n: nMembers }) : null, fn: function () { shareDialog('notebook', b); } },
+      number,
       b.vault && S.vault.keys[b.vault.id] ? { icon: 'lock', label: T('p.recovery_new'), fn: function () { newRecovery(b); } } : null,
       b.isDefault ? null : '-',
       b.isDefault ? null : { icon: 'trash', label: T('p.delete_notebook_dots'), danger: true, fn: function () { deleteNotebook(b); } },
@@ -2113,6 +2116,12 @@
   }
 
   /** „Notizbuch bearbeiten“: name, colour, who has it (sharing in its own window). */
+  /** This browser's safety number, to compare on another device. */
+  function myNumber() {
+    device().then(function (d) { return VC.safetyNumber(d.publicRaw); }).then(function (num) {
+      dialog(T('p.vault_number'), [h('p', { class: 'dp-hint', text: T('p.vault_my_number') }), h('p', { class: 'dp-safety', text: num }), h('div', { class: 'dp-actions' }, [btn(T('p.close'), closeDialog)])]);
+    }, fail);
+  }
   function editNotebook(nb) {
     var st = { color: nb.color || 'none' };
     var cur = nb.vault ? (S.vault.names[nb.vault.id] || '') : nb.name;
@@ -2136,7 +2145,10 @@
       }
       p.then(function () { closeDialog(); reloadNav(); reloadView(); }, function (e) { errBox.textContent = errText(e); });
     };
-    dialog(T('p.nb_settings'), [labeled(T('p.name'), name), labeled(T('p.color'), colorPicker(st.color, function (c) { st.color = c; })), labeled(T('p.shared_with_label'), who), errBox,
+    // a vault notebook: this browser's number, to compare when another device confirms it
+    var mine = nb.vault && S.vault.keys[nb.vault.id] ? h('p', { class: 'dp-safety' }) : null;
+    if (mine) device().then(function (d) { return VC.safetyNumber(d.publicRaw); }).then(function (num) { mine.textContent = num; }, function () {});
+    dialog(T('p.nb_settings'), [labeled(T('p.name'), name), labeled(T('p.color'), colorPicker(st.color, function (c) { st.color = c; })), labeled(T('p.shared_with_label'), who), mine ? labeled(T('p.vault_my_number'), mine) : null, errBox,
       h('div', { class: 'dp-actions is-split' }, [nb.isDefault ? h('span') : btn(T('p.delete_notebook'), function () { closeDialog(); deleteNotebook(nb); }, { small: true, danger: true, icon: 'trash' }),
         h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), btn(T('p.save'), save, { primary: true })])])]);
     name.focus();
@@ -2995,24 +3007,100 @@
     VC.wipe(tk);
     if (now && !now.has(kv)) { now.forEach(function (k) { VC.wipe(k); }); delete S.vault.keys[id]; }
   }
+  /**
+   * "Neuen Schlüssel erzeugen": every other approved device with its number, a box each (none ticked beforehand), and
+   * the recovery key — typed once (it has to be the vault's), or a new one. run({ devices, rec, recoveryPub }) sends; the new
+   * key goes to exactly the devices shown.
+   */
+  function askRotate(name, v, list, fresh, run) {
+    return device().then(function (own) {
+      return Promise.all(list.map(function (d) {
+        var raw = VC.unb64u(d.publicKey);
+        return Promise.all([VC.deviceId(raw), VC.safetyNumber(raw)]).then(function (x) {
+          if (x[0] !== d.deviceId) throw codeErr('bad_device');
+          return { d: d, number: x[1], own: d.deviceId === own.id };
+        });
+      }));
+    }).then(function (rows) {
+      var others = rows.filter(function (r) { return !r.own; });
+      var ticked = new Set();
+      var busy = false;
+      // closed meanwhile (Abbrechen, the X): nothing is made any more
+      var root = function (n) { while (n.parentNode) n = n.parentNode; return n; };
+      var open = function () { return root(go) === root(document.body); };
+      var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+      var key = h('input', { type: 'text', class: 'dp-input', placeholder: 'XXXX-XXXX-…', attrs: { autocomplete: 'off', spellcheck: 'false', 'aria-label': T('p.recovery_key') } });
+      var hint = h('p', { class: 'dp-hint' });
+      var swap = h('button', { type: 'button', class: 'dp-btn is-small dp-rotate-swap', on: { click: function () { fresh = !fresh; paint(); } } });
+      var go = h('button', { type: 'button', class: 'dp-btn dp-btn-primary', on: { click: send } }, h('span', { text: T('p.rotate_go') }));
+      function ready() { return !busy && others.every(function (r) { return ticked.has(r.d.deviceId); }) && (fresh || key.value.replace(/[\s-]/g, '').length === 56); }
+      function paint() {
+        key.hidden = fresh;
+        hint.textContent = T(fresh ? 'p.rotate_fresh_hint' : 'p.rotate_hint');
+        swap.textContent = T(fresh ? 'p.rotate_keep' : 'p.rotate_fresh');
+        go.disabled = !ready();
+      }
+      function send() {
+        if (!ready()) return;
+        busy = true;
+        errBox.textContent = '';
+        paint();
+        var typed = null;
+        if (!fresh) { try { typed = VC.parseRecoveryKey(key.value); } catch (e) { busy = false; errBox.textContent = T('p.recovery_wrong'); paint(); return; } }
+        (typed ? VC.recoveryKeyPair(typed) : Promise.resolve(null)).then(function (kp) {
+          if (!open()) return null;
+          if (kp && VC.b64u(kp.publicRaw) !== v.recoveryPub) { errBox.textContent = T('p.recovery_wrong'); return null; }
+          closeDialog();
+          return run({ devices: list, rec: fresh ? VC.newRecoveryKey() : null, recoveryPub: kp ? kp.publicRaw : null });
+        }).catch(function (e) { fail(e); }).then(function () { busy = false; paint(); });
+      }
+      key.addEventListener('input', paint);
+      dialog(T('p.rotate_title'), [
+        h('p', { class: 'dp-hint', text: name ? '„' + name + '“ · ' + T(others.length ? 'p.rotate_sub' : 'p.rotate_sub_own') : T(others.length ? 'p.rotate_sub' : 'p.rotate_sub_own') }),
+        h('div', { class: 'dp-vault-reqs' }, others.map(function (r) {
+          var box = h('input', { type: 'checkbox', on: { change: function () { if (box.checked) ticked.add(r.d.deviceId); else ticked.delete(r.d.deviceId); paint(); } } });
+          return h('div', { class: 'dp-vault-req', attrs: { 'data-device': r.d.deviceId } }, [
+            h('div', null, [h('b', { text: [(function (id) { return (S.people.filter(function (p) { return p.id === id; })[0] || {}).name || ''; })(r.d.userId), r.d.name || T('p.rotate_unnamed')].filter(Boolean).join(' · ') })]),
+            h('p', { class: 'dp-safety', text: r.number }),
+            h('p', { class: 'dp-hint', text: r.d.platform === 'android' ? T('p.rotate_where_android') : r.d.platform === 'windows' ? T('p.rotate_where_windows') : T('p.rotate_where_web') }),
+            h('label', { class: 'dp-check' }, [box, h('span', { text: T('p.rotate_same') })]),
+          ]);
+        })),
+        h('b', { text: T('p.recovery_key') }), key, hint, h('div', null, [swap]),
+        errBox,
+        h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), function () { closeDialog(); }), go]),
+      ], { wide: true });
+      S.shown = true; // (a lock closes it, with the recovery key typed in it)
+      paint();
+    });
+  }
+
+  /** A new key for the approved devices, each compared here (and the recovery key; a new one when its holder left). */
   function rotate(nb, vv, newRecovery) {
+    if (!S.vault.keys[nb.vault.id]) { fail(codeErr('vault_locked')); return null; }
+    return api('GET', 'vaults/' + nb.vault.id + '/devices').then(function (r) {
+      var approved = (r.devices || []).filter(function (d) { return d.state === 'approved'; });
+      return askRotate(S.vault.names[nb.vault.id] || '', vv, approved, !!newRecovery, function (o) { return sendRotate(nb, vv, o); });
+    }).catch(function (e) { if (e && e.code === 'bad_device') toast(T('p.rotate_bad_device'), 'error'); else fail(e); });
+  }
+  function sendRotate(nb, vv, o) {
     var v = nb.vault;
     var m = S.vault.keys[v.id];
-    if (!m) { fail(codeErr('vault_locked')); return; }
-    if (newRecovery && S.vault.damaged[v.id]) { fail(codeErr('vault_key_damaged')); return; }
+    if (!m) { fail(codeErr('vault_locked')); return null; }
+    var rec = o.rec;
+    if (rec && S.vault.damaged[v.id]) { fail(codeErr('vault_key_damaged')); return null; }
     var next = vv.keyVersion + 1;
     var tk = VC.newVaultKey();
-    var rec = newRecovery ? VC.newRecoveryKey() : null;
     // the keys of now, copied before anything waits: a lock overwrites those in memory (the older ones only for a new recovery key)
     var held = new Map();
-    try { m.forEach(function (k, kv) { if (rec || kv === vv.keyVersion) held.set(kv, VC.ownKey(k)); }); } catch (e) { fail(e); return; }
+    try { m.forEach(function (k, kv) { if (rec || kv === vv.keyVersion) held.set(kv, VC.ownKey(k)); }); } catch (e) { fail(e); return null; }
     var drop = function () { held.forEach(function (k) { VC.wipe(k); }); };
-    api('GET', 'vaults/' + v.id + '/devices').then(function (r) {
+    return Promise.resolve().then(function () {
       var wraps = [];
       var chain = Promise.resolve();
-      (r.devices || []).filter(function (d) { return d.state === 'approved'; }).forEach(function (d) { chain = chain.then(function () { return VC.wrapNext(tk, VC.unb64u(d.publicKey), held.get(vv.keyVersion), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
+      o.devices.forEach(function (d) { chain = chain.then(function () { return VC.wrapNext(tk, VC.unb64u(d.publicKey), held.get(vv.keyVersion), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
       return chain.then(function () {
-        if (!rec) return VC.wrapKey(tk, VC.unb64u(vv.recoveryPub), v.id, next).then(function (w) { return { keyVersion: next, wraps: wraps, recoveryWrap: w }; });
+        if (!rec) return VC.wrapKey(tk, o.recoveryPub, v.id, next).then(function (w) { return { keyVersion: next, wraps: wraps, recoveryWrap: w }; });
         return Promise.all([VC.recoveryKeyPair(rec.key), VC.recoveryAuth(rec.key)]).then(function (x) {
           var all = new Map(held); all.set(next, tk);
           return wrapAll(all, x[0].publicRaw, v.id, x[0].privateKey).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
@@ -3023,6 +3111,8 @@
       return rec ? showRecovery(rec.text, send) : send();
     }).catch(function (e) {
       if (e && e.code === 'conflict' && e.extra && e.extra.reason === 'recovery_required') return rotate(nb, vv, true);
+      // another device came in between, or left: asked again, nothing ticked
+      if (e && e.code === 'conflict' && e.extra && e.extra.devices) return api('GET', 'vaults/' + v.id).then(function (r) { return rotate(nb, r.vault, !!rec); }).catch(fail);
       if (e && e.code !== 'cancelled') fail(e);
     });
   }

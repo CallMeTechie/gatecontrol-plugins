@@ -251,3 +251,151 @@ test('Tresor offline (1.1.0): a note made with a clientId once, ciphertext sent 
     assert.deepEqual(p, [{ kind: 'vault_request', vaultId: v.id, notebookId: v.nb.id, deviceId: d.id, area: 'private', vault: v.id, notebook: v.nb.id, event: 'request' }]);
   } finally { await h.close(); }
 });
+
+test('portal: who shares a Tresor notebook finds the number of this browser in its menu, once it is open', async () => {
+  const ui = require('../server/ui');
+  const { createWindow } = require('./fake-dom');
+  const h = await withHost();
+  let f;
+  try {
+    const v = await makeVault(h, ANNA, 'Versicherungen');
+    await h.ok(ANNA, 'PUT', `notebooks/${v.nb.id}/members`, { members: [MARC.id] });
+    const d = await device();
+    await h.ok(MARC, 'POST', `vaults/${v.id}/devices`, { publicKey: d.pub, name: 'Chrome', platform: 'web' });
+    await h.ok(ANNA, 'POST', `vaults/${v.id}/devices/${d.id}/approve`, { wraps: [{ keyVersion: 1, wrap: await VC.wrapKey(v.tk, d.raw, v.id, 1) }] });
+    f = createWindow(ui.render({ view: 'portal', lang: 'de', user: { id: MARC.id, loggedIn: true } }), {
+      async call(method, p, body) {
+        const [path, qs] = String(p).split('?');
+        const r = await h.host.request({ method, path, body: body === undefined ? null : body, query: Object.fromEntries(new URLSearchParams(qs || '')), user: { ...MARC, portal: true, loggedIn: true }, lang: 'de' });
+        if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
+        return r.json;
+      },
+      on() {},
+      keys: { get: async () => ({ publicKey: d.publicKey, privateKey: d.privateKey }), put: async () => true },
+    });
+    f.window.navigator = { userAgent: 'test' };
+    f.window.document.createElement('template');
+    f.run();
+    const doc = f.document;
+    const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join(''));
+    const until = async (what, fn) => { for (let i = 0; i < 2500; i++) { const x = await fn(); if (x) return x; await new Promise((r) => setTimeout(r, 3)); } throw new Error('timed out waiting for ' + what); };
+    const all = () => doc.body.querySelectorAll('button');
+    const button = (re) => all().find((b) => re.test(textOf(b).trim()));
+    const more = () => all().filter((b) => /Versicherungen|Tresor/.test(b.getAttribute('aria-label') || '') && b.getAttribute('aria-haspopup') === 'menu').pop();
+    (await until('the notebook', () => button(/^(Tresor|Versicherungen)/))).click();
+    (await until('the menu', more)).click();
+    await until('its entries', () => button(/^Notizbuch verlassen|^Verlassen/));
+    if (!button(/^Sicherheitsnummer$/)) { // not open yet
+      doc.body.click();
+      const open = button(/^Entsperren/);
+      if (open) open.click();
+      await until('open', () => !button(/^Entsperren/) && /Versicherungen/.test(textOf(doc.body)));
+      (await until('the menu again', more)).click();
+    }
+    (await until('the entry', () => button(/^Sicherheitsnummer$/))).click();
+    const num = await VC.safetyNumber(d.raw);
+    await until('the number', () => textOf(doc.getElementById('na-dialog')).includes(num));
+  } finally {
+    if (f) f.stop();
+    await h.close();
+  }
+});
+
+test('portal: a new key for a Tresor only after each other device was compared, and with its recovery key or a new one', async () => {
+  const ui = require('../server/ui');
+  const { createWindow } = require('./fake-dom');
+  const h = await withHost();
+  let f;
+  try {
+    const v = await makeVault(h, ANNA, 'Versicherungen');
+    const other = await device();
+    await h.ok(ANNA, 'POST', `vaults/${v.id}/devices`, { publicKey: other.pub, name: 'Kims Handy', platform: 'android' });
+    await h.ok(ANNA, 'POST', `vaults/${v.id}/devices/${other.id}/approve`, { wraps: [{ keyVersion: 1, wrap: await VC.wrapKey(v.tk, other.raw, v.id, 1) }] });
+    await h.host.gc.db.run('UPDATE notebooks SET needs_rotation = 1 WHERE id = ?', [v.nb.id]);
+    f = createWindow(ui.render({ view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true } }), {
+      async call(method, p, body) {
+        const [path, qs] = String(p).split('?');
+        const r = await h.host.request({ method, path, body: body === undefined ? null : body, query: Object.fromEntries(new URLSearchParams(qs || '')), user: { ...ANNA, portal: true, loggedIn: true }, lang: 'de' });
+        if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
+        return r.json;
+      },
+      on() {},
+      keys: { get: async () => ({ publicKey: v.d.publicKey, privateKey: v.d.privateKey }), put: async () => true },
+    });
+    f.window.navigator = { userAgent: 'test' };
+    f.window.document.createElement('template');
+    f.run();
+    const doc = f.document;
+    const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join(''));
+    const until = async (what, fn) => { for (let i = 0; i < 2500; i++) { const x = await fn(); if (x) return x; await new Promise((r) => setTimeout(r, 3)); } throw new Error('timed out waiting for ' + what + ': ' + textOf(doc.getElementById('na-main')).slice(0, 300)); };
+    const button = (root, text) => root.querySelectorAll('button').find((b) => textOf(b).trim().startsWith(text));
+    const main = doc.getElementById('na-main');
+    const dlg = doc.getElementById('na-dialog');
+    (await until('the notebook', () => button(doc.getElementById('na-nav'), 'Tresor') || button(doc.getElementById('na-nav'), 'Versicherungen'))).click();
+    const unlock = await until('unlock or the hint', () => button(main, 'Entsperren') || button(main, 'Neuen Schlüssel'));
+    if (textOf(unlock).includes('Entsperren')) unlock.click();
+    (await until('the hint', () => button(main, 'Neuen Schlüssel'))).click();
+    await until('the devices', () => textOf(dlg).includes('Kims Handy'));
+    const go = () => button(dlg, 'Erzeugen');
+    const box = dlg.querySelectorAll('input').find((i) => i.type === 'checkbox');
+    assert.deepEqual([!!box.checked, go().disabled, dlg.querySelectorAll('input').filter((i) => i.type === 'checkbox').length], [false, true, 1]);
+    assert.ok(textOf(dlg).includes(await VC.safetyNumber(other.raw)));
+    assert.ok(textOf(dlg).includes('in seinem Menü bei „Sicherheitsnummer“'), 'where to find it there');
+    const version = async () => (await h.ok(ANNA, 'GET', 'vaults/' + v.id)).vault.keyVersion;
+    button(dlg, 'Neuen Wiederherstellungsschlüssel erzeugen').click();
+    assert.equal(go().disabled, true, 'the number first');
+    box.checked = true;
+    box.dispatchEvent({ type: 'change', target: box });
+    go().click();
+    // the new recovery key is shown and kept before anything is sent
+    const kept = await until('the recovery key', () => textOf(dlg).includes('Ich habe ihn sicher aufbewahrt') && dlg.querySelectorAll('input').find((i) => i.type === 'checkbox'));
+    assert.equal(await version(), 1);
+    const recovery = textOf(dlg.querySelectorAll('p').find((p) => p.className === 'dp-recovery'));
+    kept.checked = true;
+    kept.dispatchEvent({ type: 'change', target: kept });
+    button(dlg, 'Weiter').click();
+    await until('the new key', async () => (await version()) === 2);
+    const keys = (await h.ok(ANNA, 'GET', `vaults/${v.id}/keys`, null, { deviceId: other.id })).keys;
+    assert.deepEqual(keys.map((k) => k.keyVersion).sort(), [1, 2], 'the device compared has it');
+
+    // again, with the recovery key there is: a wrong one is said, another device in between is asked about, a lock closes the question
+    const ask = async () => {
+      await h.host.gc.db.run('UPDATE notebooks SET needs_rotation = 1 WHERE id = ?', [v.nb.id]);
+      button(doc.getElementById('na-nav'), 'Mein Tag').click();
+      await until('away', () => !button(main, 'Neuen Schlüssel'));
+      (button(doc.getElementById('na-nav'), 'Tresor') || button(doc.getElementById('na-nav'), 'Versicherungen')).click();
+      const b = await until('the hint', () => button(main, 'Entsperren') || button(main, 'Öffnen') || button(main, 'Neuen Schlüssel'));
+      if (!textOf(b).includes('Neuen Schlüssel')) b.click();
+      (await until('the hint again', () => button(main, 'Neuen Schlüssel'))).click();
+      await until('the devices again', () => go());
+    };
+    const boxes = () => dlg.querySelectorAll('input').filter((i) => i.type === 'checkbox');
+    const tick = (b) => { b.checked = true; b.dispatchEvent({ type: 'change', target: b }); };
+    const type = (text) => { const i = dlg.querySelectorAll('input').find((x) => x.type === 'text'); i.value = text; i.dispatchEvent({ type: 'input', target: i }); };
+    await ask();
+    boxes().forEach(tick);
+    type(VC.newRecoveryKey().text);
+    go().click();
+    await until('the wrong key', () => dlg.querySelectorAll('p').some((p) => p.className === 'dp-err' && textOf(p)));
+    assert.equal(await version(), 2);
+    const third = await device();
+    await h.ok(ANNA, 'POST', `vaults/${v.id}/devices`, { publicKey: third.pub, name: 'Büro-PC', platform: 'windows' });
+    const tk2 = await VC.unwrapKey(keys.find((k) => k.keyVersion === 2).wrap, other.privateKey, other.raw, v.id, 2);
+    await h.ok(ANNA, 'POST', `vaults/${v.id}/devices/${third.id}/approve`, { wraps: [{ keyVersion: 1, wrap: await VC.wrapKey(v.tk, third.raw, v.id, 1) }, { keyVersion: 2, wrap: await VC.wrapKey(tk2, third.raw, v.id, 2) }] });
+    type(recovery);
+    go().click();
+    await until('asked again', () => textOf(dlg).includes('Büro-PC'));
+    assert.deepEqual([boxes().map((b) => !!b.checked), go().disabled, await version()], [[false, false], true, 2]);
+    type(recovery);
+    f.window.dispatch('pagehide');
+    assert.ok(!go() && !dlg.querySelectorAll('input').length, 'a lock closes it');
+    await ask();
+    boxes().forEach(tick);
+    type(recovery);
+    go().click();
+    await until('the third key', async () => (await version()) === 3);
+  } finally {
+    if (f) f.stop();
+    await h.close();
+  }
+});
