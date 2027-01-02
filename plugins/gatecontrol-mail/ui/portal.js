@@ -206,7 +206,8 @@
   function codeErr(code, extra) { var e = new Error(code); e.code = code; e.extra = extra || null; return e; }
   // the window an answer belongs to (the one that was open when it was asked for, null: none) while that answer is dealt with
   var mine;
-  /** The promise of an answer: what is done with it closes the window it was asked for in, never one opened since. */
+  /** The promise of an answer: what is done with it closes the window it was asked for in, never one opened since.
+   *  (Behind Promise.all and setTimeout there is no such window: closeDialog() takes the one on top there, as in a click.) */
   function ofWindow(p, win) {
     var then = p.then.bind(p);
     var within = function (f) {
@@ -1320,8 +1321,11 @@
     var x = o || {};
     var back = $('mp-dialog');
     // (an answer from before never takes the place of a window opened since)
-    if (win && (x.over || (mine !== undefined && mine !== win))) under.push(win);
-    else if (!x.over) under = [];
+    var late = win && mine !== undefined && mine !== win;
+    // (clicked twice: the same window from the same place, and nothing was done in it yet — the second one takes its place)
+    var twice = late && !win.used && win.from === mine && win.title === title;
+    if (win && !twice && (x.over || late)) under.push(win);
+    else if (!x.over && !twice) under = [];
     var last = document.activeElement;
     clear(back);
     var box = h('div', { class: 'dp-dialog' + (x.wide ? ' is-wide' : ''), attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title } }, [
@@ -1332,7 +1336,8 @@
     ].concat(body || []));
     back.appendChild(box);
     back.hidden = false;
-    win = { box: box, o: x, last: last };
+    var self = win = { box: box, o: x, last: twice ? win.last : last, title: title, from: mine, used: false };
+    ['input', 'change', 'click'].forEach(function (e) { box.addEventListener(e, function () { self.used = true; }); });
     if (mine !== undefined) mine = win; // (what this answer asks for from here on belongs to the new one)
     return box;
   }
@@ -1410,11 +1415,13 @@
   function peopleText(list) { return (list || []).map(function (p) { return p.name ? p.name + ' <' + p.email + '>' : p.email; }).join(', '); }
 
   function compose(o) {
+    if (compose.on) return; // (clicked twice: one draft)
     var body = { attachments: [] };
     if (o.mode) { body.mode = o.mode; body.replyTo = o.replyTo; }
     if (o.to) body.to = o.to;
     if (!o.mode && S.box !== 'all') body.accountId = S.box;
-    api('POST', 'drafts', body).then(function (r) { editDraft(r.draft, o.text, true); }, fail);
+    compose.on = true;
+    api('POST', 'drafts', body).then(function (r) { compose.on = false; editDraft(r.draft, o.text, true); }, function (e) { compose.on = false; fail(e); });
   }
 
   function suggestBox(input) {

@@ -193,6 +193,53 @@ test('an answer that comes late closes the window it was asked for in, never one
   } finally { p.stop(); }
 }));
 
+test('clicked twice: one window and one draft; one in which something was done already is not replaced', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
+  await c.addGmx(ANNA);
+  const cal = (await c.as(ANNA)('POST', 'calendars', { name: 'Verein' })).json.calendar;
+  const at = new Date();
+  at.setHours(10, 0, 0, 0);
+  const made = await c.as(ANNA)('POST', 'events', { calendarId: cal.id, title: 'Training', allDay: false, start: at.getTime(), end: at.getTime() + 3600000, timeZone: 'Europe/Berlin' });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  const p = portal(host);
+  const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
+  const escape = () => p.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  try {
+    const neu = await until('the button', () => p.button('Neue Mail'));
+    neu.click();
+    neu.click();
+    await until('the mail', () => !p.dlg().hidden);
+    await settle();
+    assert.equal(p.calls.filter((x) => x.method === 'POST' && x.path === 'drafts').length, 1);
+    escape();
+    assert.equal(p.dlg().hidden, true);
+    click(await until('the foot', () => p.label('Kalender')));
+    const event = await until('the event', () => p.all().find((x) => x.localName === 'button' && /Training/.test(textOf(x))));
+    event.click();
+    event.click();
+    await until('the window', () => !p.dlg().hidden);
+    await settle();
+    assert.equal(p.calls.filter((x) => x.method === 'GET' && /^events\/\d/.test(x.path)).length, 2);
+    escape();
+    assert.equal(p.dlg().hidden, true, 'one window');
+    // something done in the first before the second answer: both are there
+    let go;
+    const gate = new Promise((ok) => { go = ok; });
+    let n = 0;
+    p.net.hold = () => (++n > 1 ? gate : null);
+    event.click();
+    event.click();
+    await until('the window', () => !p.dlg().hidden);
+    const first = p.dlg().childNodes[0];
+    first.dispatchEvent({ type: 'input', target: first });
+    go();
+    p.net.hold = null;
+    await settle();
+    assert.notEqual(p.dlg().childNodes[0], first);
+    escape();
+    assert.equal(p.dlg().childNodes[0], first, 'still there');
+  } finally { p.stop(); }
+}));
+
 test('the plugin\'s page: „Ressource löschen“ asks in a window of the page', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
   const { resource } = (await c.admin('POST', 'admin/resources', { name: 'Beamer', kind: 'device' })).json;
   const p = page(host, { view: 'page', page: 'resources', lang: 'de' }, ADMIN);
