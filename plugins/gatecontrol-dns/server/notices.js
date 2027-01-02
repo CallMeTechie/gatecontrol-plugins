@@ -6,9 +6,13 @@
 //   pause_end  a suspension for a device or a person ran out → that person
 //   weekly     Mondays: queries, blocked and the top domains of the last seven days → every administrator (switch
 //              "Wochenbericht")
+//   page_ask   1.3.0: a child asks for a page → the parents, with „1 Std. erlauben“ / „Ablehnen“ (hook notifyAction)
+//   page_answer  the answer → the child; also to a parent whose button came too late
+//   news       once after the update to 1.3.0: children may not suspend for themselves any more → administrators
 // The events come from gc.vpnDns.on (registered in start); they are not replayed after a restart.
 
 const config = require('./config');
+const rights = require('./rights');
 const { percent } = require('./util');
 
 const WEEKLY_FROM_HOUR = 7;
@@ -127,4 +131,59 @@ async function weekly(gc, t, now = Date.now()) {
   return true;
 }
 
-module.exports = { onEvent, weekly, mondayKey };
+async function langOfUser(gc, userId) {
+  try { return langOf(await gc.users.get(userId)); } catch { return 'de'; }
+}
+
+/** A child's question: each parent in their language. Only the one page asked for. */
+async function asked(gc, t, a, { child, device, parents }) {
+  const by = new Map();
+  for (const id of parents) { const l = await langOfUser(gc, id); if (!by.has(l)) by.set(l, []); by.get(l).push(id); }
+  for (const [lang, users] of by) {
+    await send(gc, {
+      topic: 'page_ask', users, collapseKey: 'dns-ask-' + a.id, priority: 'high', ttl: Math.round((a.expiresAt - Date.now()) / 1000),
+      title: t(lang, 'notify.ask_title', { name: child }),
+      body: a.list ? t(lang, 'notify.ask_body', { domain: a.domain, device, list: t(lang, 'list.' + a.list) }) : t(lang, 'notify.ask_body_plain', { domain: a.domain, device }),
+      data: {
+        dns: { ask: a.id },
+        actions: [{ type: 'callback', id: 'page_allow', label: t(lang, 'notify.ask_allow') }, { type: 'callback', id: 'page_deny', label: t(lang, 'notify.ask_deny') }, { id: 'open', type: 'open_app_route', target: 'plg-gatecontrol-dns', label: t(lang, 'notify.ask_open') }],
+      },
+    });
+  }
+}
+
+async function answered(gc, t, a, { stronger }) {
+  const lang = await langOfUser(gc, a.userId);
+  const yes = a.state === 'allowed';
+  await send(gc, {
+    topic: 'page_answer', users: [a.userId], collapseKey: 'dns-answer-' + a.id, priority: 'normal', ttl: 3600,
+    title: t(lang, yes ? 'notify.answer_yes' : 'notify.answer_no', { name: a.by.name }),
+    body: t(lang, yes ? (stronger ? 'notify.answer_yes_later' : 'notify.answer_yes_body') : 'notify.answer_no_body', { domain: a.domain, time: yes ? clock(a.until, lang) : '' }),
+  });
+}
+
+/** A parent pressed a button and it did not count (somebody was faster, too late, the protection is off). */
+async function answerFailed(gc, t, userId, why) {
+  const lang = await langOfUser(gc, userId);
+  await send(gc, { topic: 'page_answer', users: [userId], collapseKey: 'dns-answer-late', priority: 'normal', ttl: 3600, title: t(lang, 'notify.late_title'), body: why });
+}
+
+/**
+ * Once after the update to 1.3.0: on an installation where children could suspend for themselves so far (who 'all', a
+ * family with children), the administrators are told that this is off now, and the overview shows it with a switch back
+ * (state childrenNotice 'open' until somebody decides). Everywhere else there is nothing to tell.
+ */
+async function childrenChange(gc, t) {
+  const state = await config.loadState(gc);
+  if (state.childrenNotice || !gc.vpnDns) return;
+  const done = (v) => config.loadState(gc).then((s) => config.saveState(gc, { ...s, childrenNotice: v }));
+  if (await config.childrenDecided(gc)) { await done('done'); return; }
+  const [cfg, st] = [await config.load(gc), await gc.vpnDns.status()];
+  if (!st.enabled || cfg.pause.who !== 'all') { await done('done'); return; }
+  const families = (await gc.groups.list({ kind: 'family' })) || [];   // not readable: again with the next run
+  if (!families.length || !(await rights.families(gc)).some((f) => f.children.length)) { await done('done'); return; }
+  await done('open');
+  for (const [lang, users] of await adminsByLang(gc)) await send(gc, { topic: 'news', users, collapseKey: 'dns-children', priority: 'normal', title: t(lang, 'notify.children_title'), body: t(lang, 'notify.children_body') });
+}
+
+module.exports = { asked, answered, answerFailed, langOfUser, childrenChange, onEvent, weekly, mondayKey };

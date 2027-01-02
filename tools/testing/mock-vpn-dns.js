@@ -32,6 +32,9 @@
 //     (doubleclick.net / app-measurement.com / ads.tiktok.com → 'ads', paket-zustellung-dhl.top → 'malware',
 //     pornhub.com → 'adult', bet365.com → 'gambling'), opts.vpnDns.test overrides it.
 //
+// Version 5 (GateControl ≥ 1.423.0, permissions.vpnDnsPages): grant / endGrant / grants / checkPage / recent and the setting
+//   pages { allow, recent } (services/vpnDnsPages.js). opts.vpnDns.recent: { <peerId>: [{ domain, list, danger?, agoSeconds? }] };
+//   dangerous is what the list 'malware' blocks (mock: malware.example, phish.example and everything below). host.vpnDns.grants.
 // Later hosts (the level is gc.vpnDns.version; opts.gatecontrol picks it, opts.vpnDns.version overrides it):
 //   1.265.0 (version 2): status().pihole.targets, test() answers `match { entry, kind }` and
 //     `scope` ('all' | 'profile' for own entries), `blockedBy { list, denyAll, denyProfile, schedule, other }` in status()
@@ -129,7 +132,8 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
   const on = host && perms.vpnDns === true;
   const cfg = o || {};
   // gc.vpnDns.version: 1 = 1.264.0, 2 = 1.265.0, 3 = 1.266.0, 4 = 1.267.0 (a host started with opts.vpnDns alone is 1.264.0)
-  const level = [1, 2, 3, 4].includes(cfg.version) ? cfg.version : (atLeast(267) ? 4 : (atLeast(266) ? 3 : (atLeast(265) ? 2 : 1)));
+  // 5 = the version after 1.409 (single pages for a while)
+  const level = [1, 2, 3, 4, 5].includes(cfg.version) ? cfg.version : (atLeast(410) ? 5 : atLeast(267) ? 4 : (atLeast(266) ? 3 : (atLeast(265) ? 2 : 1)));
   const BLOCK_KINDS = level >= 4 ? ['list', 'denyAll', 'denyProfile', 'schedule', 'pause', 'other'] : ['list', 'denyAll', 'denyProfile', 'schedule', 'other'];
   const blockedByOf = (raw) => Object.fromEntries(BLOCK_KINDS.map((k) => [k, Math.max(0, Number(raw && raw[k]) || 0)]));
   const SHARED = ['lists', 'safeSearch', 'allow', 'deny', 'schedules', 'users'];
@@ -180,6 +184,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
       excluded: ints(r.excluded, LIMITS.excluded),
       ...(level >= 3 ? { blockForeignDns: r.blockForeignDns === true } : {}),
       ...(level >= 4 ? { homeInternet: r.homeInternet !== false } : {}),
+      ...(level >= 5 ? { pages: { allow: !(r.pages && r.pages.allow === false), recent: !(r.pages && r.pages.recent === false) } } : {}),
       profiles,
     };
   }
@@ -190,6 +195,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
     service: cfg.service || 'filtering',
     internalDns: cfg.internalDns !== false,
     homes: [],             // what the home networks hold (level 4): [{ gateway, gateways, configured, enabled, profiles }]
+    grants: [], grantId: 0, dangerUnknown: false, dangerous: [],
     internet: { pause: new Map(), extend: new Map() },   // "Internet pausieren" / "Zeit verlängern": userId → until (ms)
     foreignDnsError: cfg.foreignDnsError || null,
     foreignSince: Date.now(),
@@ -392,7 +398,10 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
     let any = false;
     for (const [k, v] of Object.entries(b)) {
       any = true;
-      if (k === 'enabled' || (level >= 3 && k === 'blockForeignDns') || (level >= 4 && k === 'homeInternet')) {
+      if (level >= 5 && k === 'pages') {
+        for (const [f, x] of Object.entries(v || {})) { if (!['allow', 'recent'].includes(f) || typeof x !== 'boolean') throw invalid('pages: allow, recent'); out.pages[f] = x; }
+        if (!out.pages.allow) state.grants = [];
+      } else if (k === 'enabled' || (level >= 3 && k === 'blockForeignDns') || (level >= 4 && k === 'homeInternet')) {
         if (typeof v !== 'boolean') throw invalid(`${k} must be true or false`);
         out[k] = v;
       } else if (k === 'blockResponse') {
@@ -620,6 +629,77 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
     return fn(args || {}, ctx);
   };
 
+  /** services/vpnDnsPages.js */
+  function pagesApi() {
+    const SUFFIX = ['com', 'de', 'co.uk', 'github.io', 'example', 'org', 'net'];
+    const dangerous = (d) => ['malware.example', 'phish.example', ...state.dangerous].some((x) => d === x || d.endsWith('.' + x));
+    const on = () => perms.vpnDnsPages === true && getSettings().pages.allow;
+    const needPages = () => { if (perms.vpnDnsPages !== true) throw hostError('ERR_VPN_DNS_DENIED', 'this plugin has no vpnDnsPages permission'); };
+    const needOn = () => { if (!on()) throw hostError('ERR_PAGES_OFF', 'switched off'); };
+    const domainOf = (v) => {
+      const d = normPattern(String(v));
+      if (SUFFIX.includes(String(v).toLowerCase())) throw hostError(String(v).includes('.') ? 'ERR_PAGE_SUFFIX' : 'ERR_INVALID', 'a whole ending cannot be opened');
+      if (!d || d.startsWith('*.')) throw hostError('ERR_INVALID', 'a domain like example.com');
+      return d;
+    };
+    const device = (id) => { const d = devicesView().find((x) => x.peerId === id && x.type === 'peer'); if (!d) throw hostError('ERR_NOT_FOUND', 'unknown device'); return d; };
+    const live = () => { const now = Date.now(); state.grants = state.grants.filter((g) => g.until > now); return state.grants; };
+    const view = (g) => ({ id: g.id, peerId: g.peerId, device: device(g.peerId).name, userId: g.userId, domain: g.domain, since: iso(g.at), until: iso(g.until), danger: g.danger, by: g.by });
+    const ask = (d, dev) => {
+      if (stateNow() !== 'filtering') throw hostError('ERR_UNAVAILABLE', 'the filter service does not answer');
+      const s = getSettings();
+      const profile = s.profiles.find((p) => p.id === dev.profileId);
+      const r = dev.internetPaused ? { action: 'block', reason: 'paused' } : ((typeof cfg.test === 'function' && cfg.test({ domain: d, profile: clone(profile), device: dev })) || decide(d, profile, s));
+      const hit = (l) => l.some((x) => d === x || d.endsWith('.' + x));
+      return { action: r.action, reason: r.reason, list: r.list || null, danger: state.dangerUnknown ? null : dangerous(d), denied: hit([...profile.deny, ...s.deny]) };
+    };
+    const needMayPage = (d, ctx) => {
+      if (ctx.actor.role === 'admin') return;
+      if (!d.user || (d.user.role === 'admin' && d.user.id !== ctx.actor.id)) throw hostError('ERR_FORBIDDEN', 'not for this device');
+    };
+    return {
+      'vpnDns.grants': read('grants', ({ who }) => { needPages(); return on() ? live().filter((g) => (who.peerId == null || g.peerId === who.peerId) && (who.userId == null || g.userId === who.userId)).map(view) : []; }),
+      'vpnDns.checkPage': read('checkPage', ({ domain, who }) => { needPages(); const d = domainOf(domain); needOn(); return { domain: d, ...ask(d, device(who.peerId)) }; }),
+      'vpnDns.recent': read('recent', ({ who }) => {
+        needPages();
+        if (!on() || !getSettings().pages.recent) throw hostError('ERR_PAGES_OFF', 'switched off');
+        const d = device(who.peerId);
+        if (!d.user || !personCtx.get(d.user.id)) throw hostError('ERR_FORBIDDEN', 'only the person of the device');
+        return ((cfg.recent || {})[d.peerId] || []).map((e, i) => ({ domain: e.domain, agoSeconds: e.agoSeconds == null ? i * 60 : e.agoSeconds, list: e.list || 'ads', danger: e.danger === undefined ? dangerous(e.domain) : e.danger }));
+      }),
+      'vpnDns.grant': change('grant', false, ({ target }, ctx) => {
+        needPages();
+        const d = domainOf(target.domain);
+        needOn();
+        const dev = device(target.peerId);
+        needMayPage(dev, ctx);
+        const q = ask(d, dev);
+        if (dev.state !== 'filtered') throw hostError('ERR_NOT_FILTERING', 'not filtered');
+        const now = Date.now();
+        const until = target.minutes !== undefined ? now + target.minutes * 60000 : Date.parse(target.until);
+        if (!(until > now) || until - now > 36 * 3600000) throw hostError('ERR_INVALID', 'minutes or until');
+        if (q.danger === null) throw hostError('ERR_UNAVAILABLE', 'the list of dangerous pages is not loaded yet');
+        if (q.danger && (ctx.actor.role !== 'admin' || !dev.user || dev.user.id !== ctx.actor.id || target.danger !== true)) throw hostError('ERR_PAGE_DANGER', 'reported as dangerous');
+        if (q.danger && until - now > 15 * 60000) throw hostError('ERR_INVALID', 'a dangerous page: at most 15 minutes');
+        if (q.denied && ctx.actor.role !== 'admin') throw hostError('ERR_PAGE_DENIED', 'always blocked');
+        state.grants = live().filter((g) => !(g.peerId === dev.peerId && g.domain === d));
+        if (state.grants.filter((g) => g.peerId === dev.peerId).length >= 10) throw hostError('ERR_PAGE_LIMIT', 'at most 10');
+        const g = { id: ++state.grantId, peerId: dev.peerId, userId: dev.user ? dev.user.id : null, domain: d, at: now, until, danger: !!q.danger, by: { userId: ctx.actor.id, name: ctx.actor.name } };
+        state.grants.push(g);
+        audit('vpn_dns_page_allowed', { peer_id: dev.peerId }, ctx);
+        return { ...view(g), stronger: q.action === 'block' && ['paused', 'schedule', 'schedule_category'].includes(q.reason) ? q.reason : null };
+      }),
+      'vpnDns.endGrant': change('endGrant', false, ({ target }, ctx) => {
+        needPages();
+        const mine = live().filter((g) => (target.id != null ? g.id === target.id : g.peerId === target.peerId));
+        if (!mine.length) return 0;
+        needMayPage(device(mine[0].peerId), ctx);
+        state.grants = state.grants.filter((g) => !mine.includes(g));
+        return mine.length;
+      }),
+    };
+  }
+
   const api = {
     'vpnDns.status': read('status', () => {
       const now = Date.now();
@@ -777,6 +857,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
       await deliver({ type: 'resumed', scope: t.scope, id: t.scope === 'all' ? null : t.id, reason: 'manual', by: { userId: ctx.actor.id, name: ctx.actor.name } });
       return true;
     }),
+    ...(level >= 5 ? pagesApi() : {}),
     'vpnDns.restart': change('restart', true, (a, ctx) => {
       if (!wanted()) throw hostError('ERR_UNAVAILABLE', 'the DNS protection is switched off');
       state.restarts++;
@@ -816,6 +897,11 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
     return Object.freeze({
       version: level,
       ...(level >= 4 ? { homes: () => call('vpnDns.homes', {}) } : {}),
+      ...(level >= 5 ? {
+        grants: (who) => call('vpnDns.grants', { who: obj(who) }), checkPage: (domain, who) => call('vpnDns.checkPage', { domain: String(domain), who: obj(who) }),
+        recent: (who) => call('vpnDns.recent', { who: obj(who) }), grant: (target, x) => call('vpnDns.grant', { target: obj(target), ...actor(x) }),
+        endGrant: (target, x) => call('vpnDns.endGrant', { target: obj(target), ...actor(x) }),
+      } : {}),
       status: () => call('vpnDns.status', {}),
       catalog: () => call('vpnDns.catalog', {}),
       get: () => call('vpnDns.get', {}),

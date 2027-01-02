@@ -17,6 +17,7 @@ const api = require('./api');
 const admin = require('./admin');
 const rights = require('./rights');
 const notices = require('./notices');
+const pages = require('./pages');
 const texts = require('./texts.json');
 const { STATUS, isKnown, fromHost } = require('./util');
 
@@ -35,6 +36,7 @@ function errorResponse(err, lang) {
   for (const [k, v] of Object.entries(extra)) if (!(k in json)) json[k] = v;
   // why something is not allowed, in words (the apps show `error`)
   if (code === 'not_allowed' && extra.reason && texts.de['reason.' + extra.reason]) json.error = t(lang, 'reason.' + extra.reason);
+  if (code === 'page_not_allowed' && extra.reason && texts.de['pgr.' + extra.reason]) json.error = t(lang, 'pgr.' + extra.reason);
   return { status: STATUS[code], json };
 }
 
@@ -46,6 +48,7 @@ module.exports = {
     if (!gc.vpnDns) { gc.log.warn('gc.vpnDns is missing — GateControl 1.267.0 or newer is needed'); return; }
     if (state.off) { try { state.off(); } catch { /* gone */ } }
     state.off = gc.vpnDns.on((ev) => notices.onEvent(gc, t, ev).catch((e) => gc.log.warn('event not handled', ev && ev.type, (e && (e.code || e.message)) || 'error')));
+    try { await notices.childrenChange(gc, t); } catch { /* again with the background run */ }
     gc.log.info('dns protection started', gc.plugin.version);
   },
 
@@ -64,7 +67,7 @@ module.exports = {
         if (!req.user || req.user.portal || req.user.app || req.user.automation || req.user.role !== 'admin') return errorResponse({ code: 'forbidden' }, lang);
         return { status: 200, json: { ok: true, ...(await admin.route(req, gc, seg)) } };
       }
-      return { status: 200, json: { ok: true, ...(await api.route(req, gc, seg)) } };
+      return { status: 200, json: { ok: true, ...(await api.route(req, gc, seg, t)) } };
     } catch (e) {
       if (!isKnown(fromHost(e))) gc.log.warn('request failed', req && req.method, String((req && req.path) || '').split('/').slice(0, 3).join('/'), (e && (e.code || e.message)) || 'error');
       return errorResponse(e, lang);
@@ -81,6 +84,15 @@ module.exports = {
     return api.visibleFor(gc, user);
   },
 
+  /** „Erlauben“ / „Ablehnen“ on the notice about a child's question. */
+  async notifyAction({ userId, action, data } = {}, gc) {
+    try { await api.pressed(gc, t, { userId, action, data }); } catch (e) {
+      const err = fromHost(e);
+      if (isKnown(err)) await notices.answerFailed(gc, t, userId, errorResponse(err, await notices.langOfUser(gc, userId)).json.error);
+      else gc.log.warn('answer not taken', (e && (e.code || e.message)) || 'error');
+    }
+  },
+
   /** A family changed: read the parents again. */
   async groupsChanged() {
     rights.reset();
@@ -89,6 +101,7 @@ module.exports = {
   async tick(gc) {
     if (state.ticking) return;
     state.ticking = true;
+    try { await notices.childrenChange(gc, t); await pages.sweep(gc); } catch (e) { gc.log.debug('background', (e && (e.code || e.message)) || 'error'); }
     try { await notices.weekly(gc, t, Date.now()); } catch (e) { gc.log.warn('weekly report failed', (e && (e.code || e.message)) || 'error'); } finally { state.ticking = false; }
   },
 

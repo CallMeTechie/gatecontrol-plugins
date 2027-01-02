@@ -10,12 +10,14 @@
 //   POST pause  { minutes | forever: true | extend: minutes, peerId? | userId? | all? }
 //   POST resume { peerId? | userId? | all? }
 //   GET  people                      → the people (with their devices) the viewer may suspend for (admin, parent)
+//   pages/…                          → a single page for a while (server/pages.js); `pages` of status
 //   GET  log?limit&before&peerId&blockedOnly&search   → the viewer's own devices only
 //
 // Without a target a change holds for the asking device (`peerId` of the viewer), else for all devices of the person.
 
 const config = require('./config');
 const rights = require('./rights');
+const pages = require('./pages');
 const { fail, host, posInt, clip, percent } = require('./util');
 
 function personOf(req) {
@@ -190,7 +192,7 @@ async function status(gc, user) {
   counters.percent = percent(counters.blocked, counters.queries);
   let settings = null;
   const profile = (d && d.profile) || (target.devices[0] && target.devices[0].profile) || null;
-  if (profile) { try { settings = await gc.vpnDns.get(); } catch { settings = null; } }
+  try { settings = await gc.vpnDns.get(); } catch { settings = null; }
   const prof = profile && settings ? settings.profiles.find((x) => x.id === profile.id) : null;
   const home = await homeOf(gc, prof);
   return {
@@ -206,6 +208,8 @@ async function status(gc, user) {
     may: mayView(c, target),
     today: todayOf(settings, profile && profile.id),
     devices: c.mine.map((x) => deviceView(c, x, user)),
+    // 1.3.0: null = not offered here (older GateControl, switched off, filter not running)
+    pages: await pages.view(gc, c, user, settings),
     manage: c.actor.role === 'admin' || rights.isParent(c.fam, user.id),
     log: { enabled: !!c.st.log.enabled, visible: !!c.st.log.enabled && (c.cfg.logView === 'own' || c.actor.role === 'admin') },
     serverTime: new Date().toISOString(),
@@ -348,10 +352,31 @@ async function visibleFor(gc, user) {
   } catch { return false; }
 }
 
-async function route(req, gc, seg) {
+async function pagesRoute(req, gc, t, user, op, m, b) {
+  if (op === 'recent' && m === 'GET') return pages.recent(gc, user, await load(gc, user), req.query || {});
+  if (m !== 'POST') throw fail('not_found');
+  const c = await load(gc, user);
+  if (op === 'check') return pages.check(gc, user, c, b);
+  const fn = { allow: () => pages.allow(gc, user, c, b), end: () => pages.end(gc, user, c, b), ask: () => pages.ask(gc, t, user, c, b), answer: () => pages.answer(gc, t, user, c, b) }[op];
+  if (!fn) throw fail('not_found');
+  return { ...(await fn()), status: await status(gc, user) };
+}
+
+/** The button of a notice: the parent's answer. Says so when it was too late. */
+async function pressed(gc, t, { userId, action, data }) {
+  const id = data && data.dns && posInt(data.dns.ask);
+  if (!id || (action !== 'page_allow' && action !== 'page_deny')) return;
+  const u = await gc.users.get(userId);
+  if (!u) return;
+  const user = { id: u.id, name: u.name, role: u.role };
+  await pages.answer(gc, t, user, await load(gc, user), { id, allow: action === 'page_allow' });
+}
+
+async function route(req, gc, seg, t) {
   const m = String(req.method || 'GET').toUpperCase();
   const b = req.body && typeof req.body === 'object' ? req.body : {};
   const user = personOf(req);
+  if (seg.length === 2 && seg[0] === 'pages') return pagesRoute(req, gc, t, user, seg[1], m, b);
   if (seg.length !== 1) throw fail('not_found');
   if (seg[0] === 'status' && m === 'GET') return status(gc, user);
   if (seg[0] === 'pause' && m === 'POST') return pause(gc, user, b);
@@ -361,4 +386,4 @@ async function route(req, gc, seg) {
   throw fail('not_found');
 }
 
-module.exports = { route, status, pause, resume, people, log, visibleFor, logEntry, pauseView };
+module.exports = { route, pressed, load, status, pause, resume, people, log, visibleFor, logEntry, pauseView };

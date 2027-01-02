@@ -200,3 +200,12 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px;min-width:680px}
 .dn-state span{color:var(--muted);font-size:13.5px}
 @media (max-width:860px){.s5,.s7,.s6,.s4,.s8{grid-column:span 12}}
 @media (max-width:520px){.card{padding:14px;border-radius:14px}.modal-overlay{padding:10px 6px}.banner .btns{width:100%}}
+/* single pages for a while (1.3.0) */
+#dn-inbox{gap:16px}
+.pg-d{font-weight:500;overflow-wrap:anywhere}
+.pg-sel{width:auto;max-width:100%;min-height:36px}
+.pg-dev{display:flex;align-items:center;gap:8px;min-width:0}
+.pg-in{flex:1 1 220px;min-width:0}
+.pg-left{color:var(--accent);white-space:nowrap}
+.pg-box{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.pg-box small{color:var(--muted)}

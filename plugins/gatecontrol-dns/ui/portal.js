@@ -10,6 +10,15 @@
   var log = null;
   var logBlocked = false;
 
+  var pages = window.DNP.mount({
+    status: function () { return st; },
+    /** POST path → the answer (null when it failed, the reason was shown) */
+    change: function (b, path, body) {
+      b.disabled = true;
+      return D.api('POST', path, body).then(function (r) { if (r.status) st = r.status; render(); return r; }, function (e) { D.warn(e); load().catch(function () {}); return null; }).then(function (r) { b.disabled = false; return r; });
+    },
+  });
+
   function busy(b, p) { b.disabled = true; return p.catch(D.warn).then(function (r) { b.disabled = false; return r; }); }
   function change(b, path, body) {
     return busy(b, D.api('POST', path, body).then(function (r) { if (r.status) st = r.status; return st.manage ? loadPeople() : null; }).then(render));
@@ -140,6 +149,7 @@
     if (!st) return;
     $('#dn-loading').hidden = true;
     renderMe();
+    pages.render();
     renderDevices();
     renderPeople();
     renderLog();
@@ -157,7 +167,7 @@
     if (st && st.pause && st.pause.until && Date.parse(st.pause.until) < Date.now() - 1500) { st.pause = null; load().catch(function () {}); }
   }, 1000);
   setInterval(function () { if (!document.hidden) load().catch(function () {}); }, 30000);
-  load().catch(function (e) {
+  load().then(pages.load).catch(function (e) {
     var l = $('#dn-loading');
     l.textContent = D.errText(e);
     l.className = 'banner crit';

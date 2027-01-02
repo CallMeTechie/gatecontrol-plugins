@@ -156,6 +156,7 @@
       case 'schedule_category': return T('reason.schedule_category', { category: categoryName(e.category || list) });
       case 'safe_search': return T('reason.safe_search');
       case 'suspended': return T('reason.suspended');
+      case 'grant': return T('reason.grant');
       case 'no_profile': return T('reason.no_profile');
       case 'internal': case 'local': return T('reason.internal');
       case 'canary': return T('reason.canary');

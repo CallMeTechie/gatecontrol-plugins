@@ -3,6 +3,11 @@
 Die Familie in der GateControl-App (eigener Tab), im Portal (eigener Tab „Familie“) und auf
 drei Admin-Seiten. Alles bleibt auf dem eigenen Server.
 
+## 1.34.0
+
+- **Dienst `family_roles`** nennt unter `adults` die Kinder ab 18 und darf auch vom DNS-Schutz gerufen werden. `parents` und `children` bleiben, wie sie sind.
+- Braucht GateControl **1.423.0**, wie DNS-Schutz 1.3.0.
+
 ## 1.33.4
 
 - **Orte für Regeln und Erinnerungen** bekommen Nummern, die es noch nie gab, auch nach dem Einspielen einer Sicherung (Migration 020,

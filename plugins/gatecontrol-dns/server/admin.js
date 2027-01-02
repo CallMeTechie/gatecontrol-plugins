@@ -7,7 +7,7 @@
 //   GET  admin/all                       everything the page shows
 //   GET  admin/live                      what changes by itself (state, devices, suspensions, today)
 //   PUT  admin/settings                  enabled, upstream, blockResponse, allow, deny, log, excluded, blockForeignDns,
-//                                        homeInternet (gc.vpnDns.set)
+//                                        homeInternet, pages (gc.vpnDns.set)
 //   PUT  admin/config                    the plugin's own settings (server/config.js)
 //   POST admin/profiles                  a new profile            PUT | DELETE admin/profiles/<id>
 //                                        profile.home: { gateway, profile } | { gateway, create: true } | null — shared
@@ -17,14 +17,17 @@
 //   POST admin/test   { domain, peerId? | profileId? }                        "Domain prüfen"
 //   POST admin/entries { list: 'allow' | 'deny', domains: [], profileId?, remove? }
 //   POST admin/lists/refresh · POST admin/restart · GET admin/log · POST admin/log/clear
+//   POST admin/children-notice { allow? }   1.3.0: the one-time notice — read, or children may suspend again
+//   POST admin/pages/end { peerId }         1.3.0: end the opened pages of a device (the page never says which)
 //   POST admin/setup/start { lists } · GET admin/setup/state · POST admin/setup/finish | later | cancel
 
 const config = require('./config');
 const rights = require('./rights');
 const api = require('./api');
+const pages = require('./pages');
 const { fail, host, posInt, clip } = require('./util');
 
-const SETTINGS_KEYS = ['enabled', 'upstream', 'blockResponse', 'allow', 'deny', 'log', 'excluded', 'blockForeignDns', 'homeInternet'];
+const SETTINGS_KEYS = ['enabled', 'upstream', 'blockResponse', 'allow', 'deny', 'log', 'excluded', 'blockForeignDns', 'homeInternet', 'pages'];
 const PROFILE_KEYS = ['name', 'lists', 'safeSearch', 'allow', 'deny', 'schedules', 'groups', 'peerGroups', 'users', 'peers', 'home'];
 // names the ad lists of the catalogue block (which ones depends on the list — the first that is blocked is shown)
 const PROBE_BLOCK = ['googlesyndication.com', 'doubleclick.net', 'google-analytics.com', 'app-measurement.com'];
@@ -51,12 +54,12 @@ async function all(gc) {
     host(() => v(gc).status()), host(() => v(gc).get()), host(() => v(gc).catalog()), host(() => v(gc).devices()), host(() => v(gc).lists()),
     host(() => v(gc).stats({ days: 7 })), host(() => v(gc).pauses()), host(() => v(gc).homes()), config.load(gc), names(gc),
   ]);
-  return { status, settings, catalog, devices, lists, stats, pauses, homes, config: cfg, users: nm.users, groups: nm.groups, peerGroups: peerGroupsOf(devices), durations: rights.DURATIONS, maxMinutes: config.MAX_MINUTES };
+  return { status, settings, catalog, devices, lists, stats, pauses, homes, config: cfg, users: nm.users, groups: nm.groups, peerGroups: peerGroupsOf(devices), durations: rights.DURATIONS, maxMinutes: config.MAX_MINUTES, pages: await pages.summary(gc), childrenNotice: (await config.loadState(gc)).childrenNotice === 'open' };
 }
 
 async function live(gc) {
   const [status, devices, pauses, stats] = await Promise.all([host(() => v(gc).status()), host(() => v(gc).devices()), host(() => v(gc).pauses()), host(() => v(gc).stats({ days: 1 }))]);
-  return { status, devices, pauses, today: stats.today };
+  return { status, devices, pauses, today: stats.today, pages: await pages.summary(gc) };
 }
 
 const actor = (user) => ({ actor: user.id });
@@ -100,6 +103,7 @@ async function saveProfile(gc, user, id, body) {
   const saved = id === null ? after.profiles.find((p) => !known.has(p.id)) : after.profiles.find((p) => p.id === id);
   let cfg = await config.load(gc);
   if (saved && typeof b.pauseAllowed === 'boolean') cfg = await config.save(gc, { pause: { profiles: { [saved.id]: b.pauseAllowed } } });
+  if (saved && typeof b.pagesAllowed === 'boolean') cfg = await config.save(gc, { pages: { profiles: { [saved.id]: b.pagesAllowed } } });
   return { settings: after, profile: saved || null, config: cfg };
 }
 
@@ -227,6 +231,11 @@ async function setupFinish(gc) {
   return { config: await config.save(gc, { setupDone: true }), status: await host(() => v(gc).status()) };
 }
 
+async function noticeSeen(gc) {
+  const s = await config.loadState(gc);
+  if (s.childrenNotice === 'open') await config.saveState(gc, { ...s, childrenNotice: 'done' });
+}
+
 async function route(req, gc, seg) {
   const m = String(req.method || 'GET').toUpperCase();
   const b = req.body && typeof req.body === 'object' ? req.body : {};
@@ -240,7 +249,23 @@ async function route(req, gc, seg) {
     for (const k of Object.keys(b)) { if (!SETTINGS_KEYS.includes(k)) throw fail('invalid', { detail: k }); patch[k] = b[k]; }
     return { settings: await host(() => v(gc).set(patch, actor(user))), status: await host(() => v(gc).status()) };
   }
-  if (what === 'config' && m === 'PUT' && n === 2) return { config: await config.save(gc, b) };
+  if (what === 'config' && m === 'PUT' && n === 2) {
+    const saved = await config.save(gc, b);
+    if (b.pause && typeof b.pause.children === 'boolean') await noticeSeen(gc);
+    return { config: saved };
+  }
+  // the notice after the update to 1.3.0 („Kinder dürfen nicht mehr selbst unterbrechen“): read, or taken back
+  if (what === 'children-notice' && m === 'POST' && n === 2) {
+    if (b.allow === true) await config.save(gc, { pause: { children: true } });
+    await noticeSeen(gc);
+    return { config: await config.load(gc), childrenNotice: false };
+  }
+  if (what === 'pages' && seg[2] === 'end' && m === 'POST' && n === 3) {
+    const peerId = posInt(b.peerId);
+    if (!peerId) throw fail('invalid', { detail: 'peerId' });
+    await host(() => v(gc).endGrant({ peerId }, actor(user)));
+    return { pages: await pages.summary(gc) };
+  }
   if (what === 'profiles') {
     if (m === 'POST' && n === 2) return saveProfile(gc, user, null, b);
     if (m === 'PUT' && n === 3) return saveProfile(gc, user, seg[2], b);

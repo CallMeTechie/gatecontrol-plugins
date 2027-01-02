@@ -1,6 +1,6 @@
 'use strict';
 
-// Test helpers: the mock host (tools/testing/mock-host.js, GateControl 1.268.0 with gc.vpnDns —
+// Test helpers: the mock host (tools/testing/mock-host.js, GateControl 1.423.0 with gc.vpnDns —
 // tools/testing/mock-vpn-dns.js) with people, the family as GateControl's group (Marc and Sabine are parents, Lea
 // and Tim children), their VPN devices and a gateway.
 //
@@ -57,11 +57,12 @@ function settings(extra = {}) {
 
 async function setup(o = {}) {
   const host = await createHost(DIR, {
-    gatecontrol: '1.268.0',
+    gatecontrol: o.gatecontrol || '1.423.0',
     users: USERS,
     groups: o.groups || [FAMILY, BUERO],
     vpnDns: { peers: peers(), settings: o.settings === undefined ? settings() : o.settings, today: { queries: 18432, blocked: 3127, cached: 5210, top: [{ domain: 'doubleclick.net', count: 412 }, { domain: 'googlesyndication.com', count: 388 }] }, ...(o.vpnDns || {}) },
-    settings: o.config ? { 'dns.config': o.config } : {},
+    // the children of the test family may suspend as before 1.3.0, unless a test says otherwise (rawConfig: exactly what is stored)
+    settings: { ...(o.rawConfig === undefined ? { 'dns.config': { ...(o.config || {}), pause: { children: true, ...((o.config || {}).pause || {}) } } } : (o.rawConfig ? { 'dns.config': o.rawConfig } : {})), ...(o.stored || {}) },
     ...(o.host || {}),
   });
   await host.start();
@@ -80,8 +81,10 @@ async function setup(o = {}) {
     const r = await host.request({ method, path: '/admin/' + p, body: body || null, query: query || {}, user });
     return { http: r.status || 200, ...r.json };
   };
+  /** the pages opened right now, as the host holds them: ['<device> <domain>'] */
+  const grants = () => host.vpnDns.grants.map((g) => `${g.peerId} ${g.domain}`);
   const config = (patch) => admin('PUT', 'config', patch);
-  return { host, app, portal, admin, config };
+  return { host, app, portal, admin, config, grants };
 }
 
 module.exports = { setup, settings, peers, P, ADMIN, MARC, SABINE, LEA, TIM, GAST, BOSS, USERS, FAMILY, BUERO, DIR };

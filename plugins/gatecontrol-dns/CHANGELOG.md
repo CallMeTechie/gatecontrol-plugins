@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.0
+
+Braucht GateControl **1.423.0** (`gc.vpnDns` 5, `permissions.vpnDnsPages`).
+
+* **„Diese Seite eine Stunde erlauben“** (`server/pages.js`): eine gesperrte Seite für ein Gerät und 15 Minuten, 1 Stunde oder bis
+  morgen 7 Uhr freigeben. Erwachsene für die eigenen Geräte, Eltern für ihre Kinder, Admins für alle. Portal: zuletzt Gesperrtes (nur
+  für die Person selbst), Adresse eingeben, laufende Freigaben mit „Beenden“.
+* **Kinder fragen ihre Eltern**: Mitteilung mit „1 Std. erlauben“ / „Ablehnen“ (Hook `notifyAction`), die erste Antwort zählt.
+  Zwei Stunden gültig, nach einem Nein am selben Tag nicht noch einmal, höchstens zehn Fragen am Tag.
+* **Geändert: Kinder unterbrechen den Schutz nicht mehr selbst** (`pause.children`, ab Werk aus, nur bei „Alle Benutzer“). Bestehende
+  Installationen mit Kindern in der Familie: einmal eine Mitteilung an die Admins und ein Hinweis in der Übersicht mit „Wieder erlauben“.
+  Laufende Unterbrechungen bleiben. Ab 18 (Familie 1.34.0) wie Erwachsene.
+* **Einstellungen**: Karte „Einzelne Seiten erlauben“ – an/aus, wer, längste Dauer, Kinder dürfen fragen, zuletzt Gesperrtes zeigen;
+  „Gerade erlaubt“ nennt Person, Gerät und Zahl, nie die Seite.
+* **App-API**: `status.pages`, `pages/recent|check|allow|end|ask|answer` (README); Grund `children` in `may.reason`. Ältere Apps zeigen
+  für Kinder „Unterbrechen nicht erlaubt“.
+* Neue Berechtigungen: `vpnDnsPages`, Dienst `gatecontrol-familie:family_roles`.
+
 ## 1.2.0
 
 Läuft weiter ab GateControl **1.268.0** (keine neue Server-Funktion nötig).
