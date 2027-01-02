@@ -24,6 +24,21 @@ const press = (userId, n, action) => s.host.notifyAction({ userId, action, data:
 const ask = (domain = PAGE, user = LEA, peer = P.leaPhone) => s.app(user, peer, 'POST', 'pages/ask', { domain });
 
 describe('adults', () => {
+  it('a device of somebody else answers like none at all, filtered or not; the own one says why', async () => {
+    s = await start();
+    for (const [user, own] of [[GAST, P.guest], [LEA, P.leaPhone], [SABINE, null]]) {
+      for (const peerId of [P.marcWork, P.marcPhone, P.boss, P.gateway, 999]) {
+        for (const [op, b] of [['check', {}], ['allow', { for: 15 }], ['ask', {}]]) {
+          const r = await s.app(user, own, 'POST', `pages/${op}`, { domain: PAGE, peerId, ...b });
+          assert.deepEqual([...code(r), r.page, r.reason], [404, 'not_found', undefined, undefined], `${user.name} ${op} ${peerId}`);
+        }
+        assert.deepEqual(code(await s.portal(user, 'GET', 'pages/recent', null, { peerId })), [404, 'not_found'], `${user.name} recent ${peerId}`);
+      }
+    }
+    const mine = await s.app(MARC, P.marcPhone, 'POST', 'pages/allow', { domain: PAGE, peerId: P.marcWork, for: 15 });
+    assert.deepEqual([mine.code, mine.reason], ['page_not_allowed', 'not_filtered']);
+  });
+
   it('the page is the one a browser would open, however the address is written', async () => {
     s = await start();
     for (const domain of ['https://shop.example/x', 'shop.example\\geheim', 'https://shop.example\\@andere.example', 'https://shop.example?x=@andere.example', 'https://ich:geheim@shop.example:8443/x']) {

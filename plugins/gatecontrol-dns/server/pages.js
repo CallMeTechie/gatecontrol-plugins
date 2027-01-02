@@ -66,12 +66,12 @@ function endOf(v, actor, cfg, now = Date.now()) {
 function may(actor, d, cfg, fam) {
   const no = (reason) => ({ mode: null, reason });
   if (!d || d.type !== 'peer') return no('not_yours');
+  const owner = d.user;
+  const own = !!owner && owner.id === actor.id;
+  // first whose it is: nobody learns anything about a device that is none of their business
+  if (actor.role !== 'admin' && (!owner || owner.role === 'admin' || (!own && !rights.parentOfChild(fam, actor.id, owner.id)))) return no('not_yours');
   if (d.state !== 'filtered') return no('not_filtered');
   if (actor.role === 'admin') return { mode: 'allow', reason: null };
-  const owner = d.user;
-  if (!owner || owner.role === 'admin') return no('not_yours');
-  const own = owner.id === actor.id;
-  if (!own && !rights.parentOfChild(fam, actor.id, owner.id)) return no('not_yours');
   if (cfg.pages.who === 'admins') return no('admins_only');
   if (own && rights.isMinor(fam, actor.id)) return cfg.pages.ask ? { mode: 'ask', reason: null } : no('children');
   if (own && cfg.pages.who === 'profile' && cfg.pages.profiles[d.profileId] === false) return no('profile');
