@@ -245,7 +245,7 @@ async function route(gc, ctx, req, seg) {
       if (n === 1 && m === 'GET') return compose.list(gc, ctx);
       if (n === 2 && m === 'GET') return compose.get(gc, ctx, s1);
       if (n === 2 && m === 'PUT') return compose.update(gc, ctx, s1, b);
-      if (n === 2 && m === 'DELETE') return compose.remove(gc, ctx, s1);
+      if (n === 2 && m === 'DELETE') return compose.remove(gc, ctx, s1, q.rev);
       if (n === 3 && s2 === 'send' && m === 'POST') return compose.send(gc, ctx, s1, b);
       break;
     case 'outbox':

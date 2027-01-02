@@ -156,6 +156,8 @@
       touched: function () { return touched; },
       files: function () { return atts.length + add.length; },
       at: function () { return { id: id, rev: rev }; },
+      /** Is the draft, as the server has it now, as this one left it (nobody changed it elsewhere)? */
+      ours: function (x) { return (x.id === id && x.rev === rev) || own[x.saveKey] === true; },
       /** After conflict(): this text goes over the other one; without `now` (gone) it becomes a draft of its own. */
       mine: function (now) {
         held = false;

@@ -2,6 +2,13 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.26.1
+
+Weboberfläche. Keine neue Berechtigung, keine Migration.
+
+- **Ein leerer Entwurf bleibt**, wenn inzwischen auf einem anderen Gerät etwas darin steht. Vorher verschwand er beim Schließen des Fensters.
+- **Für die Apps:** `DELETE drafts/<id>?rev=` löscht nur, wenn der Entwurf noch diesen Stand hat, sonst 409 `conflict { draft }`. Ohne `rev` wie bisher.
+
 ## 1.26.0
 
 Entwürfe in der Weboberfläche. Keine neue Berechtigung, Migration 020 (Spalten an `drafts` und `draft_atts`).

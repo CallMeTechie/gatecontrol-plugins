@@ -1,4 +1,4 @@
-<!-- version: 1.26.0 -->
+<!-- version: 1.26.1 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.26.1
+
+- **An empty draft stays** if you have gone on writing in it on another device meanwhile. You find it under “Drafts”.
 
 ## New in 1.26.0
 

@@ -243,7 +243,7 @@ removed? }` since 1.8.0 once the attachment's copy was checked (see "Virus scan"
 | `POST drafts` | `{ accountId, to, cc, bcc, subject, html, replyTo?: messageId, mode?: 'reply'\|'replyAll'\|'forward', attachments: [Att] }` → `{ draft }` |
 | `PUT drafts/<id>` | the same body (only what changes; `attachments` is the whole list — `{ id }` keeps one) → `{ draft }` |
 | `GET drafts` | since 1.26.0 (feature `drafts`): `{ items: [{ id, rev, accountId, to (≤ 3), toCount, subject, snippet, attachments: n, mode, updatedAt }] }`, last changed first, ≤ 200; not what waits in the outbox, nothing empty, no answer nobody wrote in |
-| `GET drafts/<id>` / `DELETE drafts/<id>` | `{ draft }` / `{ ok }` |
+| `GET drafts/<id>` / `DELETE drafts/<id>` | `{ draft }` / `{ ok }`; since 1.26.1 `DELETE drafts/<id>?rev=`: only in this state, else 409 `conflict { draft }` and it stays |
 | `POST drafts/<id>/send` | `{ sendAt?, rev? }` → `{ outboxId, undoUntil, sendAt }` |
 | `POST outbox/<id>/cancel` | `{ draftId }` (waiting or failed) |
 | `GET outbox` | `{ items: [{ id, draftId, accountId, subject, sendAt, state: 'waiting'\|'sending'\|'failed', error? }] }` |
