@@ -2,7 +2,7 @@
 
 ## 1.4.0
 
-Braucht `gc.vpnDns` 6 (`gc.vpnDns.home`) und Gateways mit der Fähigkeit `home-proof`; ohne beides ändert sich nichts.
+Braucht GateControl **1.427.0** (`gc.vpnDns` 6, `gc.vpnDns.home`). Seiten zu Hause brauchen Gateways mit der Fähigkeit `home-proof`; mit älteren ändert sich dort nichts.
 
 * **Eine Seite auch zu Hause ohne VPN erlauben** (`server/home.js`): mit dem DNS-Filter des Heimnetz-Gateways. Welches Gerät jemand benutzt,
   stellt das Gateway fest; wem es gehört, sagt ein Administrator. Kinder fragen wie bisher ihre Eltern (`pages/answer`).

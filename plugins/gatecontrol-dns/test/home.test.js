@@ -41,7 +41,7 @@ describe('the own device at home', () => {
     assert.equal((await app(MARC, 'POST', 'pages/home-prove', {}, false)).code, 'not_home');
     assert.deepEqual(open(), []);
     await s.host.close();
-    s = await setup();
+    s = await setup({ gatecontrol: '1.423.0' });
     assert.equal(await status(MARC), null);
     assert.equal((await app(MARC, 'POST', 'pages/home-allow', { domain: PAGE, for: 15 })).code, 'unsupported');
     assert.deepEqual((await s.admin('GET', 'live')).homeRequests, []);

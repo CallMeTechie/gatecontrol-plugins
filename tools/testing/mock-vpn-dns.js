@@ -35,8 +35,7 @@
 // Version 5 (GateControl ≥ 1.423.0, permissions.vpnDnsPages): grant / endGrant / grants / checkPage / recent and the setting
 //   pages { allow, recent } (services/vpnDnsPages.js). opts.vpnDns.recent: { <peerId>: [{ domain, list, danger?, agoSeconds? }] };
 //   dangerous is what the list 'malware' blocks (mock: malware.example, phish.example and everything below). host.vpnDns.grants.
-// Version 6 (single pages at home without the VPN, gc.vpnDns.home; services/homeProof.js, homePages.js): only with opts.vpnDns.version 6 until the
-//   server that has it is out; see homeApi() below.
+// Version 6 (GateControl ≥ 1.427.0, single pages at home without the VPN, gc.vpnDns.home; services/homeProof.js, homePages.js): see homeApi() below.
 // Later hosts (the level is gc.vpnDns.version; opts.gatecontrol picks it, opts.vpnDns.version overrides it):
 //   1.265.0 (version 2): status().pihole.targets, test() answers `match { entry, kind }` and
 //     `scope` ('all' | 'profile' for own entries), `blockedBy { list, denyAll, denyProfile, schedule, other }` in status()
@@ -135,7 +134,7 @@ function install({ opts, perms, atLeast, enabledUser, hostError, personCtx, grou
   const cfg = o || {};
   // gc.vpnDns.version: 1 = 1.264.0, 2 = 1.265.0, 3 = 1.266.0, 4 = 1.267.0 (a host started with opts.vpnDns alone is 1.264.0)
   // 5 = the version after 1.409 (single pages for a while)
-  const level = [1, 2, 3, 4, 5, 6].includes(cfg.version) ? cfg.version : (atLeast(410) ? 5 : atLeast(267) ? 4 : (atLeast(266) ? 3 : (atLeast(265) ? 2 : 1)));
+  const level = [1, 2, 3, 4, 5, 6].includes(cfg.version) ? cfg.version : (atLeast(427) ? 6 : atLeast(410) ? 5 : atLeast(267) ? 4 : (atLeast(266) ? 3 : (atLeast(265) ? 2 : 1)));
   const BLOCK_KINDS = level >= 4 ? ['list', 'denyAll', 'denyProfile', 'schedule', 'pause', 'other'] : ['list', 'denyAll', 'denyProfile', 'schedule', 'other'];
   const blockedByOf = (raw) => Object.fromEntries(BLOCK_KINDS.map((k) => [k, Math.max(0, Number(raw && raw[k]) || 0)]));
   const SHARED = ['lists', 'safeSearch', 'allow', 'deny', 'schedules', 'users'];

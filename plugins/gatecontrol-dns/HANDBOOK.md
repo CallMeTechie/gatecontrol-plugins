@@ -16,7 +16,7 @@
 
 ## Requirements
 
-- GateControl **1.423.0** or later.
+- GateControl **1.427.0** or later.
 - GateControl’s internal DNS is switched on (that is the default).
 - A licence for the plugin. Without a licence, or when the plugin is switched off, the server does not filter; the settings are kept.
 - For “parents suspend for their children” and “Pause internet”: the plugin **Familie** (1.15.0 or later). It creates the family as a group in GateControl.
@@ -224,7 +224,7 @@ Link to the existing home profile instead of creating it – or give the profile
 
 - **Allow a page at home without the VPN as well**, with the DNS filter of the home network's gateway: [At home without the VPN](#home).
 - **“Ask for assignment”:** whoever wants to use their device at home asks for it. An administrator sees what changes before agreeing.
-- Needs a new GateControl and a new gateway.
+- Needs GateControl 1.427.0 or later and an up-to-date gateway.
 
 ## New in 1.3.0
 
