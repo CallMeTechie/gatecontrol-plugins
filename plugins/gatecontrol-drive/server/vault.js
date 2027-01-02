@@ -596,6 +596,14 @@ async function remove(ctx, id, body) {
 
 // ─── Nodes inside a vault (nodes.js, files.js) ─────
 
+/** `vaultDevice` of a change in a vault: the sender's device there. Not approved → 403 forbidden { reason: 'vault_device' }. */
+async function checkDevice(ctx, vaultId, given) {
+  if (given == null) return;
+  if (typeof given !== 'string' || !DEVICE_ID_RE.test(given)) throw fail('invalid', { field: 'vaultDevice' });
+  const d = await store.one(ctx.gc, 'SELECT state FROM vault_devices WHERE vault_id = ? AND device_id = ? AND user_id = ?', [vaultId, given, ctx.viewer]);
+  if (!d || d.state !== 'approved') throw fail('forbidden', { reason: 'vault_device' });
+}
+
 /**
  * What a new node in folder `parent` gets: { vaultId, name (opaque), nameCipher, keyVersion } inside a vault (the body
  * must say encrypted: true and carry nameCipher with the current key version), null outside (encrypted: true there →
@@ -610,6 +618,7 @@ async function forNewNode(ctx, parent, b, { needName = true } = {}) {
   if (!enc) throw fail('invalid', { field: 'encrypted' });
   const v = await row(ctx.gc, parent.vault_id);
   if (!v) throw fail('not_found');
+  await checkDevice(ctx, v.id, b.vaultDevice);
   const kv = keyVersionArg(b.keyVersion);
   if (kv !== v.key_version) throw fail('conflict', { reason: 'stale_key', keyVersion: v.key_version });
   const nameCipher = b.nameCipher == null && !needName ? null : nameCipherArg(b.nameCipher);
@@ -705,7 +714,7 @@ async function announce(gc, ctx, texts) {
 
 module.exports = {
   VAULT_ID_RE, DEVICE_ID_RE, OPAQUE_RE, RECOVERY, WRAP_BYTES,
-  pubArg, wrapArg, nameCipherArg, nameVersion, deviceIdOf, opaqueName, keyVersionArg,
+  checkDevice, pubArg, wrapArg, nameCipherArg, nameVersion, deviceIdOf, opaqueName, keyVersionArg,
   row, reach, of, refresh, view, create, list, get, keys, recovery, devices, ask, approve, revoke, rotate, setRecovery, forNewNode, forget, announce, toRoots,
   summary, remove, CONFIRM,
 };

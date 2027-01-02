@@ -1189,7 +1189,7 @@ characters, also the file name on a NAS). In a vault:
 * `PATCH nodes/<id> { nameCipher }` renames, `{ parentId }` moves within the same vault (the vault's folder: not at all
   since 1.11.0 — it stays in the top folder of its area);
 * `keyVersion` (and the version in `nameCipher`) must be the vault's current one: `409 { code: 'conflict', reason:
-  'stale_key', keyVersion }` — fetch the keys again (after a rotation);
+  'stale_key', keyVersion }` — fetch the keys again (after a rotation); `vaultDevice` (since 1.38.2; also with a `nameCipher` of `PATCH nodes/<id>`): the sender's device in this vault; not approved → `403 forbidden { reason: 'vault_device' }`;
 * refused with `400 { field }`: a plain node in a vault, `encrypted` outside one, a `name` that is not opaque, moving
   anything into or out of a vault, a vault inside a vault, a vault (or a folder holding one) into another area.
 

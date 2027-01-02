@@ -376,6 +376,7 @@ async function update(ctx, id, body, opts = {}) {
       // the vault's folder stays in the top folder of its area (since 1.11.0 — the vaults are in the menu)
       if (root ? parent.node.id !== node.parent_id : parent.node.vault_id !== node.vault_id) throw fail('invalid', { field: 'parentId' });
       if (b.nameCipher != null) {
+        await vaults().checkDevice(ctx, node.vault_id, b.vaultDevice);
         cipher = vaults().nameCipherArg(b.nameCipher);
         // a new name under the current key; the time travel (opts.anyKey) brings back one of an older key
         const kv = vaults().nameVersion(cipher);

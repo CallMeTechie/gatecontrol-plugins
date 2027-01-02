@@ -483,3 +483,32 @@ test('the time travel brings an encrypted name back', async () => {
     assert.equal(await VC.decryptName({ 1: v.tk }, v.id, now.nameCipher), 'Erst.pdf');
   });
 });
+
+test('vaultDevice: a device that is not approved is refused', () => withHost({}, async (host, c) => {
+  const a = c.as(ANNA);
+  const mine = await c.area(ANNA, 'mine');
+  const d1 = await deviceOf();
+  const d2 = await deviceOf();
+  const v = await makeVault(a, mine.rootId, d1);
+  const name = (x, kv = 1, tk = v.tk) => VC.encryptName(tk, v.id, kv, x);
+  const up = (x, vaultDevice) => putEncrypted(c, ANNA, v, v.node.id, x, 'Inhalt', { body: vaultDevice === undefined ? {} : { vaultDevice } });
+  const why = (r) => [r.status, r.json.code, r.json.reason];
+  const refused = [403, 'forbidden', 'vault_device'];
+  await a('POST', `vaults/${v.id}/devices`, { publicKey: d2.publicKey, name: 'Zwei', platform: 'windows' });
+  assert.deepEqual(why(await up('a', d2.id)), refused, 'asked, not approved yet');
+  await a('POST', `vaults/${v.id}/devices/${d2.id}/approve`, { wraps: [{ keyVersion: 1, wrap: await VC.wrapKey(v.tk, d2.publicRaw, v.id, 1) }] });
+  const node = (await up('a', d2.id)).json.node;
+  assert.ok(node.id);
+  assert.equal((await a('DELETE', `vaults/${v.id}/devices/${d2.id}`)).status, 200);
+  const folder = async (vaultDevice) => a('POST', 'nodes', { parentId: v.node.id, encrypted: true, nameCipher: await name('Ordner'), keyVersion: 1, vaultDevice });
+  const rename = async (vaultDevice) => a('PATCH', 'nodes/' + node.id, { nameCipher: await name('neu'), vaultDevice });
+  for (const id of [d2.id, 'x'.repeat(22)]) for (const r of [await up('b', id), await folder(id), await rename(id)]) assert.deepEqual(why(r), refused);
+  assert.equal((await up('b', 7)).status, 400);
+  // approved ones go on; then a new key
+  for (const r of [await up('c', d1.id), await up('d'), await folder(d1.id), await folder(), await rename(d1.id), await rename()]) assert.equal(r.status, 200, JSON.stringify(r.json));
+  const tk2 = VC.newVaultKey();
+  const rk = await VC.recoveryKeyPair(v.rec.key);
+  assert.equal((await a('POST', `vaults/${v.id}/rotate`, { keyVersion: 2, wraps: [{ deviceId: d1.id, wrap: await VC.wrapNext(tk2, d1.publicRaw, v.tk, v.id, 2) }], recoveryWrap: await VC.wrapKey(tk2, rk.publicRaw, v.id, 2) })).status, 200);
+  assert.equal((await up('e')).json.reason, 'stale_key');
+  assert.equal((await putEncrypted(c, ANNA, v, v.node.id, 'f', 'x', { keyVersion: 2, tk: tk2 })).status, 200);
+}));

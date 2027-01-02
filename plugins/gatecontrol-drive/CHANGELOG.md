@@ -2,6 +2,13 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.38.2
+
+Keine neue Berechtigung, keine Migration.
+
+- **Browser aus einem Tresor entfernt:** Ist die Seite dabei noch offen, sagt sie das und schließt den Tresor.
+- Kleine Verbesserungen an der Sperre der Tresore.
+
 ## 1.38.1
 
 Weboberfläche. Keine neue Berechtigung, keine Migration.

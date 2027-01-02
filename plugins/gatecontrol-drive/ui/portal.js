@@ -335,6 +335,7 @@
   }
   function errText(e) {
     var code = (e && e.code) || 'failed';
+    if (e && e.extra && e.extra.reason === 'vault_device') return T('p.v.device_removed');
     if (e && e.extra && typeof e.extra.error === 'string' && e.extra.error) return e.extra.error;
     var k = 'err.' + code;
     return CTX.texts && CTX.texts[k] ? T(k) : T('err.generic', { code: code });
