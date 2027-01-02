@@ -16,7 +16,7 @@
 
 ## Voraussetzungen
 
-- GateControl **1.427.0** oder neuer.
+- GateControl **1.428.0** oder neuer.
 - Das interne DNS von GateControl ist eingeschaltet (das ist die Voreinstellung).
 - Eine Lizenz für das Plugin. Ohne Lizenz oder wenn das Plugin ausgeschaltet wird, filtert der Server nicht; die Einstellungen bleiben erhalten.
 - Für „Eltern unterbrechen für ihre Kinder“ und „Internet pausieren“: das Plugin **Familie** (ab 1.15.0). Es legt die Familie als Gruppe in GateControl an.
@@ -224,7 +224,7 @@ Verbinde mit dem vorhandenen Heimnetz-Profil, statt es neu anzulegen – oder gi
 
 - **Eine Seite auch zu Hause ohne VPN erlauben**, mit dem DNS-Filter des Heimnetz-Gateways: [Zu Hause ohne VPN](#zuhause).
 - **„Um Zuordnung bitten“:** Wer sein Gerät zu Hause benutzen will, fragt danach. Ein Administrator sieht vor dem Zustimmen, was sich ändert.
-- Braucht GateControl 1.427.0 oder neuer, dazu ein aktuelles Gateway.
+- Braucht GateControl 1.428.0 oder neuer, dazu ein aktuelles Gateway.
 
 ## Neu in 1.3.0
 

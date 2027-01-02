@@ -114,7 +114,7 @@ describe('render', () => {
     assert.equal(manifest.ui.nav, undefined, 'administration lives on the settings page, not in the sidebar');
     assert.deepEqual(Object.keys(manifest.permissions).sort(), ['app', 'background', 'groups', 'notify', 'portal', 'services', 'users', 'vpnDns', 'vpnDnsPages']);
     assert.equal(manifest.permissions.groups, 'read');
-    assert.equal(manifest.gatecontrol, '>=1.427.0');
+    assert.equal(manifest.gatecontrol, '>=1.428.0');
     assert.deepEqual(manifest.license, { required: true });
   });
 });
