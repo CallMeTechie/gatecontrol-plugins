@@ -1,5 +1,19 @@
-<!-- version: 1.9.6 -->
+<!-- version: 1.9.9 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.9
+
+- Schließt du die Seite, während eine Notiz noch gespeichert wird, geht auch das zuletzt Getippte noch hinaus.
+
+## Neu in 1.9.8
+
+- Nicht gespeicherter Text einer Tresor-Notiz bleibt auch bei einem schnellen Doppelklick da. Nach dem Löschen einer Notiz oder eines
+  Notizbuchs fragt die Seite beim Verlassen nicht mehr danach.
+
+## Neu in 1.9.7
+
+- Beim Schreiben einer Notiz im Portal siehst du neben dem Notizbuch, ob dein Text gespeichert ist. Hängt etwas, fragt eine neuere
+  GateControl-Version nach, bevor du die Seite schließt.
 
 ## Neu in 1.9.6
 

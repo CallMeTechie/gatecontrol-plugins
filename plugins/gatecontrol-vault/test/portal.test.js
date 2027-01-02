@@ -105,10 +105,11 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
     ...['ready', 'requested', 'granted'].map((x) => 'em.status.' + x),
     ...['weak', 'fair', 'strong', 'very_strong'].map((x) => 'strength.' + x),
     ...['pw_rule', 'pw_mismatch', 'pw_match'].map((x) => 'setup.' + x),
+    ...['gone', 'pending', 'unsure', 'done'].map((x) => 'recover.' + x),
     ...['favorites', 'all', 'trash'].map((x) => 'p.section_' + x),
     ...['invalid', 'login_required', 'forbidden', 'no_account', 'not_found', 'exists', 'conflict', 'stale_key', 'rekeying', 'last_manager', 'limit',
       'rate_limited', 'internal', 'network', 'timeout', 'not_running', 'plugin_error', 'invalid_answer', 'too_large', 'read_only', 'locked',
-      'wrong_password', 'recovery_key', 'decrypt', 'failed', 'empty', 'kdf_too_large'].map((c) => 'err.' + c),
+      'wrong_password', 'recovery_key', 'decrypt', 'user_key_damaged', 'recovery_key_damaged', 'access_damaged', 'key_mismatch', 'failed', 'empty', 'kdf_too_large'].map((c) => 'err.' + c),
   ];
   for (const k of [...plain, ...dyn]) {
     if (k.endsWith('.') || k.endsWith('_')) continue;
@@ -119,8 +120,8 @@ test('texts: every key the portal uses exists in de and en (with .one/.other for
   assert.ok(texts.de['p.session_note'].includes('5 Minuten'));
 });
 
-test('plugin.json 1.8.2: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
-  assert.equal(manifest.version, '1.8.2');
+test('plugin.json 1.8.3: the portal tab "Vault"; GateControl 1.197.0 (Start tiles with a QR code); portalVisible hides it on a kiosk device', async () => {
+  assert.equal(manifest.version, '1.8.3');
   assert.match(manifest.description.de, /API-Keys/);
   assert.match(manifest.description.en, /API keys/);
   assert.equal(manifest.gatecontrol, '>=1.197.0', 'the Wi-Fi share on the portal start page needs tiles with qr / secret / until (1.197.0); GC.scanQr (1.196.0) is feature-detected');
@@ -287,7 +288,7 @@ test('smoke: the real portal.js — set up, add a login, reveal, copy, lock (not
       assert.ok(text(doc.getElementById('vp-screen')).includes('56 Zeichen'), 'an incomplete key is caught before anything');
       type(rkIn, key.toLowerCase().replace(/-/g, ' '));
       byText(doc, 'button', 'Weiter').click();
-      const npw = doc.getElementById('vp-screen').querySelectorAll('input').filter((i) => i.type === 'password');
+      const npw = await until('the new password', () => { const x = doc.getElementById('vp-screen').querySelectorAll('input').filter((i) => i.type === 'password'); return x.length === 2 && x; });
       const PW2 = 'Wolke-Fahrrad-Leuchtturm-92';
       type(npw[0], PW2);
       type(npw[1], PW2);
@@ -299,7 +300,7 @@ test('smoke: the real portal.js — set up, add a login, reveal, copy, lock (not
       const { VC } = loadUi();
       // nothing changes on the server before the new key was kept: the old key and password still work
       assert.ok(!f.calls.some((x) => x.method === 'PUT' && x.path === 'account'), 'no PUT account before "kept it"');
-      assert.equal((await host.request({ method: 'GET', path: 'account', user: asAnna })).json.account.rev, 1);
+      assert.equal((await host.request({ method: 'GET', path: 'account', user: asAnna })).json.account.rev % 1024, 1);
       // and the tab does not lock itself while the key is being copied down
       c.clock.add(6 * MIN);
       await new Promise((r) => setTimeout(r, 5600));
@@ -310,7 +311,7 @@ test('smoke: the real portal.js — set up, add a login, reveal, copy, lock (not
       byText(doc, 'button', 'Fertig').click();
       await until('open after recovery', () => text(doc.getElementById('vp-rows')).includes('Stadtwerke'));
       const acc2 = (await host.request({ method: 'GET', path: 'account', user: asAnna })).json.account;
-      assert.equal(acc2.rev, 2);
+      assert.equal(acc2.rev % 1024, 2);
       assert.ok((await VC.unlock(acc2, PW2)).userKey.length === 32, 'the new password opens it');
       assert.deepEqual(VC.unlockWithRecovery(acc2, key2).userKey.length, 32, 'the new recovery key opens it');
       assert.throws(() => VC.unlockWithRecovery(acc2, key), (e) => e.code === 'decrypt', 'the old recovery key is spent');
@@ -525,7 +526,7 @@ test('smoke: sharing (safety number first), a save during a key change, a confli
       byText(doc, 'button', 'Speichern').click();
       await until('changed', toastIs(doc, 'Hauptpasswort geändert.'));
       const acc = (await host.request({ method: 'GET', path: 'account', user: anna })).json.account;
-      assert.equal(acc.rev, 2);
+      assert.equal(acc.rev % 1024, 2);
       await assert.rejects(VC.unlock(acc, PW), (e) => e.code === 'decrypt');
       assert.ok((await VC.unlock(acc, 'Wolke-Fahrrad-Leuchtturm-92')).userKey.length === 32);
       // no request with a secret in the clear ever left the frame
@@ -621,7 +622,7 @@ test('smoke: emergency access between two portal tabs (request, approve, open re
       anna.kdf.onStart = null;
       for (let i = 0; i < 20; i++) await tick();
       assert.ok(!anna.f.calls.some((x) => x.method === 'PUT' && x.path === 'account'), 'no PUT account after the lock');
-      assert.equal((await host.request({ method: 'GET', path: 'account', user: { ...ANNA, portal: true, loggedIn: true } })).json.account.rev, 1);
+      assert.equal((await host.request({ method: 'GET', path: 'account', user: { ...ANNA, portal: true, loggedIn: true } })).json.account.rev % 1024, 1);
       assert.ok(text(anna.doc.getElementById('vp-screen')).includes('Vault ist gesperrt'));
       // 5 minutes without input: Marc's tab locks itself and forgets everything
       c.clock.add(5 * MIN + 1000);

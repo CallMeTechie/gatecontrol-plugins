@@ -1,5 +1,19 @@
-<!-- version: 1.9.6 -->
+<!-- version: 1.9.9 -->
 # Notes & Tasks
+
+## New in 1.9.9
+
+- If you close the page while a note is still being saved, what you typed last is sent as well.
+
+## New in 1.9.8
+
+- Unsaved text of a note in a vault notebook stays there even after a quick double click. Once a note or a notebook is deleted, the page no
+  longer asks about it when you leave.
+
+## New in 1.9.7
+
+- While you write a note in the portal, you see beside the notebook whether your text is saved. If something hangs, a newer GateControl
+  version asks before you close the page.
 
 ## New in 1.9.6
 

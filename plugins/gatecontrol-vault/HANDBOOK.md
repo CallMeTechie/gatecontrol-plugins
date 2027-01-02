@@ -1,4 +1,4 @@
-<!-- version: 1.8.2 -->
+<!-- version: 1.8.3 -->
 # Vault
 
 ## What the plugin does
@@ -152,6 +152,11 @@ Tags in vaults you may only view stay as they are – the dialog names them. Who
 
 **The Wi-Fi card on the tablet shows an old password.**
 A share is a copy. After changing the entry, the entry offers to update the share.
+
+## New in 1.8.3
+
+- **Regaining access:** your new master password and the new recovery key only work once you click “Done”. Until then the old ones work.
+- **Damaged key:** if your password is right but the key stored with it is damaged, the page says so and what helps. Until then, do not change fingerprint or Windows Hello on any device and do not reinstall the app.
 
 ## New in 1.8.2
 

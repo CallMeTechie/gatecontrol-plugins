@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, drafts: {}, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -1345,7 +1345,13 @@
     // just left with something typed: shown again once that is saved (or kept as a draft)
     if (d.type === 'note' && S.leaving[d.id]) return S.leaving[d.id].then(function () { if (S.detail === d) return reloadDetail(); });
     var p = d.type === 'task' ? api('GET', 'tasks/' + d.id) : d.type === 'source' ? api('GET', 'items/' + d.id) : api('GET', 'notes/' + d.id);
-    return p.then(function (r) { S.detailData = r; renderSide(); }, function (e) { if (e.code === 'not_found') { S.detail = null; renderSide(); } else fail(e); });
+    return p.then(function (r) { S.detailData = r; renderSide(); }, function (e) {
+      if (e.code !== 'not_found') return fail(e);
+      S.detail = null;
+      renderSide();
+      // typed here and not saved, and the note is gone by now: nobody can open that any more
+      if (d.type === 'note' && S.drafts[d.id]) { dropDraft(d.id); toast(T('p.note_lost', { why: errText(e) }), 'error'); }
+    });
   }
   function renderSide() {
     var side = document.getElementById('na-side');
@@ -1798,6 +1804,7 @@
         api('DELETE', (kind === 'list' ? 'lists/' : 'notebooks/') + x.id).then(function () {
           closeDialog();
           go(kind === 'list' ? { kind: 'smart', id: 'myday' } : { kind: 'notes' });
+          if (kind !== 'list') nbGone(x.id, true);
           reloadNav();
         }, fail);
       }, { danger: true, solid: true })])]);
@@ -1924,9 +1931,10 @@
         api('DELETE', 'notebooks/' + nb.id, null, { notes: mode }).then(function () {
           closeDialog();
           go({ kind: 'notes' });
+          if (mode === 'delete') nbGone(nb.id, true);
           reloadNav();
           snack(T('p.deleted_named', { name: label }), function () {
-            api('POST', 'notebooks/' + nb.id + '/restore').then(function () { reloadNav(); go({ kind: 'notes', notebook: nb.id }); toast(T('p.restored')); }, fail);
+            api('POST', 'notebooks/' + nb.id + '/restore').then(function () { nbGone(nb.id, false); reloadNav(); go({ kind: 'notes', notebook: nb.id }); toast(T('p.restored')); }, fail);
           });
         }, function (e) { errBox.textContent = errText(e); });
       }, { danger: true, solid: true })]));
@@ -2056,9 +2064,10 @@
       ready = decryptNote(vaultNb, n);
     }
     var holder = h('div', { class: 'na-note' }, h('p', { class: 'dp-muted', text: T('p.loading') }));
-    card.appendChild(h('div', { class: 'na-sub', text: (vaultNb ? '🔒 ' + (S.vault.names[vaultNb.vault.id] || T('p.vault')) : nb ? nb.name : '') + ' · ' + T('p.saved') }));
+    card.appendChild(h('div', { class: 'na-sub', text: (vaultNb ? '🔒 ' + (S.vault.names[vaultNb.vault.id] || T('p.vault')) : nb ? nb.name : '') + ' · ' }, [h('span', { class: 'na-state', text: T('p.saved') })]));
     card.appendChild(holder);
     ready.then(function (pt) {
+      if (!card.parentNode) return; // drawn again meanwhile (clicked twice): the draft belongs to the editor one sees
       clear(holder);
       if (S.editing) return editNote(holder, n, pt, vaultNb);
       holder.appendChild(h('h2', { text: pt.title || T('p.untitled'), style: 'margin:0' }));
@@ -2127,7 +2136,7 @@
     move.addEventListener('change', function () { api('PATCH', 'notes/' + n.id, { notebookId: Number(move.value) }).then(function () { soon(); reloadDetail(); }, fail); });
     if (!S.editing && !vaultNb && !ro) card.appendChild(field(T('p.move_to'), move));
     if (!S.editing && !ro) card.appendChild(h('div', { class: 'na-d-foot' }, [h('span', { text: T('p.changed', { when: new Date(n.updatedAt).toLocaleString(S.me.lang) }) }),
-      btn(T('p.delete'), function () { api('DELETE', 'notes/' + n.id).then(function () { closeDetail(); soon(); toast(T('p.deleted')); }, fail); }, { small: true, danger: true, icon: 'trash' })]));
+      btn(T('p.delete'), function () { api('DELETE', 'notes/' + n.id).then(function () { closeDetail(); dropDraft(n.id); soon(); toast(T('p.deleted')); }, fail); }, { small: true, danger: true, icon: 'trash' })]));
     return card;
   }
   /** Rendered Markdown (notemd.js escapes every text and builds only its own tags) into a node. */
@@ -2137,6 +2146,14 @@
     node.appendChild(tpl.content);
   }
 
+  /** SHA-256 of a text as hex → Promise; null where the browser has none (a page without https). */
+  function sha(text) {
+    var c = window.crypto && window.crypto.subtle;
+    if (!c) return Promise.resolve(null);
+    return c.digest('SHA-256', new TextEncoder().encode(text)).then(function (b) {
+      return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    }, function () { return null; });
+  }
   /** `p`, or an error 'timeout' after `ms`: an answer that never comes holds nothing up. */
   function within(p, ms) {
     return new Promise(function (resolve, reject) {
@@ -2155,13 +2172,22 @@
     var saved = draft ? draft.saved : raw({ title: pt.title || '', body: pt.body || '' });
     var known = draft ? draft.known : kept({ title: pt.title || '', body: pt.body || '' });
     var over = false;
+    var FINAL = ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked']; // the server said no: nothing of it is there
     var running = null;
+    var under = null;   // the request under way: { rev, raw, sha } (sha: of what it carries, for a request right behind it)
+    var behind = null;  // { raw, text }: what last() sent behind it
     var ready = null;   // { raw, body }: a Tresor note's text, encrypted in time for last()
     var timer = null;
     var sealer = null;
     function raw(v) { return JSON.stringify([v.title, v.body]); }
     // as the server keeps it (server/util.js line, text)
-    function kept(v) { return JSON.stringify([String(v.title || '').replace(/\s+/g, ' ').trim(), String(v.body || '').replace(/\r\n?/g, '\n')]); }
+    function kept(v) {
+      return JSON.stringify([String(v.title || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim(),
+        String(v.body || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')]);
+    }
+    // nothing to send: the text is the saved one — and no request is open in doubt (its text may be at the server now)
+    function clean(v) { return raw(v) === saved && !unsure.length; }
+    function settled() { stuck(n.id, false); wordState(n.id, 'p.saved'); }
     function seal(v) { return vaultNb ? sealVaultNote(vaultNb, n, v.title, v.body) : Promise.resolve({ title: v.title, body: v.body }); }
     function there() {
       return api('GET', 'notes/' + n.id).then(function (r) {
@@ -2169,25 +2195,44 @@
         return (vaultNb ? decryptNote(vaultNb, x) : Promise.resolve({ title: x.title, body: x.body })).then(function (p) { return { rev: x.rev, text: kept(p) }; });
       });
     }
-    function send(v, sealed, again) {
+    function send(v, sealed, tries) {
       return sealed.then(function (body) {
         body.rev = rev;
+        var u = under = { rev: rev, raw: raw(v), sha: null };
+        sha(vaultNb ? JSON.stringify([body.titleCipher, body.cipher || '']) : kept(v)).then(function (x) { u.sha = x; });
         return within(api('PATCH', 'notes/' + n.id, body), 30000);
       }).then(function (r) { rev = (r.note || r).rev; saved = raw(v); known = kept(v); unsure = []; }, function (e) {
-        if (e && e.code === 'conflict' && !again) {
+        under = null;
+        if (e && e.code === 'conflict' && !(tries >= 3)) {
+          // (not to be looked at just now: that is what is said, no word of somebody else, and it is tried again)
           return there().then(function (x) {
+            if (behind && x.text === behind.text) { rev = x.rev; return; } // the one sent behind this was faster: nothing older over it
             // the text there is the one we know (only pinned, coloured, moved …), or our own whose answer was lost
             if (x.text !== known && unsure.indexOf(x.text) < 0) throw e;
             rev = x.rev;
-            return send(v, sealed, true);
-          }, function () { throw e; });
+            return send(v, sealed, (tries || 0) + 1);
+          });
         }
-        if (!e || e.code !== 'conflict') unsure.push(kept(v));
+        if (!(e && FINAL.indexOf(e.code) >= 0)) unsure.push(kept(v));
         throw e;
       });
     }
     function one(v, sealed) {
-      var p = send(v, sealed).then(function () { running = null; }, function (e) { running = null; throw e; });
+      var long = setTimeout(function () { stuck(n.id, true); }, 5000);
+      wordState(n.id, 'p.saving');
+      var p = send(v, sealed).then(function () {
+        if (running === p) running = null;
+        under = null;
+        clearTimeout(long);
+        stuck(n.id, false);
+        wordState(n.id, clean(read()) ? 'p.saved' : 'p.saving');
+      }, function (e) {
+        if (running === p) running = null;
+        clearTimeout(long);
+        stuck(n.id, true);
+        wordState(n.id, 'p.unsaved');
+        throw e;
+      });
       running = p;
       return p;
     }
@@ -2199,15 +2244,17 @@
         if (over) return null; // (cancelled while this one waited)
         if (running) return save(all);
         var v = read();
-        if (raw(v) === saved) return null;
+        if (clean(v)) { settled(); return null; }
         return one(v, seal(v)).then(function () {
           said('');
           soon();
-          return all ? save(true) : null;
+          if (all) return save(true);
+          if (!clean(read())) later(); // (typed on meanwhile)
+          return null;
         }, function (e) {
           said(e && e.code === 'conflict' ? T('err.note_conflict') : errText(e));
           // (not again by itself where a second try cannot end otherwise)
-          if (S.editor === self && !(e && ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked'].indexOf(e.code) >= 0)) later(5000);
+          if (S.editor === self && !(e && FINAL.indexOf(e.code) >= 0)) later(5000);
           throw e;
         });
       });
@@ -2218,6 +2265,7 @@
       save: save,
       later: function () {
         later();
+        if (!S.stuck[n.id]) wordState(n.id, clean(read()) && !running ? 'p.saved' : 'p.saving');
         if (!vaultNb) return;
         clearTimeout(sealer);
         sealer = setTimeout(function () {
@@ -2226,41 +2274,81 @@
         }, 250);
       },
       /**
-       * The page may be gone in a moment (reloaded, closed): what is typed goes out at once, without waiting for an answer —
-       * not beside a request under way: which rev holds after it is not known, and a change of somebody else weighs more.
+       * The page may be gone in a moment (reloaded, closed): what is typed goes out at once, without waiting for an answer.
+       * Behind a request under way it says what that one carries (`after`): the server takes it after that one, or instead of it,
+       * but never over a change of somebody else.
        */
       last: function () {
         var v = read();
-        if (running || raw(v) === saved) return;
-        var at = rev;
-        var go = function (body) { return api('PATCH', 'notes/' + n.id, Object.assign({}, body, { rev: at })); };
-        unsure.push(kept(v));
-        (ready && ready.raw === raw(v) ? go(ready.body) : seal(v).then(go)).catch(function () {});
-        later(1000); // (the page stayed)
+        if (running ? !under || !under.sha || under.raw === raw(v) : clean(v)) return;
+        var at = running ? { rev: under.rev, after: under.sha } : { rev: rev };
+        var go = function (body) { return within(api('PATCH', 'notes/' + n.id, Object.assign({}, body, at)), 30000); };
+        var mine = behind = { raw: raw(v), text: kept(v) };
+        under = null;
+        var sent = ready && ready.raw === raw(v) ? go(ready.body) : seal(v).then(go);
+        sent.catch(function () {});
+        // the page stayed: the next one waits for both
+        var p = (running || Promise.resolve()).then(function () {}, function () {}).then(function () { return sent; }).then(function (r) {
+          rev = (r.note || r).rev;
+          saved = mine.raw;
+          known = mine.text;
+          unsure = [];
+        }, function (e) { if (!(e && FINAL.indexOf(e.code) >= 0)) unsure.push(mine.text); }).then(function () {
+          behind = null;
+          if (running === p) running = null;
+        });
+        running = p;
+        later(1000);
       },
       /** Cancelled: what is not sent yet is not wanted. */
-      drop: function () { over = true; clearTimeout(timer); return free(); },
+      drop: function () { over = true; clearTimeout(timer); return free().then(function () { stuck(n.id, false); }); },
       /** The note is left: what is typed is sealed at once (a Tresor may lock now) and sent; not saved: said, and kept as a draft. */
       leave: function () {
         over = true;
         clearTimeout(timer);
         var v = read();
-        if (raw(v) === saved && !running) return;
+        if (clean(v) && !running) { settled(); return; }
         var sealed = seal(v);
-        sealed.catch(function () {});
+        sealed.then(function (body) { ready = { raw: raw(v), body: body }; }, function () {});
         var locks = S.vault.locks;
-        var go = function () { return free().then(function () { return running ? go() : raw(v) === saved ? null : one(v, sealed); }); };
+        var go = function () { return free().then(function () { return running ? go() : clean(v) ? settled() : one(v, sealed); }); };
         var p = go().then(soon, function (e) {
-          var open = !vaultNb || S.vault.locks === locks;
-          if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb };
+          var open = (!vaultNb || S.vault.locks === locks) && !(e && e.code === 'not_found'); // (a note that is gone opens no more)
+          if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb, notebook: n.notebookId };
+          stuck(n.id, false); // (the draft stands for it now)
           toast(T(open ? 'p.note_draft' : 'p.note_lost', { why: e && e.code === 'conflict' ? T('err.conflict') : errText(e) }), 'error');
-        }).then(function () { if (S.leaving[n.id] === p) delete S.leaving[n.id]; });
+        }).then(function () { if (S.leaving[n.id] === p) { delete S.leaving[n.id]; delete S.leavers[n.id]; } });
         S.leaving[n.id] = p;
+        S.leavers[n.id] = self;
       },
     };
     return self;
   }
-  window.addEventListener('beforeunload', function () { if (S.editor) S.editor.last(); });
+  window.addEventListener('beforeunload', function () {
+    if (S.editor) S.editor.last();
+    Object.keys(S.leavers).forEach(function (k) { S.leavers[k].last(); });
+  });
+  /**
+   * Something typed hangs: a request failed or takes long, or a draft lies here — GateControl asks before the page is left
+   * (GC.unsaved, where it is there). Not while one merely types: that goes out with the page (last()).
+   */
+  function stuck(id, on) {
+    if (on) S.stuck[id] = true; else delete S.stuck[id];
+    var any = Object.keys(S.stuck).length > 0 || Object.keys(S.drafts).some(function (k) { return !S.nbGone[S.drafts[k].notebook]; });
+    if (any === S.told) return;
+    S.told = any;
+    if (window.GC && typeof window.GC.unsaved === 'function') { try { window.GC.unsaved(any); } catch (e) { /* an older GateControl */ } }
+  }
+  /** The note is deleted: what was typed and not saved goes with it, and nothing is asked about it any more. */
+  function dropDraft(id) { delete S.drafts[id]; stuck(id, false); }
+  /** A notebook is deleted with its notes, or left (`on`), or back again: its drafts are not asked about, but kept for "Rückgängig". */
+  function nbGone(id, on) { if (on) S.nbGone[id] = true; else delete S.nbGone[id]; stuck('', false); }
+  /** The word beside the notebook's name while note `id` is written. */
+  function wordState(id, key) {
+    if (!S.detail || S.detail.type !== 'note' || S.detail.id !== id) return;
+    var w = document.getElementById('na-side').querySelector('.na-state');
+    if (w) w.textContent = T(key);
+  }
   function leaveEditor() { var e = S.editor; S.editor = null; if (e) e.leave(); }
 
   function editNote(holder, n, pt, vaultNb) {
@@ -2304,7 +2392,7 @@
     if (draft) { title.value = draft.title; ta.value = draft.body; }
     var saver = noteSaver(n, vaultNb, pt, draft, function () { return { title: title.value, body: ta.value }; }, function (text) { errBox.textContent = text; });
     S.editor = saver;
-    if (draft) saver.later();
+    if (draft) { stuck(n.id, true); wordState(n.id, 'p.unsaved'); saver.later(); }
     function finish() {
       saver.save(true).then(function () { if (S.editor !== saver) return; S.editor = null; S.editing = false; reloadDetail(); }, function () {});
     }
@@ -2409,6 +2497,7 @@
   function lockAll() {
     leaveEditor(); // (what was typed is encrypted before the keys go)
     Object.keys(S.drafts).forEach(function (k) { if (S.drafts[k].vault) delete S.drafts[k]; });
+    stuck('', false);
     S.vault.locks++;
     S.vault.shut = true;
     S.vault.opened = {};
