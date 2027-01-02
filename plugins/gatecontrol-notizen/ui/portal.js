@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, drafts: {}, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, drafts: {}, stuck: {}, told: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -2056,7 +2056,7 @@
       ready = decryptNote(vaultNb, n);
     }
     var holder = h('div', { class: 'na-note' }, h('p', { class: 'dp-muted', text: T('p.loading') }));
-    card.appendChild(h('div', { class: 'na-sub', text: (vaultNb ? '🔒 ' + (S.vault.names[vaultNb.vault.id] || T('p.vault')) : nb ? nb.name : '') + ' · ' + T('p.saved') }));
+    card.appendChild(h('div', { class: 'na-sub', text: (vaultNb ? '🔒 ' + (S.vault.names[vaultNb.vault.id] || T('p.vault')) : nb ? nb.name : '') + ' · ' }, [h('span', { class: 'na-state', text: T('p.saved') })]));
     card.appendChild(holder);
     ready.then(function (pt) {
       clear(holder);
@@ -2155,6 +2155,7 @@
     var saved = draft ? draft.saved : raw({ title: pt.title || '', body: pt.body || '' });
     var known = draft ? draft.known : kept({ title: pt.title || '', body: pt.body || '' });
     var over = false;
+    var FINAL = ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked']; // the server said no: nothing of it is there
     var running = null;
     var ready = null;   // { raw, body }: a Tresor note's text, encrypted in time for last()
     var timer = null;
@@ -2162,6 +2163,9 @@
     function raw(v) { return JSON.stringify([v.title, v.body]); }
     // as the server keeps it (server/util.js line, text)
     function kept(v) { return JSON.stringify([String(v.title || '').replace(/\s+/g, ' ').trim(), String(v.body || '').replace(/\r\n?/g, '\n')]); }
+    // nothing to send: the text is the saved one — and no request is open in doubt (its text may be at the server now)
+    function clean(v) { return raw(v) === saved && !unsure.length; }
+    function settled() { stuck(n.id, false); wordState(n.id, 'p.saved'); }
     function seal(v) { return vaultNb ? sealVaultNote(vaultNb, n, v.title, v.body) : Promise.resolve({ title: v.title, body: v.body }); }
     function there() {
       return api('GET', 'notes/' + n.id).then(function (r) {
@@ -2182,12 +2186,25 @@
             return send(v, sealed, true);
           }, function () { throw e; });
         }
-        if (!e || e.code !== 'conflict') unsure.push(kept(v));
+        if (!(e && FINAL.indexOf(e.code) >= 0)) unsure.push(kept(v));
         throw e;
       });
     }
     function one(v, sealed) {
-      var p = send(v, sealed).then(function () { running = null; }, function (e) { running = null; throw e; });
+      var long = setTimeout(function () { stuck(n.id, true); }, 5000);
+      wordState(n.id, 'p.saving');
+      var p = send(v, sealed).then(function () {
+        running = null;
+        clearTimeout(long);
+        stuck(n.id, false);
+        wordState(n.id, clean(read()) ? 'p.saved' : 'p.saving');
+      }, function (e) {
+        running = null;
+        clearTimeout(long);
+        stuck(n.id, true);
+        wordState(n.id, 'p.unsaved');
+        throw e;
+      });
       running = p;
       return p;
     }
@@ -2199,7 +2216,7 @@
         if (over) return null; // (cancelled while this one waited)
         if (running) return save(all);
         var v = read();
-        if (raw(v) === saved) return null;
+        if (clean(v)) { settled(); return null; }
         return one(v, seal(v)).then(function () {
           said('');
           soon();
@@ -2207,7 +2224,7 @@
         }, function (e) {
           said(e && e.code === 'conflict' ? T('err.note_conflict') : errText(e));
           // (not again by itself where a second try cannot end otherwise)
-          if (S.editor === self && !(e && ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked'].indexOf(e.code) >= 0)) later(5000);
+          if (S.editor === self && !(e && FINAL.indexOf(e.code) >= 0)) later(5000);
           throw e;
         });
       });
@@ -2218,6 +2235,7 @@
       save: save,
       later: function () {
         later();
+        if (!S.stuck[n.id]) wordState(n.id, clean(read()) && !running ? 'p.saved' : 'p.saving');
         if (!vaultNb) return;
         clearTimeout(sealer);
         sealer = setTimeout(function () {
@@ -2231,7 +2249,7 @@
        */
       last: function () {
         var v = read();
-        if (running || raw(v) === saved) return;
+        if (running || clean(v)) return;
         var at = rev;
         var go = function (body) { return api('PATCH', 'notes/' + n.id, Object.assign({}, body, { rev: at })); };
         unsure.push(kept(v));
@@ -2239,20 +2257,21 @@
         later(1000); // (the page stayed)
       },
       /** Cancelled: what is not sent yet is not wanted. */
-      drop: function () { over = true; clearTimeout(timer); return free(); },
+      drop: function () { over = true; clearTimeout(timer); return free().then(function () { stuck(n.id, false); }); },
       /** The note is left: what is typed is sealed at once (a Tresor may lock now) and sent; not saved: said, and kept as a draft. */
       leave: function () {
         over = true;
         clearTimeout(timer);
         var v = read();
-        if (raw(v) === saved && !running) return;
+        if (clean(v) && !running) { settled(); return; }
         var sealed = seal(v);
         sealed.catch(function () {});
         var locks = S.vault.locks;
-        var go = function () { return free().then(function () { return running ? go() : raw(v) === saved ? null : one(v, sealed); }); };
+        var go = function () { return free().then(function () { return running ? go() : clean(v) ? settled() : one(v, sealed); }); };
         var p = go().then(soon, function (e) {
-          var open = !vaultNb || S.vault.locks === locks;
+          var open = (!vaultNb || S.vault.locks === locks) && !(e && e.code === 'not_found'); // (a note that is gone opens no more)
           if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb };
+          stuck(n.id, false); // (the draft stands for it now)
           toast(T(open ? 'p.note_draft' : 'p.note_lost', { why: e && e.code === 'conflict' ? T('err.conflict') : errText(e) }), 'error');
         }).then(function () { if (S.leaving[n.id] === p) delete S.leaving[n.id]; });
         S.leaving[n.id] = p;
@@ -2261,6 +2280,23 @@
     return self;
   }
   window.addEventListener('beforeunload', function () { if (S.editor) S.editor.last(); });
+  /**
+   * Something typed hangs: a request failed or takes long, or a draft lies here — GateControl asks before the page is left
+   * (GC.unsaved, where it is there). Not while one merely types: that goes out with the page (last()).
+   */
+  function stuck(id, on) {
+    if (on) S.stuck[id] = true; else delete S.stuck[id];
+    var any = Object.keys(S.stuck).length > 0 || Object.keys(S.drafts).length > 0;
+    if (any === S.told) return;
+    S.told = any;
+    if (window.GC && typeof window.GC.unsaved === 'function') { try { window.GC.unsaved(any); } catch (e) { /* an older GateControl */ } }
+  }
+  /** The word beside the notebook's name while note `id` is written. */
+  function wordState(id, key) {
+    if (!S.detail || S.detail.type !== 'note' || S.detail.id !== id) return;
+    var w = document.getElementById('na-side').querySelector('.na-state');
+    if (w) w.textContent = T(key);
+  }
   function leaveEditor() { var e = S.editor; S.editor = null; if (e) e.leave(); }
 
   function editNote(holder, n, pt, vaultNb) {
@@ -2304,7 +2340,7 @@
     if (draft) { title.value = draft.title; ta.value = draft.body; }
     var saver = noteSaver(n, vaultNb, pt, draft, function () { return { title: title.value, body: ta.value }; }, function (text) { errBox.textContent = text; });
     S.editor = saver;
-    if (draft) saver.later();
+    if (draft) { stuck(n.id, true); wordState(n.id, 'p.unsaved'); saver.later(); }
     function finish() {
       saver.save(true).then(function () { if (S.editor !== saver) return; S.editor = null; S.editing = false; reloadDetail(); }, function () {});
     }
@@ -2409,6 +2445,7 @@
   function lockAll() {
     leaveEditor(); // (what was typed is encrypted before the keys go)
     Object.keys(S.drafts).forEach(function (k) { if (S.drafts[k].vault) delete S.drafts[k]; });
+    stuck('', false);
     S.vault.locks++;
     S.vault.shut = true;
     S.vault.opened = {};
