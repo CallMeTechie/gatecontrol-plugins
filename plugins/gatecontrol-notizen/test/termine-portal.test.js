@@ -255,7 +255,7 @@ test('portal: another plugin\'s page is opened once the note one wrote is saved;
     assert.equal(await body(), 'Noch unterwegs');
     const dlg = () => p.doc.getElementById('na-dialog');
     const shown = () => (dlg().hidden ? null : dlg().all().filter((x) => x.localName === 'textarea').map((x) => x.value));
-    const fails = (code, status) => { const e = Promise.reject(Object.assign(new Error(code), { code, status })); e.catch(() => {}); return e; };
+    const fails = (code, status) => { const e = Promise.reject(Object.assign(new Error(code), status ? { status, data: { ok: false, code } } : { code, status })); e.catch(() => {}); return e; };
     // not saved: this page stays, with the text to copy; then thrown away
     await write('Scheitert', fails('network', 0));
     assert.deepEqual(await until('the text', shown), ['Merkzettel\n\nScheitert']);
@@ -278,6 +278,68 @@ test('portal: another plugin\'s page is opened once the note one wrote is saved;
       p.byText('button', 'Verwerfen und wechseln', dlg()).click();
       await until('opened', () => p.opened.length === n + 1);
     }
+  } finally { if (p) p.stop(); await h.close(); }
+});
+
+test('portal: what happens while this page still saves before another one is opened: looked at too, and opened once', async () => {
+  const { source } = fakeMail();
+  const h = await withHost({ sources: sourcesWith(source) });
+  let p;
+  try {
+    await h.ok(ANNA, 'POST', 'notes', { title: 'Zwei', body: 'Anfang', area: 'private' });
+    await h.ok(ANNA, 'POST', 'notes', { title: 'Eins', body: 'Anfang', area: 'private' });
+    await h.push(MAIL, { upsert: [eventItem('ev:1', { title: 'Zahnarzt', due: '2026-11-08T16:30:00+01:00', end: '2026-11-08T17:15:00+01:00', eventId: 1 })] });
+    p = portal(h.host, ANNA);
+    const nav = (re) => p.doc.getElementById('na-nav').all().find((x) => x.localName === 'button' && re.test(textOf(x).trim()));
+    const event = () => p.all().find((x) => /^na-item/.test(x.className) && textOf(x).includes('Zahnarzt'));
+    const tap = async () => { (await until('the event', event)).dispatchEvent({ type: 'click' }); await tick(); };
+    const dlg = () => p.doc.getElementById('na-dialog');
+    const shown = () => (dlg().hidden ? null : dlg().all().filter((x) => x.localName === 'textarea').map((x) => x.value));
+    /** The note `title` written and left for „Mein Tag“; its PATCH ends as `gate` does. */
+    const write = async (title, text, gate) => {
+      p.net.before = (method, pth) => (method === 'PATCH' && /^notes\//.test(pth) ? gate : null);
+      nav(/^Alle Notizen/).click();
+      (await until('the note', () => p.all().find((x) => (x.className || '').split(' ')[0] === 'na-nc' && textOf(x).startsWith(title)))).click();
+      const ta = () => p.all().find((x) => x.localName === 'textarea' && /na-editor/.test(x.className));
+      await until('the tools', () => ta() || p.byText('button', 'Bearbeiten'));
+      if (!ta()) p.byText('button', 'Bearbeiten').click();
+      await until('the editor', ta);
+      ta().value = text;
+      ta().dispatchEvent({ type: 'input', target: ta() });
+      nav(/^Mein Tag/).click();
+      await until('the event', event);
+      await tick();
+    };
+    const fails = (code, status) => { const e = Promise.reject(Object.assign(new Error(code), status ? { status, data: { ok: false, code } } : { code, status })); e.catch(() => {}); return e; };
+    let go;
+    await until('the list', event);
+    // tapped three times while it saves: said, and opened once
+    await write('Eins', 'Erster', new Promise((ok) => { go = ok; }));
+    await tap();
+    assert.equal(textOf(p.doc.getElementById('na-toast')), 'Wird noch gespeichert …');
+    await tap();
+    await tap();
+    go();
+    await until('opened', () => p.opened.length);
+    for (let i = 0; i < 10; i++) await tick();
+    assert.equal(p.opened.length, 1);
+    // another note written meanwhile, and that one fails
+    await write('Eins', 'Zweiter', new Promise((ok) => { go = ok; }));
+    await tap();
+    await write('Zwei', 'Nicht verlieren', fails('network', 0));
+    go();
+    assert.deepEqual(await until('the text', shown), ['Zwei\n\nNicht verlieren']);
+    assert.equal(p.opened.length, 1);
+    p.byText('button', 'Verwerfen und wechseln', dlg()).click();
+    await until('opened', () => p.opened.length === 2);
+    // the note was gone before the tap: its text is shown once more, to be copied
+    await write('Eins', 'Schon weg', fails('not_found', 404));
+    await until('said', () => /nicht gespeichert/.test(textOf(p.doc.getElementById('na-toast'))));
+    await tap();
+    assert.deepEqual(await until('the text', shown), ['Eins\n\nSchon weg']);
+    p.byText('button', 'Hier bleiben', dlg()).click();
+    await tap();
+    await until('opened', () => p.opened.length === 3);
   } finally { if (p) p.stop(); await h.close(); }
 });
 

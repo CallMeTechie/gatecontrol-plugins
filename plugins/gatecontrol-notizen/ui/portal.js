@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, patching: [], lost: [], shown: false, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, patching: [], lost: [], shown: false, going: null, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -1171,8 +1171,7 @@
       if (r && r.type !== 'after') {
         q.rep = r.type + ':' + (r.interval || 1) + (r.type === 'weekly' && r.days && r.days.length ? ':' + r.days.map(function (d) { return ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][d - 1]; }).join(',') : '');
       }
-      goAway({ plugin: 'gatecontrol-mail', query: q }).then(function (x) { if (x && x.ok === false) toast(T('p.open_there', { plugin: T('src.gatecontrol-mail') })); },
-        function () { toast(T('p.open_there', { plugin: T('src.gatecontrol-mail') })); });
+      goAway({ plugin: 'gatecontrol-mail', query: q });
     }
     function showEvent() {
       var cs = ev.cals;
@@ -1379,18 +1378,37 @@
    * the person stays or throws it away.
    */
   function goAway(to) {
-    var open = S.patching.slice();
-    S.lost = [];
-    if (S.editor) open.push(S.editor.save(true).catch(function () { /* unsaved() has it */ }));
-    Object.keys(S.leaving).forEach(function (k) { open.push(S.leaving[k]); });
-    if (!open.length && !unsaved().length) return window.GC.openPortal(to);
-    return Promise.all(open).then(function (r) {
-      if (r.indexOf(false) >= 0) return { ok: true }; // a change of the task failed: said, its field is still here
+    if (S.going) { S.going.to = to; return; } // one at a time: the last one tapped counts
+    var me = S.going = { to: to };
+    var failed = {}; // editors whose save failed: their text is asked about
+    var go = function () {
+      S.going = null;
+      openThere(me.to);
+    };
+    // what is under way by now: also what was typed, left or changed while this waited
+    var round = function () {
+      var wait = S.patching.concat(Object.keys(S.leaving).map(function (k) { return S.leaving[k]; }));
+      var ed = S.editor;
+      if (ed && ed.open() && !failed[ed.id]) wait.push(ed.save(true).then(function () {}, function () { failed[ed.id] = true; }));
+      if (wait.length) {
+        return Promise.all(wait).then(function (r) {
+          if (r.indexOf(false) >= 0) { S.going = null; return; } // a change of the task failed: said, its field is still here
+          round();
+        });
+      }
       var left = unsaved().concat(S.lost);
-      if (!left.length) return window.GC.openPortal(to);
-      unsavedDialog(left, function () { return window.GC.openPortal(to); });
-      return { ok: true };
-    });
+      if (!left.length) return go();
+      S.lost = []; // (shown now)
+      S.going = null;
+      unsavedDialog(left, go);
+    };
+    if (S.patching.length || Object.keys(S.leaving).length || (S.editor && S.editor.open())) toast(T('p.saving_first'));
+    round();
+  }
+  /** GC.openPortal; GateControl may refuse it (too soon after another one, the tap too long ago): said. */
+  function openThere(to) {
+    var no = function () { toast(T('p.open_there', { plugin: T('src.' + to.plugin) })); };
+    window.GC.openPortal(to).then(function (r) { if (r && r.ok === false) no(); }, no);
   }
   /** The notes whose text is only here → [{ id, title, body }]: in the editor, or kept since it was closed. */
   function unsaved() {
@@ -1423,7 +1441,7 @@
   function openOriginal(open) {
     if (!open) return;
     if (window.GC && typeof window.GC.openPortal === 'function') {
-      goAway({ plugin: open.plugin, query: { open: open.route } }).then(function (r) { if (r && r.ok === false) toast(T('p.open_there', { plugin: T('src.' + open.plugin) })); }, function () { toast(T('p.open_there', { plugin: T('src.' + open.plugin) })); });
+      goAway({ plugin: open.plugin, query: { open: open.route } });
     } else toast(T('p.open_there', { plugin: T('src.' + open.plugin) }));
   }
 
