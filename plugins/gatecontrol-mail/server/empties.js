@@ -38,7 +38,12 @@ async function repair(gc, a, f, rows) {
   await engine.withAccount(gc, a, async (s, x) => {
     // the account had its turn before this: the person may have moved or deleted one, then it has another place and number
     const now = new Map((await store.all(gc, `SELECT ${COLS} FROM messages WHERE id IN (${store.marks(rows.length)})`, rows.map((r) => r.id))).map((m) => [m.id, m]));
-    const same = rows.filter((r) => { const m = now.get(r.id); return m && m.folder_id === r.folder_id && m.uid === r.uid && isEmpty(m); });
+    const same = [];
+    for (const r of rows) {
+      const m = now.get(r.id);
+      if (!m || !isEmpty({ ...m, uid: r.uid })) continue;
+      if (m.folder_id === r.folder_id && m.uid === r.uid) same.push(r); else out.failed++; // the next pass finds it there
+    }
     if (!same.length) return;
     x.openPath = null;
     await imap.openSame(s, f, true);

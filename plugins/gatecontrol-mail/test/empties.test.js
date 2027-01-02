@@ -87,13 +87,13 @@ test('moved to the trash while the run waits for its turn: the entry there stays
     }
     return was(...a);
   };
-  try { await empties.tick(host.gc, Date.now()); } finally { engine.withAccount = was; }
+  const t = Date.now();
+  try { await empties.tick(host.gc, t); } finally { engine.withAccount = was; }
   const [trash] = await c.db("SELECT * FROM folders WHERE role = 'trash'");
   const there = (await rows()).filter((m) => m.folder_id === trash.id);
   assert.deepEqual(there.map((m) => m.uid), [...c.mail.box(USER, 'Papierkorb').msgs.values()].map((m) => m.uid));
   assert.equal(there.length, 1);
-  await host.gc.storage.delete(empties.KEY);
-  await empties.tick(host.gc, Date.now());
+  await empties.tick(host.gc, t + 61 * 60000); // the next pass
   assert.deepEqual((await rows()).filter((m) => m.folder_id === trash.id).map((m) => m.subject), ['Verdeckt']);
 }));
 
