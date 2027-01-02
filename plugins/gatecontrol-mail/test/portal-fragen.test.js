@@ -363,6 +363,35 @@ test('1.26.1 emptied here and written on elsewhere: closed the draft stays; unch
   } finally { p.stop(); }
 }));
 
+test('1.26.1 the first save never arrived: emptied and closed, or thrown away, nothing is left behind', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
+  await c.addGmx(ANNA);
+  const p = portal(host);
+  const count = async () => (await require('../server/store').all(host.gc, 'SELECT id FROM drafts')).length;
+  const field = (n) => p.all(p.dlg()).filter((x) => x.localName === 'input' && x.type === 'text')[n];
+  const type = (x, v) => { x.value = v; x.dispatchEvent({ type: 'input' }); };
+  try {
+    await until('the button', () => p.button('Neue Mail'));
+    for (const how of ['closed', 'thrown away']) {
+      let asked = 0;
+      click(p.button('Neue Mail'));
+      type(await until('the subject', () => field(3)), 'Weg');
+      p.net.hold = async (m, pth) => { if (m === 'POST' && pth === 'drafts') { asked++; throw Object.assign(new Error('x'), { status: 0 }); } };
+      click(p.button('Als Entwurf', p.dlg()));
+      await until('said', () => /noch nicht gespeichert/.test(textOf(p.dlg())));
+      p.net.hold = null;
+      assert.deepEqual([asked, await count()], [1, 0]);
+      const made = [];
+      const { call } = p.f.window.GC;
+      p.f.window.GC.call = async (m, pth, b) => { const r = await call(m, pth, b); made.push(m + ' ' + pth.replace(/\d+/g, 'N')); return r; };
+      if (how === 'closed') { type(field(3), ''); p.doc.dispatchEvent({ type: 'keydown', key: 'Escape' }); } else { click(p.button('Verwerfen', p.dlg())); click(p.button('Entwurf verwerfen', p.dlg())); }
+      await until(how, () => made.some((x) => /^DELETE drafts/.test(x)));
+      p.f.window.GC.call = call;
+      assert.equal(await count(), 0, how);
+      assert.ok(!/ließ sich nicht löschen/.test(textOf(p.doc.body)), how);
+    }
+  } finally { p.stop(); }
+}));
+
 test('1.26.0 answers that are lost: what is thrown away is gone also then, and a mail that went out is said to have', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
   await c.addGmx(ANNA);
   const anna = c.as(ANNA);

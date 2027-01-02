@@ -1577,7 +1577,7 @@
       var mine = function (d) { if (!saver.ours(d)) throw codeErr('conflict'); return del(d); };
       // (a save whose answer was lost: the rev here is an older one)
       return (x.id ? del(x).catch(function (e) { if (e.code === 'conflict' && e.extra && e.extra.draft) return mine(e.extra.draft); throw e; })
-        : api('POST', 'drafts', { clientKey: x.maybe }).then(function (r) { return mine(r.draft); }))
+        : api('POST', 'drafts', { clientKey: x.maybe }).then(function (r) { return r.existing ? mine(r.draft) : del(r.draft); })) // (it never arrived: made just now)
         .catch(function (e) { if (e.code !== 'not_found' && (asked || e.code !== 'conflict')) toast(T('p.draft_not_deleted'), 'error'); }).then(loadDrafts);
     };
     var ended = function () {
