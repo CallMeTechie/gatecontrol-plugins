@@ -1,5 +1,10 @@
-<!-- version: 1.9.3 -->
+<!-- version: 1.9.4 -->
 # Notes & Tasks
+
+## New in 1.9.4
+
+- If a Tresor notebook is locked in the portal while something is still being saved or approved, it is finished correctly or not sent
+  at all. While you type in a Tresor note, the page does not lock.
 
 ## New in 1.9.3
 

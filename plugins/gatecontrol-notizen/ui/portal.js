@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {} }, editing: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0 }, editing: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -2171,7 +2171,7 @@
       }, function (e) { errBox.textContent = e.code === 'conflict' ? T('err.note_conflict') : errText(e); });
     }
     var timer = null;
-    ta.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { save(false); }, 2500); });
+    ta.addEventListener('input', function () { if (vaultNb) touchVault(); clearTimeout(timer); timer = setTimeout(function () { save(false); }, 2500); });
     ta.addEventListener('keydown', function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); clearTimeout(timer); save(true); } });
     holder.appendChild(title);
     holder.appendChild(tools);
@@ -2239,6 +2239,7 @@
   function vaultReady(nb) {
     var v = nb.vault;
     if (S.vault.keys[v.id]) return Promise.resolve('approved');
+    var locks = S.vault.locks;
     return vaultSupported().then(function (ok) {
       if (!ok) return 'unsupported';
       return device().then(function (d) {
@@ -2248,6 +2249,7 @@
           var chain = Promise.resolve();
           (r.keys || []).forEach(function (k) { chain = chain.then(function () { return VC.unwrapKey(k.wrap, d.privateKey, d.publicRaw, v.id, k.keyVersion).then(function (tk) { m.set(k.keyVersion, tk); }); }); });
           return chain.then(function () {
+            if (S.vault.locks !== locks) { m.forEach(function (tk) { VC.wipe(tk); }); return 'locked'; } // (locked meanwhile: it stays closed)
             S.vault.keys[v.id] = m;
             return VC.decryptName(m, v.id, v.nameCipher).then(function (name) { S.vault.names[v.id] = name; renderNav(); }, function () {}).then(function () { touchVault(); return 'approved'; });
           });
@@ -2258,6 +2260,7 @@
   var lockTimer = null;
   function touchVault() { clearTimeout(lockTimer); lockTimer = setTimeout(function () { lockAll(); }, 15 * 60000); }
   function lockAll() {
+    S.vault.locks++;
     Object.keys(S.vault.keys).forEach(function (k) { S.vault.keys[k].forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not bytes */ } }); });
     S.vault.keys = {};
     S.vault.names = {};
@@ -2284,11 +2287,25 @@
       dialog(T('p.vault_asked'), [h('p', { class: 'dp-hint', text: T('p.vault_asked_text') }), h('p', { class: 'dp-safety', text: num }), h('div', { class: 'dp-actions' }, [btn(T('p.close'), function () { closeDialog(); reloadView(); }, { primary: true })])]);
     }, fail);
   }
-  function wrapAll(m, pubRaw, vid) {
+  /**
+   * Every key of `m` wrapped for public key `pubRaw` → [{ keyVersion, wrap }]. The keys are copied at once (a lock empties
+   * `m`). `opens`: the private key of `pubRaw` when it is known here — each wrap is opened again before it is sent.
+   */
+  function wrapAll(m, pubRaw, vid, opens) {
+    var held = [];
+    try {
+      if (!m || !m.size) throw codeErr('vault_locked');
+      m.forEach(function (tk, kv) { held.push({ kv: kv, tk: VC.ownKey(tk) }); });
+    } catch (e) { return Promise.reject(e); }
     var out = [];
     var chain = Promise.resolve();
-    m.forEach(function (tk, kv) { chain = chain.then(function () { return VC.wrapKey(tk, pubRaw, vid, kv).then(function (w) { out.push({ keyVersion: kv, wrap: w }); }); }); });
-    return chain.then(function () { return out; });
+    held.forEach(function (k) {
+      chain = chain.then(function () { return VC.wrapKey(k.tk, pubRaw, vid, k.kv); })
+        .then(function (w) { return opens ? VC.checkWrap(w, k.tk, opens, pubRaw, vid, k.kv) : w; })
+        .then(function (w) { out.push({ keyVersion: k.kv, wrap: w }); });
+    });
+    var end = function () { held.forEach(function (k) { VC.wipe(k.tk); }); };
+    return chain.then(function () { end(); return out; }, function (e) { end(); throw e; });
   }
   function recover(nb) {
     var v = nb.vault;
@@ -2299,6 +2316,7 @@
       var key;
       try { key = VC.parseRecoveryKey(input.value); } catch (e) { errBox.textContent = T('p.recovery_wrong'); return; }
       var rec, auth;
+      var locks = S.vault.locks;
       Promise.all([VC.recoveryKeyPair(key), VC.recoveryAuth(key)]).then(function (x) {
         rec = x[0]; auth = x[1]; VC.wipe(key);
         return api('GET', 'vaults/' + v.id + '/recovery');
@@ -2311,9 +2329,13 @@
       }).then(function (m) {
         return device().then(function (d) {
           return api('POST', 'vaults/' + v.id + '/devices', { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' })
-            .then(function () { return wrapAll(m, d.publicRaw, v.id); })
+            .then(function () { return wrapAll(m, d.publicRaw, v.id, d.privateKey); })
             .then(function (wraps) { return api('POST', 'vaults/' + v.id + '/devices/' + d.id + '/approve', { wraps: wraps, via: 'recovery', recoveryAuth: auth }); });
-        }).then(function () { S.vault.keys[v.id] = m; return VC.decryptName(m, v.id, v.nameCipher).then(function (n) { S.vault.names[v.id] = n; }, function () {}); });
+        }).then(function () {
+          if (S.vault.locks !== locks) { m.forEach(function (tk) { VC.wipe(tk); }); return null; } // (this browser is approved; the Tresor stays closed)
+          S.vault.keys[v.id] = m;
+          return VC.decryptName(m, v.id, v.nameCipher).then(function (n) { S.vault.names[v.id] = n; }, function () {});
+        });
       }).then(function () { closeDialog(); toast(T('p.recovered')); renderNav(); reloadView(); }, function (e) {
         errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt') ? T('p.recovery_wrong') : errText(e);
       });
@@ -2379,6 +2401,8 @@
         var rec = VC.newRecoveryKey();
         return VC.recoveryKeyPair(rec.key).then(function (kp) {
           return Promise.all([VC.encryptName(tk, id, 1, name), VC.wrapKey(tk, kp.publicRaw, id, 1), VC.wrapKey(tk, d.publicRaw, id, 1), VC.recoveryAuth(rec.key)]).then(function (x) {
+            return VC.checkWrap(x[1], tk, kp.privateKey, kp.publicRaw, id, 1).then(function () { return VC.checkWrap(x[2], tk, d.privateKey, d.publicRaw, id, 1); }).then(function () { return x; });
+          }).then(function (x) {
             var body = { id: id, area: S.area, nameCipher: x[0], recoveryPub: VC.b64u(kp.publicRaw), recoveryAuth: x[3], recoveryWrap: x[1], device: { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }, wrap: x[2] };
             return showRecovery(rec.text, function () {
               return api('POST', 'vaults', body).then(function (r) {
@@ -2394,36 +2418,48 @@
       });
     }).catch(function (e) { if (e && e.code !== 'cancelled') fail(e); });
   }
+  /** A new key is there: kept with the others — or, locked (and perhaps opened again) meanwhile, all are fetched anew. */
+  function newKey(id, m, kv, tk) {
+    var now = S.vault.keys[id];
+    if (now === m) { m.set(kv, tk); return; }
+    VC.wipe(tk);
+    if (now) { now.forEach(function (k) { VC.wipe(k); }); delete S.vault.keys[id]; }
+  }
   function rotate(nb, vv, newRecovery) {
     var v = nb.vault;
     var m = S.vault.keys[v.id];
-    if (!m) return;
+    if (!m) { fail(codeErr('vault_locked')); return; }
     var next = vv.keyVersion + 1;
     var tk = VC.newVaultKey();
     var rec = newRecovery ? VC.newRecoveryKey() : null;
+    // the keys of now, copied before anything waits: a lock overwrites those in memory (the older ones only for a new recovery key)
+    var held = new Map();
+    try { m.forEach(function (k, kv) { if (rec || kv === vv.keyVersion) held.set(kv, VC.ownKey(k)); }); } catch (e) { fail(e); return; }
+    var drop = function () { held.forEach(function (k) { VC.wipe(k); }); };
     api('GET', 'vaults/' + v.id + '/devices').then(function (r) {
       var wraps = [];
       var chain = Promise.resolve();
-      (r.devices || []).filter(function (d) { return d.state === 'approved'; }).forEach(function (d) { chain = chain.then(function () { return VC.wrapNext(tk, VC.unb64u(d.publicKey), m.get(vv.keyVersion), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
+      (r.devices || []).filter(function (d) { return d.state === 'approved'; }).forEach(function (d) { chain = chain.then(function () { return VC.wrapNext(tk, VC.unb64u(d.publicKey), held.get(vv.keyVersion), v.id, next).then(function (w) { wraps.push({ deviceId: d.deviceId, wrap: w }); }); }); });
       return chain.then(function () {
         if (!rec) return VC.wrapKey(tk, VC.unb64u(vv.recoveryPub), v.id, next).then(function (w) { return { keyVersion: next, wraps: wraps, recoveryWrap: w }; });
         return Promise.all([VC.recoveryKeyPair(rec.key), VC.recoveryAuth(rec.key)]).then(function (x) {
-          var all = new Map(m); all.set(next, tk);
-          return wrapAll(all, x[0].publicRaw, v.id).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
+          var all = new Map(held); all.set(next, tk);
+          return wrapAll(all, x[0].publicRaw, v.id, x[0].privateKey).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
         });
       });
-    }).then(function (body) {
-      var send = function () { return api('POST', 'vaults/' + v.id + '/rotate', body).then(function () { m.set(next, tk); toast(T('p.rotated')); reloadNav(); reloadView(); }); };
+    }).then(function (body) { drop(); return body; }, function (e) { drop(); throw e; }).then(function (body) {
+      var send = function () { return api('POST', 'vaults/' + v.id + '/rotate', body).then(function () { newKey(v.id, m, next, tk); toast(T('p.rotated')); reloadNav(); reloadView(); }); };
       return rec ? showRecovery(rec.text, send) : send();
     }).catch(function (e) {
       if (e && e.code === 'conflict' && e.extra && e.extra.reason === 'recovery_required') return rotate(nb, vv, true);
       if (e && e.code !== 'cancelled') fail(e);
     });
   }
-  function currentKey(nb) { var m = S.vault.keys[nb.vault.id]; var kv = 0; m.forEach(function (_, k) { if (k > kv) kv = k; }); return { kv: kv, tk: m.get(kv) }; }
+  function currentKey(nb) { var m = S.vault.keys[nb.vault.id]; if (!m || !m.size) throw codeErr('vault_locked'); var kv = 0; m.forEach(function (_, k) { if (k > kv) kv = k; }); return { kv: kv, tk: m.get(kv) }; }
   function concatParts(parts) { var n = 0; parts.forEach(function (p) { n += p.length; }); var out = new Uint8Array(n); var o = 0; parts.forEach(function (p) { out.set(p, o); o += p.length; }); return out; }
   function encryptNote(nb, title, body) {
-    var k = currentKey(nb);
+    var k;
+    try { k = currentKey(nb); } catch (e) { return Promise.reject(e); }
     return Promise.all([VC.encryptName(k.tk, nb.vault.id, k.kv, String(title || T('p.untitled')).slice(0, 300)), VC.encryptContent(k.tk, nb.vault.id, k.kv, new TextEncoder().encode(body || ''))]).then(function (x) {
       return { titleCipher: x[0], cipher: VC.b64u(concatParts(x[1])), keyVersion: k.kv };
     });
@@ -2446,7 +2482,8 @@
     return Promise.all(list.map(function (n) { return n.titleCipher ? VC.decryptName(m, nb.vault.id, n.titleCipher).then(function (t) { S.vault.names['n' + n.id] = t; }, function () {}) : null; }));
   }
   function encryptFile(nb, bytes, name) {
-    var k = currentKey(nb);
+    var k;
+    try { k = currentKey(nb); } catch (e) { return Promise.reject(e); }
     return Promise.all([VC.encryptContent(k.tk, nb.vault.id, k.kv, bytes), VC.encryptName(k.tk, nb.vault.id, k.kv, name)]).then(function (x) { return { parts: x[0], nameCipher: x[1] }; });
   }
   function showVaultAttachment(nb, a, el) {
@@ -2816,6 +2853,8 @@
         var rec = VC.newRecoveryKey();
         return VC.recoveryKeyPair(rec.key).then(function (kp) {
           return Promise.all([VC.encryptName(tk, id, 1, name), VC.wrapKey(tk, kp.publicRaw, id, 1), VC.wrapKey(tk, d.publicRaw, id, 1), VC.recoveryAuth(rec.key)]).then(function (x) {
+            return VC.checkWrap(x[1], tk, kp.privateKey, kp.publicRaw, id, 1).then(function () { return VC.checkWrap(x[2], tk, d.privateKey, d.publicRaw, id, 1); }).then(function () { return x; });
+          }).then(function (x) {
             var body = { id: id, area: S.area, nameCipher: x[0], recoveryPub: VC.b64u(kp.publicRaw), recoveryAuth: x[3], recoveryWrap: x[1], device: { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }, wrap: x[2] };
             return showRecovery(rec.text, function () {
               return api('POST', 'vaults', body).then(function (r) {

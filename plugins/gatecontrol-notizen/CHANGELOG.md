@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.4
+
+- **Tresor-Notizbücher im Portal: Sperren mitten in einer Arbeit:** Speichern, Anhänge, Freigeben und neue Schlüssel arbeiten
+  jetzt mit einer eigenen Kopie des Schlüssels. Wird währenddessen gesperrt, wird Begonnenes richtig fertig oder gar nicht
+  gesendet. Umschläge für dieses Gerät und den Wiederherstellungsschlüssel werden vor dem Senden geprüft.
+- **Schreiben gilt als Nutzung:** Solange du in einer Tresor-Notiz tippst, sperrt die Seite nicht.
+
 ## 1.9.3
 
 - **Neuer Schlüssel eines Tresor-Notizbuchs schließt an den bisherigen an:** Beim Wechsel im Portal entstehen die Umschläge der Geräte so,
