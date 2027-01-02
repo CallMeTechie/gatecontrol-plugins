@@ -1,5 +1,10 @@
-<!-- version: 1.9.9 -->
+<!-- version: 1.9.10 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.10
+
+- Öffnest du aus Notizen heraus etwas in einem anderen Plugin, wird eine gerade geschriebene Notiz vorher gespeichert. Klappt das
+  nicht, kannst du den Text kopieren und dann bleiben oder ihn verwerfen und wechseln.
 
 ## Neu in 1.9.9
 
