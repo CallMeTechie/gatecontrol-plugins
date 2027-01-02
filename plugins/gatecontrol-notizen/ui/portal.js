@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, drafts: {}, stuck: {}, told: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -1345,7 +1345,13 @@
     // just left with something typed: shown again once that is saved (or kept as a draft)
     if (d.type === 'note' && S.leaving[d.id]) return S.leaving[d.id].then(function () { if (S.detail === d) return reloadDetail(); });
     var p = d.type === 'task' ? api('GET', 'tasks/' + d.id) : d.type === 'source' ? api('GET', 'items/' + d.id) : api('GET', 'notes/' + d.id);
-    return p.then(function (r) { S.detailData = r; renderSide(); }, function (e) { if (e.code === 'not_found') { S.detail = null; renderSide(); } else fail(e); });
+    return p.then(function (r) { S.detailData = r; renderSide(); }, function (e) {
+      if (e.code !== 'not_found') return fail(e);
+      S.detail = null;
+      renderSide();
+      // typed here and not saved, and the note is gone by now: nobody can open that any more
+      if (d.type === 'note' && S.drafts[d.id]) { dropDraft(d.id); toast(T('p.note_lost', { why: errText(e) }), 'error'); }
+    });
   }
   function renderSide() {
     var side = document.getElementById('na-side');
@@ -1798,6 +1804,7 @@
         api('DELETE', (kind === 'list' ? 'lists/' : 'notebooks/') + x.id).then(function () {
           closeDialog();
           go(kind === 'list' ? { kind: 'smart', id: 'myday' } : { kind: 'notes' });
+          if (kind !== 'list') nbGone(x.id, true);
           reloadNav();
         }, fail);
       }, { danger: true, solid: true })])]);
@@ -1924,9 +1931,10 @@
         api('DELETE', 'notebooks/' + nb.id, null, { notes: mode }).then(function () {
           closeDialog();
           go({ kind: 'notes' });
+          if (mode === 'delete') nbGone(nb.id, true);
           reloadNav();
           snack(T('p.deleted_named', { name: label }), function () {
-            api('POST', 'notebooks/' + nb.id + '/restore').then(function () { reloadNav(); go({ kind: 'notes', notebook: nb.id }); toast(T('p.restored')); }, fail);
+            api('POST', 'notebooks/' + nb.id + '/restore').then(function () { nbGone(nb.id, false); reloadNav(); go({ kind: 'notes', notebook: nb.id }); toast(T('p.restored')); }, fail);
           });
         }, function (e) { errBox.textContent = errText(e); });
       }, { danger: true, solid: true })]));
@@ -2059,6 +2067,7 @@
     card.appendChild(h('div', { class: 'na-sub', text: (vaultNb ? '🔒 ' + (S.vault.names[vaultNb.vault.id] || T('p.vault')) : nb ? nb.name : '') + ' · ' }, [h('span', { class: 'na-state', text: T('p.saved') })]));
     card.appendChild(holder);
     ready.then(function (pt) {
+      if (!card.parentNode) return; // drawn again meanwhile (clicked twice): the draft belongs to the editor one sees
       clear(holder);
       if (S.editing) return editNote(holder, n, pt, vaultNb);
       holder.appendChild(h('h2', { text: pt.title || T('p.untitled'), style: 'margin:0' }));
@@ -2127,7 +2136,7 @@
     move.addEventListener('change', function () { api('PATCH', 'notes/' + n.id, { notebookId: Number(move.value) }).then(function () { soon(); reloadDetail(); }, fail); });
     if (!S.editing && !vaultNb && !ro) card.appendChild(field(T('p.move_to'), move));
     if (!S.editing && !ro) card.appendChild(h('div', { class: 'na-d-foot' }, [h('span', { text: T('p.changed', { when: new Date(n.updatedAt).toLocaleString(S.me.lang) }) }),
-      btn(T('p.delete'), function () { api('DELETE', 'notes/' + n.id).then(function () { closeDetail(); soon(); toast(T('p.deleted')); }, fail); }, { small: true, danger: true, icon: 'trash' })]));
+      btn(T('p.delete'), function () { api('DELETE', 'notes/' + n.id).then(function () { closeDetail(); dropDraft(n.id); soon(); toast(T('p.deleted')); }, fail); }, { small: true, danger: true, icon: 'trash' })]));
     return card;
   }
   /** Rendered Markdown (notemd.js escapes every text and builds only its own tags) into a node. */
@@ -2173,18 +2182,19 @@
         return (vaultNb ? decryptNote(vaultNb, x) : Promise.resolve({ title: x.title, body: x.body })).then(function (p) { return { rev: x.rev, text: kept(p) }; });
       });
     }
-    function send(v, sealed, again) {
+    function send(v, sealed, tries) {
       return sealed.then(function (body) {
         body.rev = rev;
         return within(api('PATCH', 'notes/' + n.id, body), 30000);
       }).then(function (r) { rev = (r.note || r).rev; saved = raw(v); known = kept(v); unsure = []; }, function (e) {
-        if (e && e.code === 'conflict' && !again) {
+        if (e && e.code === 'conflict' && !(tries >= 3)) {
+          // (not to be looked at just now: that is what is said, no word of somebody else, and it is tried again)
           return there().then(function (x) {
             // the text there is the one we know (only pinned, coloured, moved …), or our own whose answer was lost
             if (x.text !== known && unsure.indexOf(x.text) < 0) throw e;
             rev = x.rev;
-            return send(v, sealed, true);
-          }, function () { throw e; });
+            return send(v, sealed, (tries || 0) + 1);
+          });
         }
         if (!(e && FINAL.indexOf(e.code) >= 0)) unsure.push(kept(v));
         throw e;
@@ -2220,7 +2230,9 @@
         return one(v, seal(v)).then(function () {
           said('');
           soon();
-          return all ? save(true) : null;
+          if (all) return save(true);
+          if (!clean(read())) later(); // (typed on meanwhile)
+          return null;
         }, function (e) {
           said(e && e.code === 'conflict' ? T('err.note_conflict') : errText(e));
           // (not again by itself where a second try cannot end otherwise)
@@ -2270,7 +2282,7 @@
         var go = function () { return free().then(function () { return running ? go() : clean(v) ? settled() : one(v, sealed); }); };
         var p = go().then(soon, function (e) {
           var open = (!vaultNb || S.vault.locks === locks) && !(e && e.code === 'not_found'); // (a note that is gone opens no more)
-          if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb };
+          if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb, notebook: n.notebookId };
           stuck(n.id, false); // (the draft stands for it now)
           toast(T(open ? 'p.note_draft' : 'p.note_lost', { why: e && e.code === 'conflict' ? T('err.conflict') : errText(e) }), 'error');
         }).then(function () { if (S.leaving[n.id] === p) delete S.leaving[n.id]; });
@@ -2286,11 +2298,15 @@
    */
   function stuck(id, on) {
     if (on) S.stuck[id] = true; else delete S.stuck[id];
-    var any = Object.keys(S.stuck).length > 0 || Object.keys(S.drafts).length > 0;
+    var any = Object.keys(S.stuck).length > 0 || Object.keys(S.drafts).some(function (k) { return !S.nbGone[S.drafts[k].notebook]; });
     if (any === S.told) return;
     S.told = any;
     if (window.GC && typeof window.GC.unsaved === 'function') { try { window.GC.unsaved(any); } catch (e) { /* an older GateControl */ } }
   }
+  /** The note is deleted: what was typed and not saved goes with it, and nothing is asked about it any more. */
+  function dropDraft(id) { delete S.drafts[id]; stuck(id, false); }
+  /** A notebook is deleted with its notes, or left (`on`), or back again: its drafts are not asked about, but kept for "Rückgängig". */
+  function nbGone(id, on) { if (on) S.nbGone[id] = true; else delete S.nbGone[id]; stuck('', false); }
   /** The word beside the notebook's name while note `id` is written. */
   function wordState(id, key) {
     if (!S.detail || S.detail.type !== 'note' || S.detail.id !== id) return;

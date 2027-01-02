@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.8
+
+- **Nicht gespeicherter Text einer Tresor-Notiz** bleibt auch dann da, wenn du die Notiz schnell zweimal anklickst.
+- **Notiz oder Notizbuch gelöscht:** Die Rückfrage vor dem Verlassen der Seite kommt danach nicht mehr wegen eines Textes, der dazu gehörte.
+- **„Jemand anderes hat die Notiz inzwischen geändert“** steht nur noch da, wenn es so ist. Konnte die Seite nur nicht nachsehen oder wurde
+  die Notiz währenddessen mehrmals angeheftet, versucht sie es von selbst noch einmal.
+
 ## 1.9.7
 
 - **Beim Schreiben im Portal** steht neben dem Notizbuch jetzt, was stimmt: „wird gespeichert …“, „gespeichert“ oder „nicht gespeichert“.
