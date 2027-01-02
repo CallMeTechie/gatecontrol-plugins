@@ -173,7 +173,7 @@ for (const vault of [false, true]) {
       await has('Tab gewechselt');
     }));
 
-    test('reloaded or closed, also during a request: what is typed goes out before the page is gone', () => page(vault, async ({ net, ta, type, has, f, later }) => {
+    test('reloaded or closed: what is typed goes out before the page is gone, one request at a time', () => page(vault, async ({ net, ta, type, has, f, later }) => {
       type(ta(), 'Gleich weg');
       await pause(15); // (encrypted by now; the request would start later)
       const before = net.patches;
@@ -190,16 +190,17 @@ for (const vault of [false, true]) {
       type(ta(), 'Unterwegs');
       await until('under way', async () => net.busy === 1);
       await has('Unterwegs');
+      // not beside a request under way: somebody else may have saved meanwhile
       type(ta(), 'Unterwegs und weg');
       await pause(15);
+      const n = net.patches;
       f.window.dispatch('beforeunload');
       await null;
       await null;
-      assert.equal(net.busy, 2);
-      await has('Unterwegs und weg');
+      assert.deepEqual([net.patches, net.busy], [n, 1]);
       net.how = null;
       await later(200);
-      await has('Unterwegs und weg');
+      await has('Unterwegs und weg'); // (the page stayed)
     }));
 
     test('pinned just before: its slow answer does not take the editor away, and is no conflict', () => page(vault, async ({ net, ta, type, has, button, all, leave, read }) => {
@@ -237,6 +238,17 @@ for (const vault of [false, true]) {
       const n = net.patches;
       await pause(250);
       assert.equal(net.patches, n);
+    }));
+
+    test('cancelled while the next save already waits for the request under way: not saved', () => page(vault, async ({ net, ta, type, read, button }) => {
+      net.how = async (when) => { if (when === 'before') await pause(120); };
+      type(ta(), 'A');
+      await until('sent', () => net.patches === 1);
+      type(ta(), 'AB ungewollt');
+      await pause(50); // (its pause is over, it waits)
+      button(/^Abbrechen$/).click();
+      await pause(300);
+      assert.equal((await read()).body, 'A');
     }));
 
     test('cancelled during a request: nothing more is saved', () => page(vault, async ({ net, ta, type, read, button }) => {

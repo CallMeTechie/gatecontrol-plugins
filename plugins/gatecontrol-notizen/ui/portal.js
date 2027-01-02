@@ -2156,7 +2156,6 @@
     var known = draft ? draft.known : kept({ title: pt.title || '', body: pt.body || '' });
     var over = false;
     var running = null;
-    var sending = null; // what the request under way carries
     var ready = null;   // { raw, body }: a Tresor note's text, encrypted in time for last()
     var timer = null;
     var sealer = null;
@@ -2188,7 +2187,6 @@
       });
     }
     function one(v, sealed) {
-      sending = raw(v);
       var p = send(v, sealed).then(function () { running = null; }, function (e) { running = null; throw e; });
       running = p;
       return p;
@@ -2198,6 +2196,7 @@
     function save(all) {
       clearTimeout(timer);
       return free().then(function () {
+        if (over) return null; // (cancelled while this one waited)
         if (running) return save(all);
         var v = read();
         if (raw(v) === saved) return null;
@@ -2226,12 +2225,14 @@
           seal(v).then(function (body) { ready = { raw: raw(v), body: body }; }, function () {});
         }, 250);
       },
-      /** The page may be gone in a moment (reloaded, closed): what is typed goes out at once, without waiting for an answer. */
+      /**
+       * The page may be gone in a moment (reloaded, closed): what is typed goes out at once, without waiting for an answer —
+       * not beside a request under way: which rev holds after it is not known, and a change of somebody else weighs more.
+       */
       last: function () {
         var v = read();
-        if (running ? sending === raw(v) : raw(v) === saved) return;
-        // the request under way makes the note's rev one higher; if that is not so, this one changes nothing (conflict)
-        var at = running ? rev + 1 : rev;
+        if (running || raw(v) === saved) return;
+        var at = rev;
         var go = function (body) { return api('PATCH', 'notes/' + n.id, Object.assign({}, body, { rev: at })); };
         unsure.push(kept(v));
         (ready && ready.raw === raw(v) ? go(ready.body) : seal(v).then(go)).catch(function () {});
