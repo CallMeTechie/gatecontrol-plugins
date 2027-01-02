@@ -634,7 +634,8 @@ second object for a create sent twice.
   notebook }`** with the object as it is now; nothing of the change is written. Fields left out of `base` are not checked;
   other fields changed elsewhere do not matter (field by field: a tick on one phone and a new title on another never
   clash, which a revision of the whole task would make them). Without `base` the change wins (the dialog's „Meine
-  behalten“). Notes keep their whole-text **`rev`** (`409 conflict { rev }`); „Meine behalten“ sends without `rev`.
+  behalten“). Since 1.10.1 `PATCH tasks/<id>` also takes **`after`** `{ title?: [...], note?: [...] }` beside `base`: texts this
+  device sent before whose answers are still out (≤ 5 each) — one of them there is no conflict. Notes keep their whole-text **`rev`** (`409 conflict { rev }`); „Meine behalten“ sends without `rev`.
 - **Sent twice:** a field set to the value it has already is not written — no new `updatedAt`, no event, and above all
   no second reminder (a `remindAt` sent again does not arm it again) and no second „zugewiesen“ push. `PATCH notes`
   that changes nothing answers 200 even with a stale `rev`. `POST tasks/<id>/complete { done }` sets a state (as in 1.0).

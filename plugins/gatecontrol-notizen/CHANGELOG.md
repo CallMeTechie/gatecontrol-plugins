@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.1
+
+- **Titel und Notiz einer Aufgabe** gehen auch hinaus, wenn du die Seite gleich nach dem Tippen schließt. Lässt sich der Text nicht
+  speichern, bleibt er im Feld, die Seite versucht es weiter, und GateControl fragt vor dem Verlassen.
+- **Anderswo geändert:** Wurde dasselbe Feld inzwischen geändert, fragt die Seite, welcher Text bleiben soll.
+
 ## 1.10.0
 
 - **Nicht bestätigte Inhalte in Tresoren erkennen und neu schützen:** Lassen sich Titel, Text oder ein Anhang nicht mit dem Schlüssel des

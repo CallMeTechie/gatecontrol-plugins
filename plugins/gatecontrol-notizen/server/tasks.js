@@ -458,6 +458,31 @@ const OWN = ['due', 'remindAt', 'repeat', 'assigneeId', 'listId', 'myDay', 'atta
  * else → 409 conflict { fields, task }. Without `base` the change wins (as in 1.0). A field set to what it is already
  * is not written (a change sent twice does nothing the second time: no new reminder, no push, no event).
  */
+/** `after` { title?, note? }: texts this device sent before, their answers still out — one of them there is no change by somebody else. */
+function afterArg(v) {
+  if (v === undefined || v === null) return null;
+  const bad = () => fail('invalid', { field: 'after' });
+  if (typeof v !== 'object' || Array.isArray(v)) throw bad();
+  const out = {};
+  for (const f of ['title', 'note']) {
+    if (v[f] === undefined) continue;
+    if (!Array.isArray(v[f]) || v[f].length > 5 || v[f].some((x) => typeof x !== 'string' || !x.length && f === 'title')) throw bad();
+    out[f] = v[f];
+  }
+  return out;
+}
+
+// PATCH tasks/<id>: one at a time per task, in the order they came
+const turns = new Map();
+function patch(gc, ctx, id, b) {
+  const key = Number(id);
+  const run = () => update(gc, ctx, id, b);
+  const p = (turns.get(key) || Promise.resolve()).then(run, run);
+  const end = p.then(() => {}, () => {}).then(() => { if (turns.get(key) === end) turns.delete(key); });
+  turns.set(key, end);
+  return p;
+}
+
 async function update(gc, ctx, id, b0) {
   const r = await access(gc, ctx, id);
   let b = b0;
@@ -494,7 +519,8 @@ async function update(gc, ctx, id, b0) {
   };
   const next = {};
   for (const f of FIELDS) if (b[f] !== undefined && !(sub && OWN.includes(f))) next[f] = norm(f, b[f]);
-  const late = stale(b.base, now, next, norm);
+  const sentBefore = afterArg(b.after);
+  const late = stale(b.base, now, next, norm, sentBefore);
   if (late.length) throw fail('conflict', { fields: late, task: (await views(gc, ctx, [r]))[0] });
   // only what changes is written
   for (const f of Object.keys(next)) if (same(next[f], now[f])) delete next[f];
@@ -511,8 +537,8 @@ async function update(gc, ctx, id, b0) {
   const set = [];
   const args = [];
   const put = (col, v) => { set.push(col + ' = ?'); args.push(v); };
-  const title = next.title !== undefined ? next.title : r.title;
-  const note = next.note !== undefined ? next.note : r.note;
+  let title = next.title !== undefined ? next.title : r.title;
+  let note = next.note !== undefined ? next.note : r.note;
   if (next.title !== undefined) put('title', title);
   if (next.note !== undefined) put('note', note);
   if (next.important !== undefined) put('important', next.important ? 1 : 0);
@@ -548,6 +574,17 @@ async function update(gc, ctx, id, b0) {
   const twoWay = await linkedTwoWay(gc, listId);
   const before = await lists.memberIds(gc, r.list_id);
   await store.tx(gc, async () => {
+    if (next.title !== undefined || next.note !== undefined) {
+      // (another request may have been faster since: looked at once more)
+      const is = await store.one(gc, 'SELECT title, note FROM tasks WHERE id = ?', [r.id]);
+      if (!is) throw fail('not_found');
+      const texts = {};
+      for (const f of ['title', 'note']) if (next[f] !== undefined) texts[f] = next[f];
+      const gone = stale(b.base, is, texts, norm, sentBefore);
+      if (gone.length) throw fail('conflict', { fields: gone, task: (await views(gc, ctx, [{ ...r, ...is }]))[0] });
+      if (next.title === undefined) title = is.title;
+      if (next.note === undefined) note = is.note;
+    }
     if (set.length) await store.run(gc, `UPDATE tasks SET ${set.join(', ')}, updated_at = ?, ext_dirty = ? WHERE id = ?`, [...args, ctx.now, twoWay && set.length ? 1 : r.ext_dirty, r.id]);
     if (listId !== r.list_id) await store.run(gc, 'UPDATE tasks SET list_id = ?, updated_at = ? WHERE parent_id = ?', [listId, ctx.now, r.id]);
     if (sub && set.length && twoWay) await store.run(gc, 'UPDATE tasks SET ext_dirty = 1 WHERE id = ? AND ext_id IS NOT NULL', [r.parent_id]);
@@ -750,4 +787,4 @@ async function carrying(gc, ctx, plugin, srcId) {
     WHERE t.src_plugin = ? AND t.src_id = ? AND t.deleted_at IS NULL AND t.parent_id IS NULL LIMIT 1`, [ctx.userId, plugin, srcId]);
 }
 
-module.exports = { TITLE_MAX, NOTE_MAX, view, views, extras, access, mayComplete, readOnly, linkedTwoWay, create, get, update, complete, remove, dueAt, iso, carrying, fromText, feedbackAction, peopleOf, turnOf };
+module.exports = { TITLE_MAX, NOTE_MAX, view, views, extras, access, mayComplete, readOnly, linkedTwoWay, create, get, update, patch, complete, remove, dueAt, iso, carrying, fromText, feedbackAction, peopleOf, turnOf };
