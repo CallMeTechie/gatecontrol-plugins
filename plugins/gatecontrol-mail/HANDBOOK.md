@@ -1,4 +1,4 @@
-<!-- version: 1.25.0 -->
+<!-- version: 1.25.1 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,10 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.25.1
+
+- **Empty entries go away:** some folders had entries without a sender and a subject. After the update Mail reads these mails again once, in the background. If a mail is no longer on the mail server, its entry goes. There is nothing for you to do.
 
 ## New in 1.25.0
 

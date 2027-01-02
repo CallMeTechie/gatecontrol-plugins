@@ -1,4 +1,4 @@
-<!-- version: 1.25.0 -->
+<!-- version: 1.25.1 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.25.1
+
+- **Leere Einträge verschwinden:** In manchen Ordnern standen Einträge ohne Absender und Betreff. Mail holt diese Mails nach dem Update einmal im Hintergrund neu. Gibt es eine Mail auf dem Mailserver nicht mehr, verschwindet ihr Eintrag. Du musst nichts tun.
 
 ## Neu in 1.25.0
 
