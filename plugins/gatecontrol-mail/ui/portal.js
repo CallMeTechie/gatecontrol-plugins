@@ -1578,7 +1578,10 @@
       // (a save whose answer was lost: the rev here is an older one)
       return (x.id ? del(x).catch(function (e) { if (e.code === 'conflict' && e.extra && e.extra.draft) return mine(e.extra.draft); throw e; })
         : api('POST', 'drafts', { clientKey: x.maybe }).then(function (r) { return r.existing ? mine(r.draft) : del(r.draft); })) // (it never arrived: made just now)
-        .catch(function (e) { if (e.code !== 'not_found' && (asked || e.code !== 'conflict')) toast(T('p.draft_not_deleted'), 'error'); }).then(loadDrafts);
+        .catch(function (e) {
+          if (e.code === 'not_waiting') { toast(T('p.draft_in_outbox'), 'warn'); reloadAll(); return; } // (sent, only the answer was lost)
+          if (e.code !== 'not_found' && (asked || e.code !== 'conflict')) toast(T('p.draft_not_deleted'), 'error');
+        }).then(loadDrafts);
     };
     var ended = function () {
       done = true;
@@ -1591,7 +1594,7 @@
     var open = null; // the question nobody answered yet: nothing is saved until then, and it is there again when something has to be
     var again = function (e) { if (e && e.held && open) conflicted(open.now, e); };
     var conflicted = function (now, e) {
-      if (sending && e && e.code === 'not_waiting') return;
+      if (done || (sending && e && e.code === 'not_waiting')) return;
       open = { now: now };
       var other = now ? h('textarea', { class: 'dp-input', attrs: { rows: '6', readonly: true, 'aria-label': T('p.draft_conflict_title') } }) : null;
       if (now) { other.value = (now.subject ? now.subject + '\n\n' : '') + plainText(now.html); }
@@ -2041,7 +2044,10 @@
           h('span', { class: 'mp-sub', text: [fmtTime(d.updatedAt), d.attachments ? T(d.attachments === 1 ? 'p.draft_att_1' : 'p.draft_att_n', { n: d.attachments }) : null, a ? accountLabel(a) : null].filter(Boolean).join(' · ') })]),
         ibtn('trash', T('p.draft_delete') + ': ' + name, function () {
           ask(T('p.draft_delete'), T('p.draft_delete_q', { subject: name }), function () {
-            api('DELETE', 'drafts/' + d.id).then(loadDrafts, function (e) { if (e.code !== 'not_found') fail(e); loadDrafts(); });
+            api('DELETE', 'drafts/' + d.id, undefined, { rev: d.rev }).then(loadDrafts, function (e) {
+              if (e.code === 'not_waiting') { toast(T('p.draft_in_outbox'), 'warn'); reloadAll(); } else if (e.code !== 'not_found') fail(e);
+              loadDrafts();
+            });
           });
         })]));
     });

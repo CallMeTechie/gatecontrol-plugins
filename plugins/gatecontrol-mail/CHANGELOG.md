@@ -2,6 +2,16 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.26.2
+
+Weboberfläche und Server. Keine neue Berechtigung, keine Migration.
+
+- **Entwurf anderswo geändert:** Mail fragt jetzt auch dann, wenn die Antwort auf das erste Speichern nicht ankam.
+- **Verwerfen und Postausgang:** Liegt die Mail schon im Postausgang, bleibt sie dort, und Mail sagt es.
+- **Löschen in der Liste „Entwürfe“** betrifft nur den Stand, der dort steht.
+- **Für die Apps:** `DELETE drafts/<id>?rev=` antwortet 409 `not_waiting`, wenn eine Sendung des Entwurfs wartet oder gerade läuft. Gescheiterte
+  Sendungen gehen weiter mit. Ohne `rev` wie bisher.
+
 ## 1.26.1
 
 Weboberfläche. Keine neue Berechtigung, keine Migration.

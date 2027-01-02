@@ -40,6 +40,16 @@
         p.then(function (x) { o.clearTimeout(t); resolve(x); }, function (e) { o.clearTimeout(t); reject(e); });
       });
     }
+    /**
+     * The first save had no answer, and another device has written in the draft since: asked as for any other change elsewhere. (`unsure`
+     * stays: drop() names the draft by its clientKey, its id is not taken over before the person answered.)
+     */
+    function elsewhere(x) {
+      var e = Object.assign(new Error('conflict'), { code: 'conflict', extra: { draft: x } });
+      held = unsure = true;
+      o.conflict(x, e);
+      return e;
+    }
     function without(list, gone) { return list.filter(function (x) { return gone.indexOf(x) < 0; }); }
     /** The draft as the server has it now. */
     function take(x) {
@@ -70,6 +80,7 @@
         var x = r.draft;
         // made by a request before whose answer was lost: what is typed by now goes in next
         var older = r.existing && x.saveKey !== key;
+        if (older && !own[x.saveKey]) throw elsewhere(x);
         unsure = false;
         take(x);
         if (older) return once((tries || 0) + 1);
@@ -184,6 +195,7 @@
         var p = (running || Promise.resolve()).then(function () {}, function () {}).then(function () { return sent; }).then(function (r) {
           var x = r.draft;
           if (newest !== key) return;             // (another one went out meanwhile: what this one says may be older)
+          if (r.existing && !own[x.saveKey]) { o.unsaved(true); o.state('unsaved'); elsewhere(x); return; }
           var ours = x.saveKey === key;           // else: a draft made before whose answer was lost, this text is not in it
           if (ours) unsure = false;
           var same = ours && raw() === mine.raw;

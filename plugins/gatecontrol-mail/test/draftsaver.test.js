@@ -118,6 +118,31 @@ test('changed elsewhere: said, and nothing goes out until the person says what c
   assert.deepEqual([w.one().subject, w.one().rev, w.hangs, w.state], ['Von hier, weiter', 3, false, 'saved']);
 });
 
+test('the answer of the first save is lost and another device writes on: asked, that text stays until the person says what counts', async () => {
+  for (const close of [false, true]) {
+    const w = world({ how: (n) => (n === 0 ? { lose: 'answer' } : {}) });
+    w.type('Von hier');
+    await w.run(2050);
+    Object.assign(w.one(), { subject: 'Vom Handy', rev: 2, key: 'handy' });
+    w.type('Von hier, weiter');
+    if (close) w.saver.last();
+    await w.run(60000);
+    assert.deepEqual([w.one().subject, w.conflicts.length, w.conflicts[0] && w.conflicts[0][0].subject, w.hangs, w.state], ['Vom Handy', 1, 'Vom Handy', true, 'unsaved'], 'last(): ' + close);
+    await assert.rejects(w.saver.save(true), (e) => e.held === true);
+    // thrown away now: the draft is known by its key, and seen as one of somebody else
+    w.saver.mine(w.conflicts[0][0]);
+    await w.run(1000);
+    assert.deepEqual([w.one().subject, w.one().rev, w.hangs, w.state], ['Von hier, weiter', 3, false, 'saved'], 'last(): ' + close);
+  }
+  const w = world({ how: (n) => (n === 0 ? { lose: 'answer' } : {}) });
+  w.type('Von hier');
+  await w.run(2050);
+  Object.assign(w.one(), { subject: 'Vom Handy', rev: 2, key: 'handy' });
+  await w.run(60000);
+  const at = await w.saver.drop();
+  assert.deepEqual([at.id, typeof at.maybe, w.saver.ours({ id: 1, rev: 2, saveKey: 'handy' })], [null, 'string', false]);
+});
+
 test('sent or deleted elsewhere: a draft of its own when the person wants it', async () => {
   const w = world({ draft: { id: 7, subject: 'Alt' } });
   w.drafts.delete(7);
@@ -177,7 +202,7 @@ test('random runs: in the end the last text, every attachment once, one draft; w
     calm = true;
     await w.run(200000);
     const what = 'run ' + run;
-    if (foreign) { if (w.conflicts.length || !w.saver.touched()) assert.equal([...w.drafts.values()][0].subject, foreign, what); continue; }
+    if (foreign) { assert.equal([...w.drafts.values()][0].subject, foreign, what); continue; }
     assert.equal(w.conflicts.length, 0, what);
     if (!w.saver.touched()) continue;
     assert.deepEqual([w.one().subject, w.state, w.hangs], [w.text, 'saved', false], what);

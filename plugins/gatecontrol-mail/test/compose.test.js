@@ -203,6 +203,32 @@ test('1.26.1 deleted in the state the app knows: one changed since stays; withou
   assert.equal((await anna('DELETE', 'drafts/' + e.id)).status, 200);
 }));
 
+test('1.26.2 deleted with rev while it waits in the outbox: both stay; taken back it goes, a failed one goes along, without rev as before', () => withMail({}, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const make = async () => { const d = (await anna('POST', 'drafts', { subject: 'Plan', to: [{ email: 'bernd@example.com' }] })).json.draft; return [d, (await anna('POST', `drafts/${d.id}/send`, { rev: d.rev, sendAt: Date.now() + 3600000 })).json.outboxId]; };
+  const out = async () => (await anna('GET', 'outbox')).json.items.map((x) => x.draftId);
+  const [d, o] = await make();
+  for (const state of ['waiting', 'sending']) {
+    await host.gc.db.run('UPDATE outbox SET state = ?', [state]);
+    for (const rev of [String(d.rev), '9']) {
+      const no = await anna('DELETE', 'drafts/' + d.id, null, { rev });
+      assert.deepEqual([no.status, no.json.error.code], [409, 'not_waiting']);
+    }
+    assert.deepEqual([await out(), (await anna('GET', 'drafts/' + d.id)).status], [[d.id], 200]);
+  }
+  await host.gc.db.run("UPDATE outbox SET state = 'waiting'");
+  assert.equal((await anna('POST', `outbox/${o}/cancel`)).json.draftId, d.id);
+  assert.equal((await anna('GET', 'drafts/' + d.id)).json.draft.rev, d.rev);
+  assert.equal((await anna('DELETE', 'drafts/' + d.id, null, { rev: String(d.rev) })).status, 200);
+  const [f] = await make();
+  await host.gc.db.run("UPDATE outbox SET state = 'failed'");
+  assert.equal((await anna('DELETE', 'drafts/' + f.id, null, { rev: String(f.rev) })).status, 200);
+  const [old] = await make();
+  assert.equal((await anna('DELETE', 'drafts/' + old.id)).status, 200);
+  assert.deepEqual(await out(), []);
+}));
+
 test('1.26.0 an answer: listed once somebody wrote in it, its tie to the mail stays; a refused attachment keeps the text and says the rev', () => withMail({}, async (host, c) => {
   c.mail.login('anna@gmx.de', 'geheim-123');
   c.mail.mail('anna@gmx.de', 'INBOX', { from: { name: 'Tim', address: 'tim@example.com' }, subject: 'Frage', text: 'Geht das?', messageId: '<frage@example.com>' });
@@ -243,6 +269,66 @@ test('1.26.0 an attachment asked for twice is there once, also when both come at
   const both = await Promise.all([0, 1].map(() => anna('POST', 'drafts', { subject: 'Zugleich', clientKey: 'entwurf-nummer-002', attachments: [{ driveNodeId: 9, as: 'copy', key }] })));
   assert.equal(new Set(both.map((x) => x.json.draft.id)).size, 1);
   assert.deepEqual(both.map((x) => x.json.draft.attachments.length), [1, 1]);
+}));
+
+test('1.26.2 the page\'s saver (ui/draftsaver.js) when answers are lost: every file once, a draft thrown away is the own one, an answer without its mail', () => withMail({ gatecontrol: '1.219.0', drive: fakeDrive() }, async (host, c) => {
+  c.mail.login('anna@gmx.de', 'geheim-123');
+  c.mail.mail('anna@gmx.de', 'INBOX', { from: { address: 'bernd@example.com' }, to: [{ address: 'anna@gmx.de' }], subject: 'Frage', text: 'Wann?', messageId: '<frage@example.com>' });
+  const acc = await c.addGmx(ANNA, { body: {} });
+  await c.tick();
+  const anna = c.as(ANNA);
+  const { draftSaver } = require('../ui/draftsaver');
+  let n = 0;
+  const open = (draft) => {
+    const w = { text: draft.subject || '', lose: 0, said: [], conflicts: [] };
+    w.saver = draftSaver({
+      draft, touched: !draft.id, fields: () => ({ accountId: acc.id, subject: w.text, html: '<p>x</p>' }), key: () => 'schluessel-nummer-' + ++n,
+      api: async (m, p, b) => {
+        const r = await anna(m, p, JSON.parse(JSON.stringify(b)));
+        if (w.lose && w.lose--) throw Object.assign(new Error('x'), { code: 'network' });
+        if (r.status >= 400) throw Object.assign(new Error('x'), { code: r.json.error.code, extra: r.json.error });
+        return r.json;
+      },
+      setTimeout: () => 0, clearTimeout: () => {}, shown: () => {}, state: () => {}, unsaved: () => {}, failed: (e) => w.said.push(e.code), conflict: (now) => w.conflicts.push(now),
+    });
+    return w;
+  };
+  const draft = async (w) => (await anna('GET', 'drafts/' + w.saver.at().id)).json.draft;
+  // a file with the first save, and with a later one: the answer is lost, asked again it is there once
+  const w = open({ id: null });
+  w.text = 'Mit Datei';
+  w.lose = 1;
+  await assert.rejects(w.saver.attach([{ driveNodeId: 9, as: 'copy' }]));
+  await w.saver.save(true);
+  w.lose = 1;
+  await assert.rejects(w.saver.attach([{ driveNodeId: 9, as: 'copy' }]));
+  w.text = 'Mit zwei Dateien';
+  await w.saver.save(true);
+  let d = await draft(w);
+  assert.deepEqual([d.subject, d.attachments.length, w.said, w.conflicts.length], ['Mit zwei Dateien', 2, ['network', 'network'], 0]);
+  // thrown away after a lost answer: the rev is an older one, the draft is known as the own one; another device's is not
+  w.lose = 1;
+  w.text = 'Noch weiter';
+  await assert.rejects(w.saver.save(true));
+  const at = await w.saver.drop();
+  const no = await anna('DELETE', 'drafts/' + at.id, null, { rev: String(at.rev) });
+  assert.deepEqual([no.status, w.saver.ours(no.json.error.draft)], [409, true]);
+  await anna('PUT', 'drafts/' + at.id, { subject: 'Vom Handy' });
+  d = (await anna('GET', 'drafts/' + at.id)).json.draft;
+  assert.equal(w.saver.ours(d), false);
+  // an answer: draft and mail are deleted elsewhere, kept it is a draft of its own
+  const [m] = (await c.list(ANNA, {})).items;
+  const a = open((await anna('POST', 'drafts', { mode: 'reply', replyTo: m.id })).json.draft);
+  a.text = 'Re: Frage';
+  await anna('DELETE', 'drafts/' + a.saver.at().id);
+  await host.gc.db.run('DELETE FROM messages WHERE id = ?', [m.id]);
+  a.saver.changed();
+  a.text = 'Re: Frage, weiter';
+  await assert.rejects(a.saver.save(true));
+  assert.deepEqual(a.conflicts, [null]);
+  await a.saver.mine(null);
+  d = await draft(a);
+  assert.deepEqual([d.subject, d.mode, a.said], ['Re: Frage, weiter', null, []]);
 }));
 
 test('1.26.0 what is no address yet is kept as typed, said, and goes nowhere', () => withMail({}, async (host, c) => {
