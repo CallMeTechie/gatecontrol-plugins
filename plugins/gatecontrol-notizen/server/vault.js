@@ -171,12 +171,23 @@ async function ask(gc, ctx, id, b) {
   const dev = deviceArg(b);
   const have = await store.one(gc, 'SELECT * FROM vault_devices WHERE notebook_id = ? AND device_id = ?', [nb.id, dev.id]);
   if (have && have.user_id !== ctx.userId) throw fail('conflict');
-  if (have && have.state !== 'revoked') return { device: deviceView(have) };
+  // `again` (since 1.10.0): one's own approved device whose keys came damaged asks anew — only while another one can approve it
+  const again = !!have && have.state === 'approved' && !!b && b.again === true;
+  if (have && have.state !== 'revoked' && !again) return { device: deviceView(have) };
   const n = await store.one(gc, 'SELECT COUNT(*) AS n FROM vault_devices WHERE notebook_id = ?', [nb.id]);
   if (!have && n.n >= DEVICES_MAX) throw fail('too_many');
-  await store.run(gc, `INSERT INTO vault_devices (notebook_id, device_id, user_id, public_key, name, platform, state, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
-    ON CONFLICT(notebook_id, device_id) DO UPDATE SET state = 'pending', name = excluded.name, platform = excluded.platform, created_at = excluded.created_at,
-      approved_at = NULL, approved_by = NULL, via = NULL, revoked_at = NULL`, [nb.id, dev.id, ctx.userId, dev.publicKey, dev.name, dev.platform, ctx.now]);
+  await store.tx(gc, async () => {
+    if (again) {
+      // asked here, where nothing else runs beside it: two devices asking at once, or one being removed, leave no vault without an approved one
+      const now = await store.all(gc, "SELECT device_id FROM vault_devices WHERE notebook_id = ? AND state = 'approved'", [nb.id]);
+      if (!now.some((d) => d.device_id === dev.id)) throw fail('conflict', { reason: 'changed' });
+      if (now.length < 2) throw fail('conflict', { reason: 'only_device' });
+      await store.run(gc, 'DELETE FROM vault_keys WHERE notebook_id = ? AND device_id = ?', [nb.id, dev.id]);
+    }
+    await store.run(gc, `INSERT INTO vault_devices (notebook_id, device_id, user_id, public_key, name, platform, state, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+      ON CONFLICT(notebook_id, device_id) DO UPDATE SET state = 'pending', name = excluded.name, platform = excluded.platform, created_at = excluded.created_at,
+        approved_at = NULL, approved_by = NULL, via = NULL, revoked_at = NULL`, [nb.id, dev.id, ctx.userId, dev.publicKey, dev.name, dev.platform, ctx.now]);
+  });
   const users = (await store.all(gc, "SELECT DISTINCT user_id FROM vault_devices WHERE notebook_id = ? AND state = 'approved'", [nb.id])).map((r) => r.user_id);
   if (users.length) {
     await gc.events.emit({ users, type: 'vault', data: { vault: nb.vault_id, event: 'request', device: dev.id } }).catch(() => {});

@@ -9,6 +9,7 @@ const ui = require('../server/ui');
 const VC = require('../ui/vaultcrypto');
 const { withHost, ANNA } = require('./helpers');
 const { createWindow } = require('./fake-dom');
+const { oddName, oddContent } = require('./vault-odd');
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, fn, n = 800) {
@@ -89,7 +90,7 @@ async function page(vault, fn, slower = 1) {
     const leave = async () => { button(/^Abbrechen$/).click(); await until('left', () => !ta()); };
     const type = (node, v) => { node.value = v; node.dispatchEvent({ type: 'input', target: node }); };
     const has = (body, t2) => until(`"${body}"${t2 ? ` / "${t2}"` : ''} saved`, async () => { const x = await read(note); return x.body === body && (!t2 || x.title === t2); });
-    await fn({ net, ta, title, type, has, read: () => read(note), write: (t2, b) => write(note, t2, b), button, card, edit, all, f, leave, told, later: pause, h, note });
+    await fn({ net, ta, title, type, has, read: () => read(note), write: (t2, b) => write(note, t2, b), button, card, edit, all, f, leave, told, later: pause, h, note, id, tk });
   } finally { if (f) f.stop(); await h.close(); }
 }
 const gone = () => Object.assign(new Error('network'), { code: 'network', status: 0 });
@@ -423,6 +424,7 @@ for (const vault of [false, true]) {
       dlg.all().find((x) => x.localName === 'button' && textOf(x).trim() === 'Löschen').click();
       (await until('deleted', () => button(/^Rückgängig$/)));
       assert.equal(told.at(-1), false);
+      if (card('Eins')) { card('Eins').click(); await pause(60); } // (still to be seen for a moment: nothing there to open)
       button(/^Rückgängig$/).click();
       await until('brought back', () => told.at(-1) === true);
     }));
@@ -460,3 +462,51 @@ for (const vault of [false, true]) {
     }));
   });
 }
+
+describe('editor: a note of a Tresor notebook that is not confirmed', () => {
+  const NONE = new Uint8Array(0);
+  const swap = async ({ h, note, id, tk }, body) => h.ok(ANNA, 'PATCH', 'notes/' + note.id, { titleCipher: body === 'Anfang' ? await VC.encryptName(tk, id, 1, 'Eins') : await oddName(NONE, id, 1, 'Eins'), cipher: VC.b64u(await oddContent(NONE, id, 1, body)), keyVersion: 1 });
+  const word = (all) => textOf(all().find((x) => (x.className || '') === 'na-state') || { nodeType: 3, data: '' });
+  const draft = async ({ net, ta, type, card, all }) => {
+    net.how = async () => { throw gone(); };
+    type(ta(), 'Mein Entwurf');
+    card('Zwei').click();
+    await until('a draft', () => said(all, /nicht gespeichert:/));
+    net.how = null;
+  };
+  for (const body of ['Anfang', 'Etwas anderes']) {
+    test(`a draft, then "${body}" there: repaired, the draft is in the editor`, () => page(true, async (x) => {
+      await draft(x);
+      await swap(x, body);
+      x.card('Eins').click();
+      (await until('the hint', () => x.button(/^Reparieren$/))).click();
+      await until('the draft', () => x.ta() && x.ta().value === 'Mein Entwurf');
+      if (body === 'Anfang') { await x.has('Mein Entwurf'); await until('no more', () => x.told.at(-1) === false); } else {
+        await until('said', () => said(x.all, /^Jemand anderes/));
+        assert.equal((await x.read()).body, body);
+      }
+      await pause(60);
+      assert.equal(x.ta().value, 'Mein Entwurf');
+    }));
+  }
+
+  test('a draft, then deleted for good: nothing is asked about any more', () => page(true, async (x) => {
+    await draft(x);
+    await swap(x, 'Etwas anderes');
+    x.card('Eins').click();
+    (await until('the hint', () => x.button(/^Endgültig löschen$/))).click();
+    const dlg = x.f.document.getElementById('na-dialog');
+    (await until('asked', () => dlg.all().find((y) => y.localName === 'button' && textOf(y).trim() === 'Endgültig löschen'))).click();
+    await until('no more', () => x.told.at(-1) === false);
+  }));
+
+  test('swapped while one types and saved over: the word is "gespeichert" again', () => page(true, async (x) => {
+    await swap(x, 'Anfang');
+    x.type(x.ta(), 'Mein neuer Text');
+    await until('saved', () => x.net.patches > 0 && word(x.all) === 'gespeichert');
+    assert.equal((await x.read()).body, 'Mein neuer Text');
+    x.button(/^Fertig$/).click();
+    await until('closed', () => !x.ta() && said(x.all, /^Mein neuer Text$/));
+    assert.equal(word(x.all), 'gespeichert');
+  }));
+});

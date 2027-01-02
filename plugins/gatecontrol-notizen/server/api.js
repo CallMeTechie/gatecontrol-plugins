@@ -305,7 +305,7 @@ async function handle(gc, ctx, req) {
   }
   if (m === 'GET' && n === 2 && a === 'notes') return ok(await notes.get(gc, ctx, x, taskOpts));
   if (m === 'PATCH' && n === 2 && a === 'notes') { await notes.update(gc, ctx, x, b); return ok(await notes.get(gc, ctx, x, taskOpts)); }
-  if (m === 'DELETE' && n === 2 && a === 'notes') return ok(await notes.remove(gc, ctx, x));
+  if (m === 'DELETE' && n === 2 && a === 'notes') return ok(await notes.remove(gc, ctx, x, q.purge === '1' ? { purge: true, rev: q.rev, purgeOf: attachments.purgeOf } : {}));
   if (m === 'POST' && n === 3 && a === 'notes' && y === 'check') { await notes.check(gc, ctx, x, b); return ok(await notes.get(gc, ctx, x, taskOpts)); }
   if (m === 'POST' && n === 3 && a === 'notes' && y === 'task') return ok(await notes.lineToTask(gc, ctx, x, b, { create: (g, c, body) => tasks.create(g, c, body, taskOpts) }));
 

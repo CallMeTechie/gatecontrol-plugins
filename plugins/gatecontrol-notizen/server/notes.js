@@ -507,6 +507,12 @@ async function get(gc, ctx, id, opts = {}) {
 }
 
 /** Whether PATCH notes would change nothing: every field given is as it is already (a change sent twice). */
+/** Inside a transaction: the note is still the one the person saw, else conflict. */
+async function sameRev(gc, id, rev) {
+  const now = await store.one(gc, 'SELECT rev FROM notes WHERE id = ? AND deleted_at IS NULL', [id]);
+  if (!now || now.rev !== rev) throw fail('conflict', { rev: now ? now.rev : null });
+}
+
 function unchanged(r, b) {
   const eq = (k, v) => b[k] === undefined || same(v, b[k]);
   if (b.title !== undefined && (r.nb_vault || line(b.title, TITLE_MAX) !== r.title)) return false;
@@ -593,7 +599,11 @@ async function update(gc, ctx, id, b) {
   return get(gc, ctx, r.id);
 }
 
-/** DELETE notes/<id> — into the trash (30 days, then purged with its attachments). In the trash already: { ok, gone } for a member. */
+/**
+ * DELETE notes/<id> — into the trash (30 days, then purged with its attachments). In the trash already: { ok, gone } for a member.
+ * ?purge=1&rev=<its rev> (since 1.10.0, only in a Tresor notebook): what it held goes at once; an empty row stays for the
+ * 30 days. Another rev by now: conflict.
+ */
 async function remove(gc, ctx, id, opts = {}) {
   let r = opts.row;
   if (!r) {
@@ -604,11 +614,16 @@ async function remove(gc, ctx, id, opts = {}) {
     }
     writable(r);
   }
+  if (opts.purge && !r.nb_vault) throw fail('invalid', { field: 'purge' });
+  if (opts.purge && !posInt(opts.rev)) throw fail('invalid', { field: 'rev' });
   await (opts.inTx ? (fn) => fn() : (fn) => store.tx(gc, fn))(async () => {
+    if (opts.purge) await sameRev(gc, r.id, posInt(opts.rev));
     await store.run(gc, 'UPDATE notes SET deleted_at = ?, updated_at = ? WHERE id = ?', [ctx.now, ctx.now, r.id]);
+    if (opts.purge) await store.run(gc, "UPDATE notes SET title = '', body = '', snippet = '', title_cipher = NULL, cipher = NULL WHERE id = ?", [r.id]);
     await dropDerived(gc, r.id, r.notebook_id);
     if (r.nb_bound || opts.bound) await markBound(gc, r.notebook_id, r.id, true, ctx.now);
   });
+  if (opts.purge && opts.purgeOf) await opts.purgeOf(gc, 'note', r.id);
   events.changed(gc, await memberIds(gc, r.notebook_id), 'notes');
   return { ok: true };
 }

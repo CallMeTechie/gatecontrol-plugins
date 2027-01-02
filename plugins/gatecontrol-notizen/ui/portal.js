@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, patching: [], lost: [], shown: false, going: null, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, odd: {}, damaged: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, patching: [], lost: [], shown: false, going: null, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -509,6 +509,7 @@
     return [
       { icon: 'edit', label: T('p.edit_dots'), fn: function () { editNotebook(b); } },
       { icon: 'users', label: T('p.share_dots'), end: nMembers ? T('p.persons', { n: nMembers }) : null, fn: function () { shareDialog('notebook', b); } },
+      b.vault && S.vault.keys[b.vault.id] ? { icon: 'lock', label: T('p.recovery_new'), fn: function () { newRecovery(b); } } : null,
       b.isDefault ? null : '-',
       b.isDefault ? null : { icon: 'trash', label: T('p.delete_notebook_dots'), danger: true, fn: function () { deleteNotebook(b); } },
     ];
@@ -1346,8 +1347,9 @@
     var p = d.type === 'task' ? api('GET', 'tasks/' + d.id) : d.type === 'source' ? api('GET', 'items/' + d.id) : api('GET', 'notes/' + d.id);
     return p.then(function (r) { S.detailData = r; renderSide(); }, function (e) {
       if (e.code !== 'not_found') return fail(e);
-      S.detail = null;
-      renderSide();
+      if (S.detail === d) { S.detail = null; renderSide(); }
+      var left = S.drafts[d.id];
+      if (left && S.nbGone[left.notebook]) return; // its notebook was just deleted: kept for "Rückgängig"
       // typed here and not saved, and the note is gone by now: nobody can open that any more
       if (d.type === 'note' && S.drafts[d.id]) { dropDraft(d.id); toast(T('p.note_lost', { why: errText(e) }), 'error'); }
     });
@@ -2034,7 +2036,10 @@
     if (nb && nb.vault) {
       return vaultReady(nb).then(function (state) {
         if (state !== 'approved') return { locked: state, notebook: nb, notes: [] };
-        return api('GET', 'notes', null, { notebook: nb.id, limit: 200 }).then(function (r) { return decryptTitles(nb, r.notes).then(function () { return { notebook: nb, notes: r.notes, next: r.next }; }); });
+        return api('GET', 'notes', null, { notebook: nb.id, limit: 200 }).then(function (r) { return decryptTitles(nb, r.notes).then(function () {
+          // (locked while it loaded: the card, not the list)
+          return S.vault.keys[nb.vault.id] ? { notebook: nb, notes: r.notes, next: r.next } : { locked: 'locked', notebook: nb, notes: [] };
+        }); });
       });
     }
     var q = { area: S.area, notebook: v.notebook || null, tag: v.tag || null };
@@ -2051,6 +2056,7 @@
     if (nb && S.view.kind === 'notes' && !S.view.notebook) meta.appendChild(h('span', { text: nb.vault ? T('p.vault') : nb.name }));
     if (n.check) meta.appendChild(h('span', { text: n.check.done + '/' + n.check.total }));
     if (n.images) meta.appendChild(h('span', { text: T('p.images_n', { n: n.images }) }));
+    if (S.vault.odd['n' + n.id]) meta.appendChild(h('span', { class: 'na-odd-mk', text: T('p.odd_badge') }));
     meta.appendChild(h('span', { text: dayText(isoDay(n.updatedAt)) }));
     return h('button', { type: 'button', class: 'na-nc' + (open ? ' is-open' : '') + (n.encrypted && !S.vault.names['n' + n.id] ? ' is-locked' : ''), 'data-color': n.color || null, on: { click: function () { openDetail({ uid: 'n:' + n.id, type: 'note', id: n.id }); } } },
       [h('b', { text: title }), n.snippet ? h('span', { class: 'na-snip', text: n.snippet }) : null, meta]);
@@ -2122,7 +2128,7 @@
   }
   /** The text of a note, its toolbar, its check boxes (a line → a task), attachments, pin, colour, move. */
   function noteDetail(n) {
-    if (S.drafts[n.id]) S.editing = true; // typed here and not saved yet
+    if (S.drafts[n.id] && !S.vault.odd['n' + n.id]) S.editing = true; // typed here and not saved yet
     var card = h('div', { class: 'na-card' });
     card.appendChild(closeRow());
     var nb = notebookOf(n.notebookId);
@@ -2139,6 +2145,10 @@
     ready.then(function (pt) {
       if (!card.parentNode) return; // drawn again meanwhile (clicked twice): the draft belongs to the editor one sees
       clear(holder);
+      // until the person has decided nothing makes it anew: no editing, no ticks
+      if (pt.odd && S.editing) { S.editing = false; renderSide(); return; }
+      if (pt.odd) { wordState(n.id, 'p.state_odd'); tools.hidden = true; var foot = card.querySelector('.na-odd-hide'); if (foot) foot.hidden = true; holder.appendChild(oddBox(n, pt, vaultNb)); }
+      if (!pt.odd && !S.editing && S.drafts[n.id]) { S.editing = true; renderSide(); return; } // in order again: on with what was typed
       if (S.editing) return editNote(holder, n, pt, vaultNb);
       holder.appendChild(h('h2', { text: pt.title || T('p.untitled'), style: 'margin:0' }));
       var atts = {};
@@ -2152,12 +2162,12 @@
       setHtml(body, html);
       // check boxes, „→ Aufgabe“ and task chips
       Array.prototype.forEach.call(body.querySelectorAll('.nm-box'), function (box) {
-        if (nb && nb.canEdit === false) { box.disabled = true; return; }
+        if (pt.odd || (nb && nb.canEdit === false)) { box.disabled = true; return; }
         box.addEventListener('change', function () {
           var ln = Number(box.getAttribute('data-line'));
           if (vaultNb) {
             var md = MD.toggle(pt.body, ln, box.checked);
-            saveVaultNote(vaultNb, n, pt.title, md).then(reloadDetail, fail);
+            saveVaultNote(vaultNb, n, pt.title, md).then(reloadDetail, function (e) { fail(e); reloadDetail(); });
           } else api('POST', 'notes/' + n.id + '/check', { line: ln, done: box.checked }).then(function (r) { S.detailData = r; renderSide(); soon(); }, fail);
         });
         var li = box.parentNode;
@@ -2172,7 +2182,7 @@
       });
       Array.prototype.forEach.call(body.querySelectorAll('[data-att]'), function (el) {
         var a = atts[Number(el.getAttribute('data-att'))];
-        if (a && a.encrypted && vaultNb) showVaultAttachment(vaultNb, a, el);
+        if (a && a.encrypted && vaultNb) showVaultAttachment(vaultNb, a, el, n, pt);
       });
       holder.appendChild(body);
       var rest = (n.attachments || []).filter(function (a) { return (pt.body || '').indexOf('(att:' + a.id + ')') < 0; });
@@ -2180,7 +2190,7 @@
         holder.appendChild(h('div', { class: 'na-lb', text: T('p.attachments') }));
         rest.forEach(function (a) {
           var link = h('a', { href: a.url || '#', target: '_blank', rel: 'noopener', text: a.name || S.vault.names['a' + a.id] || T('p.file') });
-          if (a.encrypted && vaultNb) { link.href = '#'; showVaultAttachment(vaultNb, a, link); }
+          if (a.encrypted && vaultNb) { link.href = '#'; showVaultAttachment(vaultNb, a, link, n, pt); }
           holder.appendChild(h('div', { class: 'na-att' }, [icon('clip', 15), link]));
         });
       }
@@ -2205,10 +2215,38 @@
     move.value = String(n.notebookId);
     move.addEventListener('change', function () { api('PATCH', 'notes/' + n.id, { notebookId: Number(move.value) }).then(function () { soon(); reloadDetail(); }, fail); });
     if (!S.editing && !vaultNb && !ro) card.appendChild(field(T('p.move_to'), move));
-    if (!S.editing && !ro) card.appendChild(h('div', { class: 'na-d-foot' }, [h('span', { text: T('p.changed', { when: new Date(n.updatedAt).toLocaleString(S.me.lang) }) }),
+    if (!S.editing && !ro) card.appendChild(h('div', { class: 'na-d-foot na-odd-hide' }, [h('span', { text: T('p.changed', { when: new Date(n.updatedAt).toLocaleString(S.me.lang) }) }),
       btn(T('p.delete'), function () { api('DELETE', 'notes/' + n.id).then(function () { closeDetail(); dropDraft(n.id); soon(); toast(T('p.deleted')); }, fail); }, { small: true, danger: true, icon: 'trash' })]));
     return card;
   }
+  /** A note not made with the Tresor's key: shown, but the person decides — repaired (made anew) or deleted, never by itself. */
+  function oddBox(n, pt, nb) {
+    // changed elsewhere since it was shown: shown anew, and decided about that
+    function moved(e) {
+      if (!e || e.code !== 'conflict') return false;
+      closeDialog();
+      toast(T('p.odd_moved'));
+      reloadView();
+      reloadDetail();
+      return true;
+    }
+    var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+    var fix = btn(T('p.odd_fix'), function () {
+      fix.disabled = true;
+      saveVaultNote(nb, n, pt.title, pt.body).then(function () { delete S.vault.odd['n' + n.id]; toast(T('p.odd_done')); reloadView(); reloadDetail(); }, function (e) { if (moved(e)) return; fix.disabled = false; errBox.textContent = errText(e); });
+    }, { primary: true, small: true });
+    var del = btn(T('p.odd_purge'), function () {
+      var bad = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+      var yes = btn(T('p.odd_purge'), function () {
+        yes.disabled = true;
+        api('DELETE', 'notes/' + n.id, null, { purge: 1, rev: n.rev }).then(function () { closeDialog(); delete S.vault.odd['n' + n.id]; closeDetail(); dropDraft(n.id); soon(); toast(T('p.odd_purged')); }, function (e) { if (moved(e)) return; yes.disabled = false; bad.textContent = errText(e); });
+      }, { danger: true, solid: true });
+      dialog(T('p.odd_purge_title', { title: pt.title || T('p.untitled') }), [h('p', { class: 'dp-hint', text: T('p.odd_purge_text') }), bad, h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), yes])]);
+    }, { small: true, danger: true });
+    return h('div', { class: 'dp-note is-warn na-odd' }, [icon('lock'), h('div', null, [h('b', { text: T('p.odd_' + pt.odd) }), h('p', { text: T('p.odd_why') }), h('p', { text: T(nb.canEdit === false ? 'p.odd_read' : 'p.odd_after') }), errBox,
+      nb.canEdit === false ? null : h('div', { class: 'dp-actions' }, [del, fix])])]);
+  }
+
   /** Rendered Markdown (notemd.js escapes every text and builds only its own tags) into a node. */
   function setHtml(node, html) {
     var tpl = document.createElement('template');
@@ -2559,12 +2597,19 @@
           (r.keys || []).forEach(function (k) { chain = chain.then(function () { return VC.unwrapKey(k.wrap, d.privateKey, d.publicRaw, v.id, k.keyVersion).then(function (tk) { m.set(k.keyVersion, tk); }); }); });
           return chain.then(function () {
             if (S.vault.locks !== locks) { m.forEach(function (tk) { VC.wipe(tk); }); return 'locked'; } // (locked meanwhile: it stays closed)
+            S.vault.damaged[v.id] = onlyKeys(m) > 0;
             S.vault.keys[v.id] = m;
-            return VC.decryptName(m, v.id, v.nameCipher).then(function (name) { S.vault.names[v.id] = name; renderNav(); }, function () {}).then(function () { touchVault(); return 'approved'; });
+            return VC.decryptName(m, v.id, v.nameCipher).then(function (name) { if (S.vault.locks !== locks) return; S.vault.names[v.id] = name; renderNav(); }, function () {}).then(function () { touchVault(); return 'approved'; });
           });
         }, function (e) { if (e && e.code === 'not_found') return 'none'; throw e; });
       });
     });
+  }
+  /** Keys that came damaged are no keys: left out → how many. */
+  function onlyKeys(m) {
+    var bad = 0;
+    m.forEach(function (tk, kv) { if (tk.every(function (x) { return x === 0; })) { m.delete(kv); bad++; } });
+    return bad;
   }
   var lockTimer = null;
   function touchVault() { clearTimeout(lockTimer); lockTimer = setTimeout(function () { lockAll(); }, 15 * 60000); }
@@ -2580,6 +2625,7 @@
     Object.keys(S.vault.keys).forEach(function (k) { S.vault.keys[k].forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not bytes */ } }); });
     S.vault.keys = {};
     S.vault.names = {};
+    S.vault.odd = {};
     if (S.detail && S.detail.type === 'note') { S.detail = null; renderSide(); }
     renderNav();
     if (S.view.kind === 'notes') reloadView();
@@ -2596,12 +2642,28 @@
     box.appendChild(acts);
     return box;
   }
-  function askAccess(nb) {
-    device().then(function (d) {
-      return api('POST', 'vaults/' + nb.vault.id + '/devices', { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }).then(function () { return VC.safetyNumber(d.publicRaw); });
+  function askAccess(nb) { request(nb, false).catch(fail); }
+  /** `again`: this browser is approved, but a key came damaged — it waits for another device once more, closed until then. */
+  function request(nb, again) {
+    var vid = nb.vault.id;
+    return device().then(function (d) {
+      var body = { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' };
+      if (again) body.again = true;
+      return api('POST', 'vaults/' + vid + '/devices', body).then(function (r) {
+        if (again && r.device.state === 'pending') {
+          if (S.vault.keys[vid]) S.vault.keys[vid].forEach(function (tk) { VC.wipe(tk); });
+          delete S.vault.keys[vid];
+          delete S.vault.names[vid];
+          delete S.vault.damaged[vid];
+          S.vault.state[vid] = 'pending';
+          closeDetail();
+          renderNav();
+        }
+        return VC.safetyNumber(d.publicRaw);
+      });
     }).then(function (num) {
       dialog(T('p.vault_asked'), [h('p', { class: 'dp-hint', text: T('p.vault_asked_text') }), h('p', { class: 'dp-safety', text: num }), h('div', { class: 'dp-actions' }, [btn(T('p.close'), function () { closeDialog(); reloadView(); }, { primary: true })])]);
-    }, fail);
+    }); // (what fails is said by the caller)
   }
   /**
    * Every key of `m` wrapped for public key `pubRaw` → [{ keyVersion, wrap }]. The keys are copied at once (a lock empties
@@ -2632,6 +2694,7 @@
       var key;
       try { key = VC.parseRecoveryKey(input.value); } catch (e) { errBox.textContent = T('p.recovery_wrong'); return; }
       var rec, auth;
+      var lost = false;
       var locks = S.vault.locks;
       Promise.all([VC.recoveryKeyPair(key), VC.recoveryAuth(key)]).then(function (x) {
         rec = x[0]; auth = x[1]; VC.wipe(key);
@@ -2641,7 +2704,11 @@
         var m = new Map();
         var chain = Promise.resolve();
         (r.keys || []).forEach(function (k) { chain = chain.then(function () { return VC.unwrapKey(k.wrap, rec.privateKey, rec.publicRaw, v.id, k.keyVersion).then(function (tk) { m.set(k.keyVersion, tk); }); }); });
-        return chain.then(function () { return m; });
+        return chain.then(function () {
+          lost = onlyKeys(m) > 0;
+          if (!m.has(r.keyVersion)) { m.forEach(function (tk) { VC.wipe(tk); }); throw codeErr('recovery_damaged'); }
+          return m;
+        });
       }).then(function (m) {
         return device().then(function (d) {
           return api('POST', 'vaults/' + v.id + '/devices', { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' })
@@ -2649,8 +2716,9 @@
             .then(function (wraps) { return api('POST', 'vaults/' + v.id + '/devices/' + d.id + '/approve', { wraps: wraps, via: 'recovery', recoveryAuth: auth }); });
         }).then(function () {
           if (S.vault.locks !== locks) { m.forEach(function (tk) { VC.wipe(tk); }); return null; } // (this browser is approved; the Tresor stays closed)
+          S.vault.damaged[v.id] = lost;
           S.vault.keys[v.id] = m;
-          return VC.decryptName(m, v.id, v.nameCipher).then(function (n) { S.vault.names[v.id] = n; }, function () {});
+          return VC.decryptName(m, v.id, v.nameCipher).then(function (n) { if (S.vault.locks === locks) S.vault.names[v.id] = n; }, function () {});
         });
       }).then(function () { closeDialog(); toast(T('p.recovered')); renderNav(); reloadView(); }, function (e) {
         errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt') ? T('p.recovery_wrong') : errText(e);
@@ -2663,11 +2731,38 @@
     var v = nb.vault;
     var keys = S.vault.keys[v.id];
     if (!keys) return;
+    if (S.vault.damaged[v.id]) main.insertBefore(h('div', { class: 'dp-note is-warn' }, [icon('lock'), h('span', { text: T('p.damaged_note') }), btn(T('p.damaged_fix'), function () { mend(nb); }, { small: true })]), main.children[1] || null);
     api('GET', 'vaults/' + v.id).then(function (r) {
       var vv = r.vault;
       if (vv.pending > 0) main.insertBefore(h('div', { class: 'dp-note' }, [icon('lock'), h('span', { text: T('p.vault_requests', { n: vv.pending }) }), btn(T('p.review'), function () { review(nb); }, { small: true })]), main.children[1] || null);
       if (vv.needsRotation) main.insertBefore(h('div', { class: 'dp-note is-warn' }, [icon('lock'), h('span', { text: T('p.vault_rotate') }), btn(T('p.rotate'), function () { rotate(nb, vv, false); }, { small: true })]), main.children[1] || null);
     }).catch(function () {});
+  }
+  /** A key of this Tresor came to this browser without its content: once more from the recovery key, or from another device. */
+  function mend(nb) {
+    var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+    var again = btn(T('p.damaged_again'), function () {
+      again.disabled = true;
+      request(nb, true).catch(function (e) {
+        again.disabled = false;
+        errBox.textContent = e && e.extra && e.extra.reason === 'only_device' ? T('p.damaged_only') : errText(e);
+      });
+    }, {});
+    dialog(T('p.damaged_title'), [h('p', { class: 'dp-hint', text: T('p.damaged_text') }), errBox, h('div', { class: 'dp-actions' }, [again, btn(T('p.vault_recover'), function () { recover(nb); }, { primary: true })])]);
+  }
+  /** „Neuer Wiederherstellungsschlüssel“: every key of the Tresor wrapped for a new one; the old one stops working once it is kept. */
+  function newRecovery(nb) {
+    var v = nb.vault;
+    var m = S.vault.keys[v.id];
+    if (!m) { fail(codeErr('vault_locked')); return Promise.resolve(); }
+    if (S.vault.damaged[v.id] || m.size !== v.keyVersion) { fail(codeErr('vault_key_damaged')); return Promise.resolve(); }
+    var rec = VC.newRecoveryKey();
+    return Promise.all([VC.recoveryKeyPair(rec.key), VC.recoveryAuth(rec.key)]).then(function (x) {
+      return wrapAll(m, x[0].publicRaw, v.id, x[0].privateKey).then(function (wraps) { return { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: wraps }; });
+    }).then(function (body) {
+      VC.wipe(rec.key);
+      return showRecovery(rec.text, function () { return api('PUT', 'vaults/' + v.id + '/recovery', body).then(function () { toast(T('p.recovery_new_done')); }); }, T('p.recovery_new_text'));
+    }).catch(function (e) { if (!e || e.code !== 'cancelled') fail(e); });
   }
   function review(nb) {
     var v = nb.vault;
@@ -2682,7 +2777,7 @@
             h('div', { class: 'dp-actions' }, [
               btn(T('p.decline'), function () { api('DELETE', 'vaults/' + v.id + '/devices/' + d.deviceId).then(function () { row.remove(); }, fail); }, { small: true, danger: true }),
               btn(T('p.approve'), function () {
-                wrapAll(S.vault.keys[v.id], VC.unb64u(d.publicKey), v.id).then(function (wraps) { return api('POST', 'vaults/' + v.id + '/devices/' + d.deviceId + '/approve', { wraps: wraps }); })
+                (S.vault.damaged[v.id] ? Promise.reject(codeErr('vault_key_damaged')) : wrapAll(S.vault.keys[v.id], VC.unb64u(d.publicKey), v.id)).then(function (wraps) { return api('POST', 'vaults/' + v.id + '/devices/' + d.deviceId + '/approve', { wraps: wraps }); })
                   .then(function () { row.remove(); toast(T('p.approved')); }, fail);
               }, { small: true, primary: true })])]);
           box.appendChild(row);
@@ -2691,7 +2786,7 @@
       chain.then(function () { dialog(T('p.review_title'), [h('p', { class: 'dp-hint', text: T('p.review_text') }), box]); });
     }, fail);
   }
-  function showRecovery(text, onKept) {
+  function showRecovery(text, onKept, hint) {
     return new Promise(function (resolve, reject) {
       var kept = h('input', { type: 'checkbox' });
       var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
@@ -2703,7 +2798,7 @@
       var save = function () {
         if (window.GC && window.GC.saveFile) window.GC.saveFile(new Blob([T('p.recovery_file', { key: text }) + '\n'], { type: 'text/plain' }), T('p.recovery_filename')).catch(function () {});
       };
-      dialog(T('p.recovery_title'), [h('p', { class: 'dp-hint', text: T('p.recovery_text') }), h('p', { class: 'dp-recovery', text: text }),
+      dialog(T('p.recovery_title'), [h('p', { class: 'dp-hint', text: hint || T('p.recovery_text') }), h('p', { class: 'dp-recovery', text: text }),
         h('div', { class: 'dp-actions' }, [btn(T('p.save_file'), save, {})]), h('label', { class: 'dp-check' }, [kept, h('span', { text: T('p.recovery_kept') })]), errBox,
         h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), function () { closeDialog(); reject(codeErr('cancelled')); }), goBtn])], { wide: true });
     });
@@ -2739,12 +2834,13 @@
     var now = S.vault.keys[id];
     if (now === m) { m.set(kv, tk); return; }
     VC.wipe(tk);
-    if (now) { now.forEach(function (k) { VC.wipe(k); }); delete S.vault.keys[id]; }
+    if (now && !now.has(kv)) { now.forEach(function (k) { VC.wipe(k); }); delete S.vault.keys[id]; }
   }
   function rotate(nb, vv, newRecovery) {
     var v = nb.vault;
     var m = S.vault.keys[v.id];
     if (!m) { fail(codeErr('vault_locked')); return; }
+    if (newRecovery && S.vault.damaged[v.id]) { fail(codeErr('vault_key_damaged')); return; }
     var next = vv.keyVersion + 1;
     var tk = VC.newVaultKey();
     var rec = newRecovery ? VC.newRecoveryKey() : null;
@@ -2785,42 +2881,116 @@
     return encryptNote(nb, title, body).then(function (enc) { if (S.vault.locks === locks) S.vault.names['n' + n.id] = title || T('p.untitled'); return enc; });
   }
   function saveVaultNote(nb, n, title, body) {
-    return sealVaultNote(nb, n, title, body).then(function (enc) { return api('PATCH', 'notes/' + n.id, enc); });
+    return sealVaultNote(nb, n, title, body).then(function (enc) { enc.rev = n.rev; return api('PATCH', 'notes/' + n.id, enc); });
+  }
+  /** A title or a content: with the Tresor's keys → { text | parts, odd: false }; else as somebody without them could have made it → odd. */
+  function openName(m, vid, cipher) {
+    return VC.decryptName(m, vid, cipher).then(function (t) { return { text: t, odd: false }; }, function (e) {
+      return VC.unprotected(function (tk) { return VC.decryptName(function () { return tk; }, vid, cipher); }).then(function (t) { return { text: t, odd: true }; }, function () { throw e; });
+    });
+  }
+  function openContent(m, vid, bytes) {
+    var read = function (a, b) { return Promise.resolve(bytes.subarray(a, b + 1)); };
+    return VC.decryptContent(m, vid, read, bytes.length).then(function (p) { return { parts: p, odd: false }; }, function (e) {
+      return VC.unprotected(function (tk) { return VC.decryptContent(function () { return tk; }, vid, read, bytes.length); }).then(function (p) { return { parts: p, odd: true }; }, function () { throw e; });
+    });
   }
   function decryptNote(nb, n) {
     var m = S.vault.keys[nb.vault.id];
+    var locks = S.vault.locks;
     touchVault();
     var bytes = n.cipher ? VC.unb64u(n.cipher) : null;
-    return Promise.all([VC.decryptName(m, nb.vault.id, n.titleCipher), bytes ? VC.decryptContent(m, nb.vault.id, function (a, b) { return Promise.resolve(bytes.subarray(a, b + 1)); }, bytes.length) : Promise.resolve([])]).then(function (x) {
-      S.vault.names['n' + n.id] = x[0];
-      return { title: x[0], body: new TextDecoder().decode(concatParts(x[1])) };
+    return Promise.all([openName(m, nb.vault.id, n.titleCipher), bytes ? openContent(m, nb.vault.id, bytes) : Promise.resolve({ parts: [], odd: false })]).then(function (x) {
+      if (S.vault.locks !== locks) throw codeErr('vault_locked');
+      S.vault.names['n' + n.id] = x[0].text;
+      if (x[0].odd || x[1].odd) S.vault.odd['n' + n.id] = true; else delete S.vault.odd['n' + n.id];
+      return { title: x[0].text, body: new TextDecoder().decode(concatParts(x[1].parts)), odd: x[0].odd && x[1].odd ? 'both' : x[0].odd ? 'title' : x[1].odd ? 'text' : null };
     });
   }
   function decryptTitles(nb, list) {
     var m = S.vault.keys[nb.vault.id];
     if (!m) return Promise.resolve();
-    return Promise.all(list.map(function (n) { return n.titleCipher ? VC.decryptName(m, nb.vault.id, n.titleCipher).then(function (t) { S.vault.names['n' + n.id] = t; }, function () {}) : null; }));
+    var locks = S.vault.locks;
+    return Promise.all(list.map(function (n) {
+      if (!n.titleCipher) return null;
+      return openName(m, nb.vault.id, n.titleCipher).then(function (x) {
+        if (S.vault.locks !== locks) return;
+        S.vault.names['n' + n.id] = x.text;
+        if (x.odd) S.vault.odd['n' + n.id] = true;
+      }, function () {});
+    }));
   }
   function encryptFile(nb, bytes, name) {
     var k;
     try { k = currentKey(nb); } catch (e) { return Promise.reject(e); }
     return Promise.all([VC.encryptContent(k.tk, nb.vault.id, k.kv, bytes), VC.encryptName(k.tk, nb.vault.id, k.kv, name)]).then(function (x) { return { parts: x[0], nameCipher: x[1] }; });
   }
-  function showVaultAttachment(nb, a, el) {
+  function showVaultAttachment(nb, a, el, n, pt) {
+    var oddName = null;
     var m = S.vault.keys[nb.vault.id];
-    if (a.nameCipher) VC.decryptName(m, nb.vault.id, a.nameCipher).then(function (name) { S.vault.names['a' + a.id] = name; if (el.tagName === 'A') el.textContent = name; }, function () {});
+    var locks = S.vault.locks;
+    if (a.nameCipher) openName(m, nb.vault.id, a.nameCipher).then(function (x) {
+      if (S.vault.locks !== locks) return;
+      var name = x.odd ? x.text + ' · ' + T('p.odd_badge') : x.text;
+      if (x.odd) oddName = x.text;
+      S.vault.names['a' + a.id] = x.text;
+      if (el.tagName === 'A') el.textContent = name;
+    }, function () {});
     if (!a.url || !window.GC.mediaBytes || a.bytes > 16 * 1048576) return;
     el.addEventListener('click', function (ev) {
       ev.preventDefault();
       window.GC.mediaBytes(a.url, {}).then(function (r) {
         var b = new Uint8Array(r.data);
-        return VC.decryptContent(m, nb.vault.id, function (x, y) { return Promise.resolve(b.subarray(x, y + 1)); }, b.length);
-      }).then(function (parts) {
+        return openContent(m, nb.vault.id, b);
+      }).then(function (x) {
+        if (S.vault.locks !== locks) throw codeErr('vault_locked');
         var name = S.vault.names['a' + a.id] || 'datei';
-        var type = /\.pdf$/i.test(name) ? 'application/pdf' : /\.png$/i.test(name) ? 'image/png' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : 'text/plain';
-        return window.GC.saveFile(new Blob(parts, { type: type }), name);
+        if (x.odd || oddName != null) oddFile(nb, n, pt, a, name, x.parts, x.odd ? (oddName != null ? 'both' : 'content') : 'name');
+        else return saveParts(x.parts, name);
+        return null;
       }).catch(fail);
     });
+  }
+  function saveParts(parts, name) {
+    var type = /\.pdf$/i.test(name) ? 'application/pdf' : /\.png$/i.test(name) ? 'image/png' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : 'text/plain';
+    return window.GC.saveFile(new Blob(parts, { type: type }), name);
+  }
+  /** An attachment not made with the Tresor's key: looked at, made anew or deleted by the person — never by itself. */
+  function oddFile(nb, n, pt, a, name, parts, what) {
+    var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+    var write = nb.canEdit !== false;
+    var see = btn(T('p.odd_see'), function () { saveParts(parts, name).catch(fail); }, { small: true });
+    var del = btn(T('p.odd_purge'), function () {
+      var bad = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
+      var yes = btn(T('p.odd_purge'), function () {
+        yes.disabled = true;
+        api('DELETE', 'attachments/' + a.id).then(function () { closeDialog(); reloadDetail(); soon(); toast(T('p.odd_purged')); }, function (e) { yes.disabled = false; bad.textContent = errText(e); });
+      }, { danger: true, solid: true });
+      dialog(T('p.odd_purge_title', { title: name }), [h('p', { class: 'dp-hint', text: T('p.odd_purge_file') }), bad, h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), yes])]);
+    }, { small: true, danger: true });
+    var fix = btn(T('p.odd_fix'), function () {
+      fix.disabled = del.disabled = true;
+      errBox.textContent = '';
+      mendFile(nb, n, pt, a, name, parts).then(function () { closeDialog(); reloadDetail(); soon(); toast(T('p.odd_done')); }, function (e) { fix.disabled = del.disabled = false; errBox.textContent = errText(e); });
+    }, { small: true, primary: true });
+    // the note's text names the attachment: saving it would confirm an unconfirmed note along the way
+    if (pt.odd) fix.disabled = true;
+    dialog(T('p.odd_file_title'), [h('b', { text: name }), h('p', { class: 'dp-hint', text: T('p.odd_file_' + what) }), h('p', { class: 'dp-hint', text: T('p.odd_file_why') }),
+      h('p', { class: 'dp-hint', text: T(!write ? 'p.odd_read' : pt.odd ? 'p.odd_note_first' : 'p.odd_after_file') }), errBox, h('div', { class: 'dp-actions' }, write ? [see, del, fix] : [see])]);
+  }
+  /** The attachment encrypted and named anew, the note's text pointing to it, then the old one deleted. */
+  function mendFile(nb, n, pt, a, name, parts) {
+    return encryptFile(nb, concatParts(parts), name).then(function (e) {
+      return window.GC.upload(new Blob(e.parts, { type: 'application/octet-stream' })).then(function (u) { return api('POST', 'attachments', { kind: 'note', refId: n.id, mediaId: u.mediaId, nameCipher: e.nameCipher }); });
+    }).then(function (r) {
+      var from = '(att:' + a.id + ')';
+      var body = pt.body || '';
+      if (body.indexOf(from) < 0) return null;
+      return saveVaultNote(nb, n, pt.title, body.split(from).join('(att:' + r.attachment.id + ')')).catch(function (e) {
+        // the text still names the old one: that stays, the new one goes
+        return api('DELETE', 'attachments/' + r.attachment.id).catch(function () {}).then(function () { throw e; });
+      });
+    }).then(function () { return api('DELETE', 'attachments/' + a.id); });
   }
 
   // ── „Einstellungen“ (1.2.0, instead of „Quellen“ and „Umziehen“): the gear at the bottom left ──

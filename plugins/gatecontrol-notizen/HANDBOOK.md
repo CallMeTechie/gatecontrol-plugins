@@ -1,5 +1,12 @@
-<!-- version: 1.9.10 -->
+<!-- version: 1.10.0 -->
 # Notes & Tasks
+
+## New in 1.10.0
+
+- **Content in vaults that is not confirmed:** when the portal cannot confirm a title, a text or an attachment with the key of the vault,
+  it says “Not confirmed”. Read it and then choose “Repair” or “Delete permanently”. Afterwards change any passwords in it. Older backups
+  still hold the version of before.
+- **New recovery key:** in the open vault notebook with the menu **⋯**. If a key is damaged in this browser, “Fix” helps.
 
 ## New in 1.9.10
 

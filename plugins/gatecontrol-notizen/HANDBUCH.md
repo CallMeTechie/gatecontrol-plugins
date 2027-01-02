@@ -1,5 +1,13 @@
-<!-- version: 1.9.10 -->
+<!-- version: 1.10.0 -->
 # Notizen & Aufgaben
+
+## Neu in 1.10.0
+
+- **Nicht bestätigte Inhalte in Tresoren:** Kann das Portal Titel, Text oder einen Anhang nicht mit dem Schlüssel des Tresors bestätigen,
+  steht dort „Nicht bestätigt“. Lies den Inhalt und wähle dann „Reparieren“ oder „Endgültig löschen“. Ändere danach Passwörter, die
+  darin stehen. Ältere Sicherungen enthalten die bisherige Fassung noch.
+- **Neuer Wiederherstellungsschlüssel:** im offenen Tresor-Notizbuch über das Menü **⋯**. Ist ein Schlüssel in diesem Browser beschädigt,
+  hilft „Beheben“.
 
 ## Neu in 1.9.10
 
