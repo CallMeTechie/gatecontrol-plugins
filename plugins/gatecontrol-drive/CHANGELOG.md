@@ -2,6 +2,13 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.9
+
+- **Gesperrt bleibt gesperrt:** Wird ein Tresor im Portal gesperrt, während er gerade öffnet, bleibt er zu, bis du „Entsperren“ wählst.
+  Auch entschlüsselte Namen merkt sich die Seite dann nicht mehr. „Tresor löschen“ startet die Zeit bis zur Sperre neu.
+- **Ältere Schlüssel:** Fehlt diesem Browser ein älterer Schlüssel, lässt sich trotzdem ein neuer erzeugen. Freigeben geht dann nur
+  von einem anderen Gerät aus, die Seite sagt das.
+
 ## 1.37.8
 
 - **Tresore im Portal: Sperren mitten in einer Arbeit:** Hochladen, Freigeben und neue Schlüssel arbeiten jetzt mit einer
