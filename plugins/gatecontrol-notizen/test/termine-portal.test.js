@@ -23,11 +23,13 @@ const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join
 function portal(host, user) {
   const calls = [];
   const opened = [];
+  const net = { before: null };
   const gc = {
     async call(method, p, body) {
       const [pth, qs] = String(p).split('?');
       const query = Object.fromEntries(new URLSearchParams(qs || ''));
       calls.push({ method, path: pth, query, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+      if (net.before) await net.before(method, pth);
       const r = await host.request({ method, path: pth, body: body === undefined ? null : body, query, user: { ...user, portal: true, loggedIn: true }, lang: 'de' });
       if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
       return r.json;
@@ -47,7 +49,7 @@ function portal(host, user) {
   const quick = () => doc.getElementById('na-quick');
   const box = () => quick().parentNode.parentNode;
   const type = (v) => { quick().value = v; quick().dispatchEvent({ type: 'input' }); };
-  return { f, doc, calls, opened, all, byText, quick, box, type, chips: () => textOf(box()), text: (id) => textOf(doc.getElementById(id)), stop: () => f.stop() };
+  return { f, doc, calls, opened, net, all, byText, quick, box, type, chips: () => textOf(box()), text: (id) => textOf(doc.getElementById(id)), stop: () => f.stop() };
 }
 const sourcesWith = (mail) => PLUGINS.map((p) => (p === MAIL && mail ? mail : fakeSource(p)));
 
@@ -216,4 +218,47 @@ test('portal: events on „Mein Tag“ — the calendar\'s sign instead of a che
     const md = await h.ok(ANNA, 'GET', 'views/myday');
     assert.deepEqual(md.sections.find((s) => s.id === 'upcoming').items.map((x) => x.title), ['Fashion Outlet Zweibrücken', 'Buß- und Bettag']);
   } finally { if (p) p.stop(); await h.close(); clock.set(T0); }
+});
+
+test('portal: another plugin\'s page is opened once the note one wrote is saved; not saved: this page stays and says so', async () => {
+  const { source } = fakeMail();
+  const h = await withHost({ sources: sourcesWith(source) });
+  let p;
+  try {
+    const { note } = await h.ok(ANNA, 'POST', 'notes', { title: 'Merkzettel', body: 'Anfang', area: 'private' });
+    await h.push(MAIL, { upsert: [eventItem('ev:1', { title: 'Zahnarzt', due: '2026-11-08T16:30:00+01:00', end: '2026-11-08T17:15:00+01:00', eventId: 1 })] });
+    p = portal(h.host, ANNA);
+    const nav = (re) => p.doc.getElementById('na-nav').all().find((x) => x.localName === 'button' && re.test(textOf(x).trim()));
+    const event = () => p.all().find((x) => /^na-item/.test(x.className) && textOf(x).includes('Zahnarzt'));
+    const body = async () => (await h.ok(ANNA, 'GET', 'notes/' + note.id)).note.body;
+    await until('the list', event);
+    /** The note written, „Mein Tag“ at once, and a tap on the event; its PATCH waits for `gate`. */
+    const write = async (text, gate) => {
+      p.net.before = (method, pth) => (method === 'PATCH' && /^notes\//.test(pth) ? gate : null);
+      nav(/^Alle Notizen/).click();
+      (await until('the note', () => p.all().find((x) => (x.className || '').split(' ')[0] === 'na-nc'))).click();
+      const ta = () => p.all().find((x) => x.localName === 'textarea' && /na-editor/.test(x.className));
+      await until('the note is there', () => ta() || p.byText('button', 'Bearbeiten'));
+      if (!ta()) p.byText('button', 'Bearbeiten').click();
+      await until('the editor', ta);
+      ta().value = text;
+      ta().dispatchEvent({ type: 'input', target: ta() });
+      nav(/^Mein Tag/).click();
+      (await until('the event', event)).dispatchEvent({ type: 'click' });
+      await tick();
+    };
+    let go;
+    await write('Noch unterwegs', new Promise((ok) => { go = ok; }));
+    assert.deepEqual(p.opened, [], 'not before the note is saved');
+    go();
+    await until('opened', () => p.opened.length === 1);
+    assert.equal(await body(), 'Noch unterwegs');
+    const gate = Promise.reject(Object.assign(new Error('network'), { code: 'network', status: 0 }));
+    gate.catch(() => {});
+    await write('Scheitert', gate);
+    await until('said', () => p.all().some((x) => textOf(x) === 'Eine Notiz ist noch nicht gespeichert. Die Seite bleibt deshalb hier.'));
+    event().dispatchEvent({ type: 'click' });
+    await tick();
+    assert.equal(p.opened.length, 1);
+  } finally { if (p) p.stop(); await h.close(); }
 });

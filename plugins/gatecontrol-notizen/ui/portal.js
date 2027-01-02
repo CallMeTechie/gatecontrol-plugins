@@ -1171,7 +1171,7 @@
       if (r && r.type !== 'after') {
         q.rep = r.type + ':' + (r.interval || 1) + (r.type === 'weekly' && r.days && r.days.length ? ':' + r.days.map(function (d) { return ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][d - 1]; }).join(',') : '');
       }
-      window.GC.openPortal({ plugin: 'gatecontrol-mail', query: q }).then(function (x) { if (x && x.ok === false) toast(T('p.open_there', { plugin: T('src.gatecontrol-mail') })); },
+      goAway({ plugin: 'gatecontrol-mail', query: q }).then(function (x) { if (x && x.ok === false) toast(T('p.open_there', { plugin: T('src.gatecontrol-mail') })); },
         function () { toast(T('p.open_there', { plugin: T('src.gatecontrol-mail') })); });
     }
     function showEvent() {
@@ -1373,10 +1373,25 @@
     x.setAttribute('data-keep', '');
     return h('div', { class: 'na-d-foot', style: 'margin:0' }, [h('button', { type: 'button', class: 'dp-ib na-back', attrs: { 'aria-label': T('p.back'), 'data-keep': '' }, on: { click: closeDetail } }, icon('back')), h('span'), x]);
   }
+  /**
+   * GC.openPortal: another plugin's page, this one is gone then — GateControl does not ask about what this page itself leaves
+   * (GC.unsaved). A note that is still being written or sent is saved first; if that fails, the page stays and says so.
+   */
+  function goAway(to) {
+    var open = S.editor ? [S.editor.save(true)] : [];
+    Object.keys(S.leaving).forEach(function (k) { open.push(S.leaving[k]); });
+    var hangs = function () { return Object.keys(S.drafts).some(function (k) { return !S.nbGone[S.drafts[k].notebook]; }); };
+    if (!open.length && !hangs()) return window.GC.openPortal(to);
+    return Promise.all(open).then(hangs, function () { return true; }).then(function (stay) {
+      if (!stay) return window.GC.openPortal(to);
+      toast(T('p.save_first'), 'error');
+      return { ok: true };
+    });
+  }
   function openOriginal(open) {
     if (!open) return;
     if (window.GC && typeof window.GC.openPortal === 'function') {
-      window.GC.openPortal({ plugin: open.plugin, query: { open: open.route } }).then(function (r) { if (r && r.ok === false) toast(T('p.open_there', { plugin: T('src.' + open.plugin) })); }, function () { toast(T('p.open_there', { plugin: T('src.' + open.plugin) })); });
+      goAway({ plugin: open.plugin, query: { open: open.route } }).then(function (r) { if (r && r.ok === false) toast(T('p.open_there', { plugin: T('src.' + open.plugin) })); }, function () { toast(T('p.open_there', { plugin: T('src.' + open.plugin) })); });
     } else toast(T('p.open_there', { plugin: T('src.' + open.plugin) }));
   }
 

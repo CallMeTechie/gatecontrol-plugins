@@ -1,5 +1,9 @@
-<!-- version: 1.9.9 -->
+<!-- version: 1.9.10 -->
 # Notes & Tasks
+
+## New in 1.9.10
+
+- When you open something in another plugin from here, a note you have just written is saved first.
 
 ## New in 1.9.9
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.10
+
+- **Aus Notizen heraus etwas in einem anderen Plugin öffnen** (zum Beispiel einen Termin in Mail): Eine gerade geschriebene Notiz wird vorher
+  gespeichert. Klappt das nicht, bleibt die Seite stehen und sagt es.
+
 ## 1.9.9
 
 - **Seite schließen, während eine Notiz gerade gespeichert wird:** Was du danach noch getippt hast, geht jetzt ebenfalls sofort hinaus. Eine
