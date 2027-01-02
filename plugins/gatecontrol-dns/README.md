@@ -1,7 +1,7 @@
 # gatecontrol-dns — DNS-Schutz
 
 Die Verwaltung des DNS-Schutzes von GateControl für die VPN-Geräte (`permissions.vpnDns`, `gc.vpnDns`; GateControl
-≥ 1.423.0 – `gc.vpnDns.version` 5, docs/plugins.md „DNS protection“). GateControl filtert selbst (ein Filter-Dienst hinter dem DNS des VPN);
+≥ 1.428.0 – `gc.vpnDns.version` 6, docs/plugins.md „DNS protection“). GateControl filtert selbst (ein Filter-Dienst hinter dem DNS des VPN);
 das Plugin legt fest, was für wen gesperrt wird, unterbricht den Schutz und liest Zähler.
 
 ```
@@ -130,6 +130,37 @@ antwortet wie Unbekanntes: 404. Weitere Fehler: 409 `pages_off`, `page_limit`, `
 `ask_expired`; 429 `ask_limit`; 403 `page_dangerous`, `page_always_blocked`, `page_not_allowed` (mit `reason`), `page_too_long`; 400
 `page_suffix`. Mitteilung an die Eltern: Thema `page_ask`, Knöpfe `callback` `page_allow` / `page_deny` und „Ansehen“.
 
+### Zu Hause ohne VPN (`status.home`, `pages/home-…`, seit 1.4.0)
+
+`status.home` ist `null` im VPN, unterwegs, im Browser und wenn es das hier nicht gibt. Die App schickt dafür `X-GC-Local` mit ihren eigenen
+LAN-Adressen mit, wie beim Zwischenspeicher. Sonst `{ state, device: { id, name } | null, mode, reason, recent, choices, danger, running, asks }`,
+Felder wie in `status.pages`.
+
+| `state` | In der App |
+|---|---|
+| `prove` | still: `pages/home-prove`, die Zahl senden (unten), `status` neu holen |
+| `ready` | wie im VPN: zuletzt gesperrt, erlauben, fragen |
+| `unassigned` | „Um Zuordnung bitten“. Nie sagen, ob oder wem das Gerät gehört |
+| `requested` | „Deine Bitte ist gesendet“, mit Zurückziehen |
+| `behind_router` | ein zweiter Router ist dazwischen: mit VPN geht es |
+| `gateway_old` / `filter_off` | ein Gateway braucht ein Update / kein DNS-Filter im Heimnetz |
+
+**Nachweis:** `POST pages/home-prove` → `{ nonce, urls, tlsSha256, seconds }`. Die App schickt `POST { "nonce": … }` mit `X-GateControl-Proof: 1` an eine
+der `urls`, direkt im Heimnetz und nur, wenn das Zertifikat genau den SHA-256 `tlsSha256` hat (Name und Aussteller zählen nicht). 200: `status` neu holen.
+409 `behind_router` oder `unsure` (gleich noch einmal, sonst VPN), 403 `unknown` (neue Zahl holen), 429 `too_many`. Die Zahl nie protokollieren. Ein
+Nachweis gilt zehn Minuten.
+
+| Aufruf | Antwort |
+|---|---|
+| `GET pages/home-recent` | wie `pages/recent` |
+| `POST pages/home-check { domain }` | `{ page }` |
+| `POST pages/home-allow { domain, for, danger? }` | `{ grant, status }` |
+| `POST pages/home-end { id }` | `{ ended, status }` |
+| `POST pages/home-ask { domain }` | `{ ask, status }`; die Eltern antworten mit `pages/answer`, die Frage steht in `status.pages.inbox` (auch mit `mode: null`) |
+| `POST pages/home-request`, `POST pages/home-withdraw` | `{ requested, status }`, `{ withdrawn, status }` |
+
+Ein Gerät nennt die App nie. Fehler: 409 `home_not_ready` (mit `state`), `not_home`, `gateway_old`; 429 `home_limit`.
+
 ### `POST pause`
 
 Body: genau eines von `{ "minutes": 30 }`, `{ "forever": true }`, `{ "extend": 30 }` (ab dem Ende der laufenden
@@ -178,7 +209,7 @@ next }` – `next` als `before` der nächsten Seite. `scope` (seit 1.1.0): bei e
 | 409 | `not_filtering` | der Filter ist ausgefallen (Rückfall) – es gibt nichts zu unterbrechen |
 | 409 | `no_device` | die Person hat kein VPN-Gerät |
 | 409 | `log_off` | das Abfrageprotokoll ist aus |
-| 501 | `unsupported` | der Server hat `gc.vpnDns` nicht (GateControl < 1.264.0; das Plugin 1.3.0 braucht 1.423.0, 1.1.1 braucht 1.268.0, 1.1.0 braucht 1.267.0) |
+| 501 | `unsupported` | der Server hat `gc.vpnDns` nicht (GateControl < 1.264.0; das Plugin 1.4.0 braucht 1.428.0, 1.3.0 braucht 1.423.0, 1.1.1 braucht 1.268.0, 1.1.0 braucht 1.267.0) |
 | 503 | `unavailable` | der Filter-Dienst antwortet nicht |
 
 ## Tests

@@ -16,6 +16,11 @@ const STATUS = {
   home_invalid: 400,
   limit: 409,
   pages_off: 409,
+  home_not_ready: 409,
+  not_home: 409,
+  gateway_old: 409,
+  home_limit: 429,
+  home_changed: 409,
   page_suffix: 400,
   page_dangerous: 403,
   page_always_blocked: 403,
@@ -61,6 +66,7 @@ function clip(v, max) {
 const HOST = {
   ERR_INVALID: 'invalid', ERR_NOT_FOUND: 'not_found', ERR_FORBIDDEN: 'forbidden', ERR_NOT_PERSON: 'forbidden', ERR_NOT_ADMIN: 'forbidden',
   ERR_PAGES_OFF: 'pages_off', ERR_PAGE_SUFFIX: 'page_suffix', ERR_PAGE_DANGER: 'page_dangerous', ERR_PAGE_DENIED: 'page_always_blocked', ERR_PAGE_LIMIT: 'page_limit',
+  ERR_NOT_HOME: 'not_home', ERR_NOT_IN_REQUEST: 'not_home', ERR_GATEWAY_OLD: 'gateway_old', ERR_LIMIT: 'home_limit', ERR_CHANGED: 'home_changed',
   ERR_UNAVAILABLE: 'unavailable', ERR_LOG_OFF: 'log_off', ERR_NOT_FILTERING: 'not_filtering', ERR_VPN_DNS_DENIED: 'unsupported', ERR_UNKNOWN_API: 'unsupported',
 };
 

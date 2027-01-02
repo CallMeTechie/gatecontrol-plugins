@@ -209,3 +209,14 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px;min-width:680px}
 .pg-left{color:var(--accent);white-space:nowrap}
 .pg-box{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
 .pg-box small{color:var(--muted)}
+/* „Um Zuordnung bitten“ (1.4.0) */
+.hd-card{display:flex;flex-direction:column;gap:12px}
+.hd-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px}
+.hd-b{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--surface-2);min-width:0}
+.hd-b.claim{background:none;border-style:dashed}
+.hd-b h3{margin:0 0 6px;font:600 12px var(--d-text,inherit);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.hd-r{display:flex;justify-content:space-between;gap:14px;padding:4px 0}
+.hd-r span{color:var(--muted)}
+.hd-r b{font-weight:600;text-align:right;overflow-wrap:anywhere;min-width:0}
+.hd-r b.mono{font-weight:400}
+.hd-f{justify-content:flex-end}

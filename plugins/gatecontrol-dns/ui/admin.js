@@ -31,6 +31,7 @@
     if (r.status && r.status.peers) S.status = r.status;
     if (r.today && S.stats) S.stats.today = r.today;
     if (Array.isArray(r.pages)) S.pages = r.pages;
+    if (Array.isArray(r.homeRequests)) S.homeRequests = r.homeRequests;
   }
   function refresh() { return D.api('GET', 'admin/live').then(function (r) { merge(r); if (tab === 'overview' || tab === 'devices') render(); }); }
   function reload() { return D.api('GET', 'admin/all').then(function (r) { S = r; render(); }); }
@@ -76,6 +77,12 @@
       var seen = function (allow) { return function (ev) { busy(ev.currentTarget, D.api('POST', 'admin/children-notice', { allow: allow }).then(function (r) { S.childrenNotice = false; S.config = r.config; ui.form = null; render(); })); }; };
       p.appendChild(D.banner('info', 'users', T('ov.children_title'), T('ov.children_text'), [btn(T('ov.children_back'), 'btn-sm', seen(true)), btn(T('ov.children_ok'), 'btn-primary btn-sm', seen(false))]));
     }
+    // 1.4.0: „Um Zuordnung bitten“ (ui/home-admin.js)
+    window.DNH.cards(S.homeRequests, { daysText: daysText, answer: function (b, r, allow) {
+      busy(b, D.api('POST', 'admin/home-answer', { id: r.id, allow: allow, digest: r.digest }).then(function (x) {
+        S.homeRequests = x.requests; render(); D.toast(T(allow ? 'hd.done_yes' : 'hd.done_no', { name: r.person.name }));
+      }, function (e) { D.warn(e); return refresh(); }));
+    } }).forEach(function (c) { p.appendChild(c); });
     var fd = st.foreignDns;
     if (fd && fd.enabled && fd.error && state === 'filtering') p.appendChild(D.banner('warn', 'lock', T('se.fd_error_title'), T('se.fd_error_text', { error: fd.error }), [btn(T('tab.settings'), 'btn-sm', function () { show('settings'); })]));
     var paused = internetPaused();

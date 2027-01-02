@@ -33,7 +33,7 @@ describe('admin/all, lists and own entries', () => {
   it('everything the page shows', async () => {
     s = await setup();
     const r = await s.admin('GET', 'all');
-    assert.deepEqual(Object.keys(r).sort(), ['catalog', 'childrenNotice', 'config', 'devices', 'durations', 'groups', 'homes', 'http', 'lists', 'maxMinutes', 'ok', 'pages', 'pauses', 'peerGroups', 'settings', 'stats', 'status', 'users'].sort());
+    assert.deepEqual(Object.keys(r).sort(), ['catalog', 'childrenNotice', 'config', 'devices', 'durations', 'groups', 'homeRequests', 'homes', 'http', 'lists', 'maxMinutes', 'ok', 'pages', 'pauses', 'peerGroups', 'settings', 'stats', 'status', 'users'].sort());
     assert.deepEqual([r.status.state, r.status.peers.filtered, r.status.peers.ownDns, r.status.peers.gateways], ['filtering', 8, 1, 1]);
     assert.deepEqual(r.settings.profiles.map((p) => p.name), ['Standard', 'Kinder', 'Büro']);
     assert.deepEqual(r.groups.map((g) => [g.name, g.kind]), [['Büro', 'team'], ['Familie', 'family']]);
@@ -44,7 +44,7 @@ describe('admin/all, lists and own entries', () => {
     assert.deepEqual(r.devices.find((d) => d.peerId === P.leaPhone).profile, { id: 'pkinder01', name: 'Kinder' });
     assert.equal(r.stats.today.top[0].domain, 'doubleclick.net');
     const live = await s.admin('GET', 'live');
-    assert.deepEqual(Object.keys(live).sort(), ['devices', 'http', 'ok', 'pages', 'pauses', 'status', 'today']);
+    assert.deepEqual(Object.keys(live).sort(), ['devices', 'homeRequests', 'http', 'ok', 'pages', 'pauses', 'status', 'today']);
   });
 
   it('settings: only the keys of gc.vpnDns.set; a bad value names the field; GateControl sees the administrator as the actor', async () => {

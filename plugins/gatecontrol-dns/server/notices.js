@@ -8,6 +8,7 @@
 //              "Wochenbericht")
 //   page_ask   1.3.0: a child asks for a page → the parents, with „1 Std. erlauben“ / „Ablehnen“ (hook notifyAction)
 //   page_answer  the answer → the child; also to a parent whose button came too late
+//   home_device  1.4.0: somebody asks that a device of the home network is taken as theirs → administrators; the answer → them
 //   news       once after the update to 1.3.0: children may not suspend for themselves any more → administrators
 // The events come from gc.vpnDns.on (registered in start); they are not replayed after a restart.
 
@@ -186,4 +187,13 @@ async function childrenChange(gc, t) {
   for (const [lang, users] of await adminsByLang(gc)) await send(gc, { topic: 'news', users, collapseKey: 'dns-children', priority: 'normal', title: t(lang, 'notify.children_title'), body: t(lang, 'notify.children_body') });
 }
 
-module.exports = { asked, answered, answerFailed, langOfUser, childrenChange, onEvent, weekly, mondayKey };
+/** 1.4.0: somebody says that a device of the home network is theirs → every administrator. */
+async function deviceAsked(gc, t, r) {
+  for (const [lang, users] of await adminsByLang(gc)) await send(gc, { topic: 'home_device', users, collapseKey: 'dns-home-' + r.id, priority: 'normal', title: t(lang, 'notify.home_ask_title', { name: r.name || '–' }), body: t(lang, r.child ? 'notify.home_ask_child_body' : 'notify.home_ask_body', { name: r.name || '–' }) });
+}
+async function deviceAnswered(gc, t, r) {
+  const lang = await langOfUser(gc, r.userId);
+  await send(gc, { topic: 'home_device', users: [r.userId], collapseKey: 'dns-home-answer', priority: 'normal', ttl: 24 * 3600, title: t(lang, r.yes ? 'notify.home_yes' : 'notify.home_no'), body: t(lang, r.yes ? (r.child ? 'notify.home_yes_child_body' : 'notify.home_yes_body') : 'notify.home_no_body', { name: r.by || '–' }) });
+}
+
+module.exports = { deviceAsked, deviceAnswered, asked, answered, answerFailed, langOfUser, childrenChange, onEvent, weekly, mondayKey };

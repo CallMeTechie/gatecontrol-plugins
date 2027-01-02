@@ -122,10 +122,10 @@ const sweep = (gc) => locked(async () => {
 const related = (a, b) => a === b || a.endsWith('.' + b) || b.endsWith('.' + a);
 
 function askView(a, devices, names) {
-  const d = devices.find((x) => x.peerId === a.peerId);
+  const d = a.home ? null : devices.find((x) => x.peerId === a.peerId);
   return {
     id: a.id, domain: a.domain, list: a.list || null, state: a.state, at: new Date(a.at).toISOString(), expiresAt: new Date(a.expiresAt).toISOString(),
-    device: d ? { peerId: d.peerId, name: d.name } : null, userId: a.userId, name: (names && names.get(a.userId)) || (d && d.user ? d.user.name : null),
+    device: a.home ? { homeDevice: a.home, name: a.deviceName || null } : (d ? { peerId: d.peerId, name: d.name } : null), userId: a.userId, name: a.name || (names && names.get(a.userId)) || (d && d.user ? d.user.name : null),
     by: a.by || null, until: a.until || null,
   };
 }
@@ -176,10 +176,27 @@ async function checked(gc, c, user, b) {
   return { d, m, p, can: p.denied && !p.danger && !admin ? 'no' : canOf(p.danger, m.mode, admin, own) };
 }
 
+/** An open question as the parents see it: the page may have become dangerous or always blocked since it was asked. */
+async function question(gc, c, a, req) {
+  let can = 'wait';
+  try {
+    const p = a.home ? await gc.vpnDns.home.checkPage(a.domain, a.home, req) : await gc.vpnDns.checkPage(a.domain, { peerId: a.peerId });
+    can = p.danger === null ? 'wait' : (p.danger ? 'danger' : (p.denied && c.actor.role !== 'admin' ? 'no' : 'allow'));
+  } catch { /* not to be told right now: nothing is offered */ }
+  // nobody opens a dangerous page for somebody else, not even an administrator
+  return { ...askView(a, c.devices), danger: can === 'danger', can: can === 'danger' ? 'no' : can };
+}
+
 /** For status(): null when it is not offered here (an older GateControl, switched off). */
-async function view(gc, c, user, settings) {
+async function view(gc, c, user, settings, req) {
   const on = onOf(gc, settings);
-  if (!on.allow || c.st.state !== 'filtering') return null;
+  if (!on.allow) return null;
+  const all = (await readAsks(gc)).list;
+  const atHome = all.filter((a) => a.home && a.state === 'open' && rights.parentOfChild(c.fam, user.id, a.userId));
+  // while the protection of the VPN does not run, only what a child asked at home is left
+  if (c.st.state !== 'filtering') {
+    return atHome.length ? { mode: null, reason: 'not_filtered', recent: false, choices: choices(c.actor, c.cfg), danger: false, running: [], asks: [], inbox: await Promise.all(atHome.map((a) => question(gc, c, a, req))), children: [] } : null;
+  }
   const own = (c.own ? [c.own] : c.mine).filter((d) => d.state === 'filtered');
   const ms = own.map((d) => may(c.actor, d, c.cfg, c.fam));
   const m = ms.find((x) => x.mode) || ms[0] || { mode: null, reason: c.mine.length ? 'not_filtered' : 'no_device' };
@@ -189,14 +206,7 @@ async function view(gc, c, user, settings) {
     id: g.id, domain: g.domain, peerId: g.peerId, device: g.device, since: g.since, until: g.until, remainingSeconds: Math.max(0, Math.round((Date.parse(g.until) - Date.now()) / 1000)),
     danger: g.danger, by: g.by, byMe: !!(g.by && g.by.userId === user.id),
   }));
-  const asks = (await readAsks(gc)).list;
-  /** An open question as the parents see it: the page may have become dangerous or always blocked since it was asked. */
-  const question = async (a) => {
-    let can = 'wait';
-    try { const p = await gc.vpnDns.checkPage(a.domain, { peerId: a.peerId }); can = p.danger === null ? 'wait' : (p.danger ? 'danger' : (p.denied && c.actor.role !== 'admin' ? 'no' : 'allow')); } catch { /* not to be told right now: nothing is offered */ }
-    // nobody opens a dangerous page for somebody else, not even an administrator
-    return { ...askView(a, c.devices), danger: can === 'danger', can: can === 'danger' ? 'no' : can };
-  };
+  const asks = all.filter((a) => !a.home);
   const children = new Map();
   for (const d of kids) {
     if (!children.has(d.user.id)) children.set(d.user.id, { userId: d.user.id, name: d.user.name, devices: [], running: [] });
@@ -207,7 +217,7 @@ async function view(gc, c, user, settings) {
     mode: m.mode, reason: m.reason, recent: on.recent && own.length > 0, choices: choices(c.actor, c.cfg), danger: c.actor.role === 'admin',
     running: running(new Set((c.own ? [c.own] : c.mine).map((d) => d.peerId))),
     asks: asks.filter((a) => a.userId === user.id).map((a) => askView(a, c.devices)),
-    inbox: await Promise.all(asks.filter((a) => a.state === 'open' && children.has(a.userId)).map(question)),
+    inbox: await Promise.all([...asks.filter((a) => a.state === 'open' && children.has(a.userId)), ...atHome].sort((a, b) => a.at - b.at).map((a) => question(gc, c, a, req))),
     children: [...children.values()].sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
@@ -254,6 +264,11 @@ async function ask(gc, t, user, c, b) {
   await begin(gc, c);
   const { d, m, p } = await checked(gc, c, user, b);
   if (m.mode !== 'ask') throw fail('page_not_allowed', { reason: m.mode === 'allow' ? 'allow' : m.reason });
+  return askParents(gc, t, user, c, p, { peerId: d.peerId, deviceName: d.name });
+}
+
+/** at: { peerId } of a VPN device or { home } of one in the home network, and its name */
+async function askParents(gc, t, user, c, p, at) {
   if (p.danger === null) throw fail('unavailable');
   if (p.danger) throw fail('page_dangerous');
   if (p.denied) throw fail('page_always_blocked');
@@ -263,15 +278,15 @@ async function ask(gc, t, user, c, b) {
   const r = await locked(async () => {
     const all = await readAsks(gc, now);
     const mine = all.list.filter((a) => a.userId === user.id);
-    const open = mine.find((a) => a.state === 'open' && a.peerId === d.peerId && a.domain === p.domain);
+    const open = mine.find((a) => a.state === 'open' && a.peerId === at.peerId && a.home === at.home && a.domain === p.domain);
     if (open) return { a: open, fresh: false };
     if (mine.some((a) => a.state === 'denied' && related(a.domain, p.domain))) throw fail('ask_denied_today');
     if (mine.filter((a) => dayOf(a.at) === dayOf(now)).length >= ASKS_PER_DAY) throw fail('ask_limit', { n: ASKS_PER_DAY });
-    const a = { id: all.next, userId: user.id, peerId: d.peerId, domain: p.domain, list: p.list || null, at: now, expiresAt: now + ASK_MS, state: 'open' };
+    const a = { id: all.next, userId: user.id, ...(at.home ? { home: at.home, deviceName: at.deviceName, name: user.name } : { peerId: at.peerId }), domain: p.domain, list: p.list || null, at: now, expiresAt: now + ASK_MS, state: 'open' };
     await writeAsks(gc, { next: all.next + 1, list: [...all.list, a] });
     return { a, fresh: true };
   });
-  if (r.fresh) await notices.asked(gc, t, r.a, { child: user.name || d.user.name, device: d.name, parents });
+  if (r.fresh) await notices.asked(gc, t, r.a, { child: user.name || '–', device: at.deviceName || '–', parents });
   return { ask: askView(r.a, c.devices) };
 }
 
@@ -287,7 +302,14 @@ async function answer(gc, t, user, c, b) {
     if (x.state !== 'open') throw fail(x.state === 'expired' ? 'ask_expired' : 'ask_answered', { name: x.by ? x.by.name : '–' });
     const by = { userId: user.id, name: user.name };
     let done;
-    if (b.allow) {
+    if (b.allow && x.home) {
+      if (!gc.vpnDns.home || !onOf(gc, await host(() => gc.vpnDns.get())).allow) throw fail('pages_off');
+      if (c.cfg.pages.who === 'admins' && c.actor.role !== 'admin') throw fail('page_not_allowed', { reason: 'admins_only' });
+      // the device must still be the child's: it is this child's page the parent says yes to
+      const g = await host(() => gc.vpnDns.home.grant({ homeDevice: x.home, userId: x.userId, domain: x.domain, ...endOf(b.for === undefined ? 60 : b.for, c.actor, c.cfg) }, null, { actor: user.id }));
+      stronger = TIMES.includes(g.stronger) ? g.stronger : null;
+      done = { ...x, state: 'allowed', by, until: g.until };
+    } else if (b.allow) {
       await begin(gc, c);
       const d = c.devices.find((y) => y.peerId === x.peerId);
       if (!d || !d.user || d.user.id !== x.userId) throw fail('not_found');
@@ -320,4 +342,4 @@ async function summary(gc) {
   return [...by.values()];
 }
 
-module.exports = { onOf, morning, choices, may, nameOf, view, recent, check, allow, end, ask, answer, summary, sweep, readAsks, KEY, ASKS_PER_DAY, ASK_MS };
+module.exports = { askParents, askView, endOf, DANGER_MINUTES, onOf, morning, choices, may, nameOf, view, recent, check, allow, end, ask, answer, summary, sweep, readAsks, KEY, ASKS_PER_DAY, ASK_MS };

@@ -4713,17 +4713,18 @@ async function createHost(pluginDir, opts = {}) {
       delete q.vpn;
       delete q.homeRef;
       let ref = null;
-      if (hcOn || cams.on) {
+      if (hcOn || cams.on || perms.vpnDnsPages === true) {
         ref = require('node:crypto').randomBytes(16).toString('hex');
         hcRefs.set(ref, { userId: u && Number.isSafeInteger(u.id) ? u.id : null, home });
         cams.state.refs.set(ref, { vpn });
+        vd.homeRefs.set(ref, { userId: u && Number.isSafeInteger(u.id) ? u.id : null, home });
         q.homeRef = ref;
       }
       try {
         const r = await hook('request', q);
         return { status: 200, ...r };
       } finally {
-        if (ref) { hcRefs.delete(ref); cams.state.refs.delete(ref); }
+        if (ref) { hcRefs.delete(ref); cams.state.refs.delete(ref); vd.homeRefs.delete(ref); }
         if (person) { const e = personCtx.get(u.id); e[kind]--; if (!e.read && !e.write) personCtx.delete(u.id); }
       }
     },

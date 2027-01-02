@@ -65,7 +65,7 @@ module.exports = {
       if (seg[0] === 'admin') {
         // the settings page only: an administrator in GateControl's admin UI, never a portal or app caller
         if (!req.user || req.user.portal || req.user.app || req.user.automation || req.user.role !== 'admin') return errorResponse({ code: 'forbidden' }, lang);
-        return { status: 200, json: { ok: true, ...(await admin.route(req, gc, seg)) } };
+        return { status: 200, json: { ok: true, ...(await admin.route(req, gc, seg, t)) } };
       }
       return { status: 200, json: { ok: true, ...(await api.route(req, gc, seg, t)) } };
     } catch (e) {

@@ -18,6 +18,7 @@
 const config = require('./config');
 const rights = require('./rights');
 const pages = require('./pages');
+const homePages = require('./home');
 const { fail, host, posInt, clip, percent } = require('./util');
 
 function personOf(req) {
@@ -173,7 +174,7 @@ async function homeOf(gc, prof) {
   return !!h && h.enabled !== false;
 }
 
-async function status(gc, user) {
+async function status(gc, user, req) {
   const c = await load(gc, user);
   const target = await targetOf(gc, c, user, {});
   const d = c.own;
@@ -209,7 +210,9 @@ async function status(gc, user) {
     today: todayOf(settings, profile && profile.id),
     devices: c.mine.map((x) => deviceView(c, x, user)),
     // 1.3.0: null = not offered here (older GateControl, switched off, filter not running)
-    pages: await pages.view(gc, c, user, settings),
+    pages: await pages.view(gc, c, user, settings, req),
+    // 1.4.0: the same at home without the VPN — null = not offered, in the VPN, not at home, or a browser
+    home: await homePages.view(gc, c, user, settings, req),
     manage: c.actor.role === 'admin' || rights.isParent(c.fam, user.id),
     log: { enabled: !!c.st.log.enabled, visible: !!c.st.log.enabled && (c.cfg.logView === 'own' || c.actor.role === 'admin') },
     serverTime: new Date().toISOString(),
@@ -221,7 +224,7 @@ function gate(c) {
   if (c.st.state !== 'filtering') throw fail('not_filtering');
 }
 
-async function pause(gc, user, body) {
+async function pause(gc, user, body, req) {
   const c = await load(gc, user);
   gate(c);
   const target = await targetOf(gc, c, user, body);
@@ -233,10 +236,10 @@ async function pause(gc, user, body) {
   const running = c.pauses.find((p) => p.scope === target.scope && (target.scope === 'all' || p.id === target.id)) || null;
   const end = rights.endOf(body, dec.limits, running, fail);
   const r = await host(() => gc.vpnDns.pause({ scope: target.scope, ...(target.scope === 'all' ? {} : { id: target.id }), ...end }, { actor: user.id }));
-  return { pause: pauseView(r, user), status: await status(gc, user) };
+  return { pause: pauseView(r, user), status: await status(gc, user, req) };
 }
 
-async function resume(gc, user, body) {
+async function resume(gc, user, body, req) {
   const c = await load(gc, user);
   gate(c);
   const target = await targetOf(gc, c, user, body);
@@ -262,7 +265,7 @@ async function resume(gc, user, body) {
     }
     if (byAll) await end({ scope: 'all' });
   }
-  return { resumed, status: await status(gc, user) };
+  return { resumed, status: await status(gc, user, req) };
 }
 
 /** The suspension that holds for a person: the one for the person, else the one of the devices when all filtered ones are suspended. */
@@ -353,13 +356,18 @@ async function visibleFor(gc, user) {
 }
 
 async function pagesRoute(req, gc, t, user, op, m, b) {
+  if (op.startsWith('home-')) {
+    const r = await homePages.route(req, gc, t, user, await load(gc, user), op.slice(5), m, b);
+    if (!r) throw fail('not_found');
+    return r.status ? { ...r.body, status: await status(gc, user, req) } : r.body;
+  }
   if (op === 'recent' && m === 'GET') return pages.recent(gc, user, await load(gc, user), req.query || {});
   if (m !== 'POST') throw fail('not_found');
   const c = await load(gc, user);
   if (op === 'check') return pages.check(gc, user, c, b);
   const fn = { allow: () => pages.allow(gc, user, c, b), end: () => pages.end(gc, user, c, b), ask: () => pages.ask(gc, t, user, c, b), answer: () => pages.answer(gc, t, user, c, b) }[op];
   if (!fn) throw fail('not_found');
-  return { ...(await fn()), status: await status(gc, user) };
+  return { ...(await fn()), status: await status(gc, user, req) };
 }
 
 /** The button of a notice: the parent's answer. Says so when it was too late. */
@@ -378,9 +386,9 @@ async function route(req, gc, seg, t) {
   const user = personOf(req);
   if (seg.length === 2 && seg[0] === 'pages') return pagesRoute(req, gc, t, user, seg[1], m, b);
   if (seg.length !== 1) throw fail('not_found');
-  if (seg[0] === 'status' && m === 'GET') return status(gc, user);
-  if (seg[0] === 'pause' && m === 'POST') return pause(gc, user, b);
-  if (seg[0] === 'resume' && m === 'POST') return resume(gc, user, b);
+  if (seg[0] === 'status' && m === 'GET') return status(gc, user, req);
+  if (seg[0] === 'pause' && m === 'POST') return pause(gc, user, b, req);
+  if (seg[0] === 'resume' && m === 'POST') return resume(gc, user, b, req);
   if (seg[0] === 'people' && m === 'GET') return people(gc, user);
   if (seg[0] === 'log' && m === 'GET') return log(gc, user, req.query || {});
   throw fail('not_found');
