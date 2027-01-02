@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.1
+
+- **Beim Sperren schließen sich auch die Fenster der Tresor-Notizbücher**, und eingetippte Angaben werden geleert. Ein neuer
+  Wiederherstellungsschlüssel bleibt stehen, bis du „Weiter“ wählst oder die Seite schließt.
+- **Neuer Schlüssel:** Ist der Tresor gesperrt oder ein Schlüssel in diesem Browser beschädigt, sagt die Seite das vor dem Vergleichen.
+
 ## 1.11.0
 
 - **Neuer Schlüssel eines Tresor-Notizbuchs im Portal nur nach Vergleich:** Vorher zeigt die Seite jedes andere freigegebene Gerät mit seiner

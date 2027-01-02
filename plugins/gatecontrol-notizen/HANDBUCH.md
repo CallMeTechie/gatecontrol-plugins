@@ -1,5 +1,10 @@
-<!-- version: 1.11.0 -->
+<!-- version: 1.11.1 -->
 # Notizen & Aufgaben
+
+## Neu in 1.11.1
+
+- **Beim Sperren schließen sich auch die Fenster der Tresor-Notizbücher**, und was du dort eingetippt hast, ist weg. Öffne das Notizbuch
+  wieder und fang neu an.
 
 ## Neu in 1.11.0
 
