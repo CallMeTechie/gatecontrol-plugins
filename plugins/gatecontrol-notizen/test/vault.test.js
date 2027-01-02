@@ -441,6 +441,16 @@ test('portal: a new key for a Tresor only after each other device was compared, 
     assert.equal(await version(), 4);
     f.window.GC.call = call;
 
+    // „Notizbuch löschen …“ says the name: closed with the lock
+    await ask();
+    button(dlg, 'Abbrechen').click();
+    const menu = () => doc.body.querySelectorAll('button').filter((b) => /Versicherungen/.test(b.getAttribute('aria-label') || '') && b.getAttribute('aria-haspopup') === 'menu').pop();
+    (await until('the menu', menu)).click();
+    (await until('the entry', () => doc.body.querySelectorAll('button').find((b) => /löschen …$/.test(textOf(b).trim())))).click();
+    await until('the question', () => /Versicherungen/.test(textOf(dlg)));
+    time();
+    assert.deepEqual([dlg.hidden, textOf(dlg)], [true, '']);
+
     // opening with the recovery key: closed and emptied after the time
     await h.host.gc.db.run('UPDATE vault_devices SET state = ? WHERE device_id = ?', ['revoked', v.d.id]);
     f.window.dispatch('pagehide');

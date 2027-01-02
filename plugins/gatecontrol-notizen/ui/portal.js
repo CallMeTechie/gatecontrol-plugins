@@ -2143,7 +2143,8 @@
       var p;
       if (nb.vault) {
         var keys = S.vault.keys[nb.vault.id];
-        p = keys && n && n !== cur ? VC.encryptName(keys.get(nb.vault.keyVersion), nb.vault.id, nb.vault.keyVersion, n).then(function (c) { S.vault.names[nb.vault.id] = n; return api('PATCH', 'notebooks/' + nb.id, { nameCipher: c, color: st.color }); })
+        var locks = S.vault.locks;
+        p = keys && n && n !== cur ? VC.encryptName(keys.get(nb.vault.keyVersion), nb.vault.id, nb.vault.keyVersion, n).then(function (c) { if (S.vault.locks === locks) S.vault.names[nb.vault.id] = n; return api('PATCH', 'notebooks/' + nb.id, { nameCipher: c, color: st.color }); })
           : api('PATCH', 'notebooks/' + nb.id, { color: st.color });
       } else {
         if (!n) { name.focus(); return; }
@@ -2162,7 +2163,9 @@
 
   /** The question before deleting a notebook: how many notes, where they can go; a Tresor asks for its name. */
   function deleteNotebook(nb) {
+    var locks = S.vault.locks;
     api('GET', 'notebooks/' + nb.id + '/usage').then(function (u) {
+      if (nb.vault && S.vault.locks !== locks) return; // (locked meanwhile: its name is no longer shown)
       var mode = u.vault ? 'delete' : 'move';
       var label = nb.vault ? (S.vault.names[nb.vault.id] || T('p.vault')) : nb.name;
       var text = T(u.withImages ? 'p.del_nb_text_img' : 'p.del_nb_text', { n: u.notes, img: u.withImages }) + (u.members.length ? ' ' + T(u.members.length === 1 ? 'p.del_nb_members_one' : 'p.del_nb_members', { names: names(u.members) }) : '');
@@ -2186,7 +2189,7 @@
           });
         }, function (e) { errBox.textContent = errText(e); });
       }, { danger: true, solid: true })]));
-      dialog(T('p.del_nb_title', { name: label }), kids);
+      dialog(T('p.del_nb_title', { name: label }), kids, { vault: !!nb.vault });
     }, fail);
   }
 
@@ -2905,9 +2908,12 @@
         errBox.textContent = e && (e.code === 'recovery_wrong' || e.code === 'decrypt') ? T('p.recovery_wrong') : errText(e);
       });
     };
-    dialog(T('p.vault_recover'), [h('p', { class: 'dp-hint', text: T('p.recover_text') }), input, errBox, h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), btn(T('p.unlock'), goOn, { primary: true })])], { vault: true });
-    touchVault(); // (not without end, also when nothing is open)
-    input.addEventListener('input', touchVault);
+    dialog(T('p.vault_recover'), [h('p', { class: 'dp-hint', text: T('p.recover_text') }), input, errBox, h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), closeDialog), btn(T('p.unlock'), goOn, { primary: true })])], { vault: true, onClose: function () { clearTimeout(timer); input.value = ''; } });
+    // not without end, also when no Tresor is open (then nothing else closes with it)
+    var timer = null;
+    var again = function () { clearTimeout(timer); timer = setTimeout(closeDialog, 15 * 60000); if (Object.keys(S.vault.keys).length) touchVault(); };
+    input.addEventListener('input', again);
+    again();
     input.focus();
   }
   function vaultBanner(main, nb) {
@@ -3629,6 +3635,7 @@
             VC.wipe(rec.key);
             var body = { id: id, area: S.area, nameCipher: x[0], recoveryPub: VC.b64u(kp.publicRaw), recoveryAuth: x[3], recoveryWrap: x[1], device: { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }, wrap: x[2] };
             return showRecovery(rec.text, function () {
+              // (kept also when it was locked meanwhile: the notes go into it right away, which counts as use)
               return api('POST', 'vaults', body).then(function (r) {
                 used = true;
                 S.vault.keys[id] = new Map([[1, tk]]);
