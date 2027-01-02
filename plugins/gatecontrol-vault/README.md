@@ -162,7 +162,8 @@ does the server hand the sealed key out — read access to all of the grantor's 
 ```jsonc
 Emergency = { "id": "…", "grantor": { "id": 2, "name": "Anna" }, "grantee": { "id": 3, "name": "Marc" },
               "waitHours": 48, "status": "ready" | "requested" | "granted",
-              "requestedAt": null, "releaseAt": null, "grantedAt": null }
+              "requestedAt": null, "releaseAt": null, "grantedAt": null,
+              "createdAt": "…", "sealedAt": "…" }   // since 1.8.4; sealedAt: when the key was last sealed (named or renewed), null: not known
 ```
 
 * `GET emergency` → `{ granted: [Emergency] /* I gave */, received: [Emergency] /* I got */ }`.
