@@ -200,8 +200,8 @@
           if (S.area === 'calendar') { renderHead(); renderView(); }
         }, function (e) { err.textContent = ui.errText(e); });
       };
-      var remove = function () {
-        if (!window.confirm(T('p.c.delete_calendar_q', { name: it.name }))) return;
+      var remove = function () { ui.ask(T('p.c.delete_calendar'), T('p.c.delete_calendar_q', { name: it.name }), removeNow); };
+      var removeNow = function () {
         api('DELETE', 'calendars/' + it.id).then(function () {
           ui.closeDialog();
           C.calendars = C.calendars.filter(function (x) { return x.id !== it.id; });

@@ -479,8 +479,8 @@
     }
 
     /** „Verknüpfung lösen“: the account card is on its own again (at the provider nothing changes). */
-    function unlink(c, x) {
-      if (!window.confirm(T('p.k.unlink_q', { book: x.addressbook || '' }))) return;
+    function unlink(c, x) { ui.ask(T('p.k.unlink'), T('p.k.unlink_q', { book: x.addressbook || '' }), function () { unlinkNow(c, x); }); }
+    function unlinkNow(c, x) {
       api('POST', 'cards/' + c.id + '/unmerge', { ids: [x.id] }).then(function (r) {
         ui.toast(T('p.k.unlinked'));
         K.loaded = false;
@@ -500,8 +500,7 @@
           h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), ui.closeDialog), btn(T('p.k.delete'), function () { removeCard(c, also.checked ? 'delete' : 'keep'); }, { primary: true })])]);
         return;
       }
-      if (!window.confirm(T((bookOf(c.addressbookId) || {}).source === 'local' ? 'p.k.delete_local_q' : 'p.k.delete_q', { name: c.name.display || '' }))) return;
-      removeCard(c, null);
+      ui.ask(T('p.k.delete'), T((bookOf(c.addressbookId) || {}).source === 'local' ? 'p.k.delete_local_q' : 'p.k.delete_q', { name: c.name.display || '' }), function () { removeCard(c, null); });
     }
 
     function removeCard(c, linked) {
@@ -793,10 +792,11 @@
         var err = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
         ui.dialog(T('p.k.group_edit'), [ui.field(T('p.k.group_name'), name), ui.field(T('p.c.color'), col), err, h('div', { class: 'dp-actions' }, [
           btn(T('p.k.group_delete'), function () {
-            if (!window.confirm(T('p.k.group_delete_q', { name: g.name }))) return;
-            api('DELETE', 'groups/' + g.id).then(function () {
-              ui.closeDialog(); K.groups = K.groups.filter(function (x) { return x.id !== g.id; }); K.open = null; ui.renderNav(); renderList(); renderReadEmpty();
-            }, function (e) { err.textContent = ui.errText(e); });
+            ui.ask(T('p.k.group_delete'), T('p.k.group_delete_q', { name: g.name }), function () {
+              api('DELETE', 'groups/' + g.id).then(function () {
+                ui.closeDialog(); K.groups = K.groups.filter(function (x) { return x.id !== g.id; }); K.open = null; ui.renderNav(); renderList(); renderReadEmpty();
+              }, function (e) { err.textContent = ui.errText(e); });
+            });
           }, { danger: true }),
           btn(T('p.cancel'), ui.closeDialog),
           btn(T('p.save'), function () {
@@ -913,8 +913,8 @@
       }, fail);
     }
 
-    function undoMerge(m) {
-      if (!window.confirm(T(m.created ? 'p.k.undo_q_new' : 'p.k.undo_q'))) return;
+    function undoMerge(m) { ui.ask(T('p.k.undo'), T(m.created ? 'p.k.undo_q_new' : 'p.k.undo_q'), function () { undoNow(m); }); }
+    function undoNow(m) {
       api('POST', 'cards/merges/' + m.id + '/undo', {}).then(function () {
         ui.toast(T('p.k.undone'));
         K.loaded = false;

@@ -46,7 +46,7 @@ function portal(host, user, o = {}) {
     saveFile: async (blob, name) => { saved.push({ name, text: Buffer.from(await blob.arrayBuffer()).toString('utf8') }); },
   };
   const f = createWindow(ui.render({ view: 'portal', lang: 'de', user: { id: user.id, loggedIn: true }, allowed: true }, t), gc);
-  f.window.confirm = () => true;
+  f.window.confirm = () => false; // (what a sandboxed frame answers, without asking)
   // o.search: the query of the frame's address (a direct link, GC.openPortal)
   if (o.search) f.window.location = { search: o.search };
   f.window.atob = globalThis.atob;
@@ -407,6 +407,8 @@ test('a GC contact (1.4.0): the account it is linked with, a conflict „Überne
       assert.deepEqual(p.calls.filter((x) => x.method === 'PATCH').map((x) => x.body).pop(), { mainPhone: '030 5550001' });
       assert.deepEqual((await anna('GET', 'cards/favorites')).json.items.map((x) => [x.name, x.phone.value]), [['Lena Lang', '030 5550001']]);
       click(p.byLabel('Verknüpfung lösen'));
+      assert.match(p.dialogText(), /Verknüpfung mit „GMX-Kontakte.*“ lösen\?/);
+      click(p.byText('button', 'Verknüpfung lösen', p.el('mp-dialog')));
       await until('unlinked', () => p.calls.some((x) => x.path === `cards/${own.id}/unmerge`));
       await until('two in the list', () => (p.text('mp-list').match(/Lena Lang/g) || []).length === 2);
     } finally { p.stop(); }

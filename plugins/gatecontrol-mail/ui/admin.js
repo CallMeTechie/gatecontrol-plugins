@@ -87,6 +87,25 @@
     toast(ok ? T('a.copied') : T('a.copy_failed'), ok ? null : 'error');
   }
 
+  /** A question before `go` in a window of the page (the frame has no window.confirm()): `yes` is the button and the title. */
+  function ask(yes, text, go) {
+    var last = document.activeElement;
+    var onKey = function (ev) { if (ev.key === 'Escape') close(); };
+    var close = function () {
+      document.removeEventListener('keydown', onKey);
+      if (back.parentNode) back.parentNode.removeChild(back);
+      if (last && last.focus) { try { last.focus(); } catch (e) { /* gone */ } }
+    };
+    var no = h('button', { type: 'button', class: 'dp-btn', text: T('a.cancel'), on: { click: close } });
+    var back = h('div', { class: 'dp-dialog-back', id: 'ma-ask' }, h('div', { class: 'dp-dialog', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': yes } }, [
+      h('h3', { text: yes }), h('p', { class: 'dp-hint', text: text }),
+      h('div', { class: 'dp-actions' }, [no, h('button', { type: 'button', class: 'dp-btn dp-btn-danger', text: yes, on: { click: function () { if (!back.parentNode) return; close(); go(); } } })]),
+    ]));
+    document.getElementById('ma-root').appendChild(back);
+    document.addEventListener('keydown', onKey);
+    no.focus();
+  }
+
   var V = null;
 
   function row(title, desc, control) {
@@ -477,8 +496,8 @@
       var call = cur ? api('PUT', 'admin/resources/' + cur.id, b) : api('POST', 'admin/resources', b);
       call.then(function (x) { toast(T('a.saved')); loadResources(x.resource.id); }, function (e) { err.textContent = errText(e); });
     };
-    var remove = function () {
-      if (!cur || !window.confirm(T('a.res_delete_q', { name: cur.name }))) return;
+    var remove = function () { if (cur) ask(T('a.res_delete'), T('a.res_delete_q', { name: cur.name }), removeNow); };
+    var removeNow = function () {
       api('DELETE', 'admin/resources/' + cur.id).then(function (x) { toast(x.cancelled ? T('a.res_deleted_n', { n: x.cancelled }) : T('a.res_deleted')); R.sel = null; loadResources(); }, function (e) { err.textContent = errText(e); });
     };
     var later = function (title, desc) {
