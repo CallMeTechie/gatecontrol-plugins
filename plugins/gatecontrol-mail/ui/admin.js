@@ -99,7 +99,7 @@
     var no = h('button', { type: 'button', class: 'dp-btn', text: T('a.cancel'), on: { click: close } });
     var back = h('div', { class: 'dp-dialog-back', id: 'ma-ask' }, h('div', { class: 'dp-dialog', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': yes } }, [
       h('h3', { text: yes }), h('p', { class: 'dp-hint', text: text }),
-      h('div', { class: 'dp-actions' }, [no, h('button', { type: 'button', class: 'dp-btn dp-btn-danger', text: yes, on: { click: function () { close(); go(); } } })]),
+      h('div', { class: 'dp-actions' }, [no, h('button', { type: 'button', class: 'dp-btn dp-btn-danger', text: yes, on: { click: function () { if (!back.parentNode) return; close(); go(); } } })]),
     ]));
     document.getElementById('ma-root').appendChild(back);
     document.addEventListener('keydown', onKey);

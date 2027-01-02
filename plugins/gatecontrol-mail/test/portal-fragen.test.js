@@ -21,10 +21,12 @@ const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join
 
 function page(host, view, user, edit = (m, p, r) => r) {
   const calls = [];
+  const net = { hold: null };
   const gc = {
     async call(method, p, body) {
       const [pth, qs] = String(p).split('?');
       calls.push({ method, path: pth, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+      if (net.hold) await net.hold(method, pth);
       const r = await host.request({ method, path: pth, body: body === undefined ? null : body, query: Object.fromEntries(new URLSearchParams(qs || '')), user, lang: 'de' });
       if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
       return edit(method, pth, r.json);
@@ -40,7 +42,7 @@ function page(host, view, user, edit = (m, p, r) => r) {
   const button = (text, root) => all(root).filter((x) => x.localName === 'button' && textOf(x).trim() === text).pop();
   const label = (text) => all().filter((x) => x.getAttribute('aria-label') === text).pop();
   const dlg = () => doc.getElementById('mp-dialog');
-  return { f, doc, all, calls, button, label, dlg, text: (id) => textOf(doc.getElementById(id)), gone: (m, p) => calls.some((x) => x.method === m && x.path === p), stop: () => f.stop() };
+  return { f, doc, all, net, calls, button, label, dlg, text: (id) => textOf(doc.getElementById(id)), gone: (m, p) => calls.some((x) => x.method === m && x.path === p), stop: () => f.stop() };
 }
 const portal = (host, edit) => page(host, { view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true }, allowed: true }, app(ANNA), edit);
 const click = (x, what) => { assert.ok(x, 'no ' + (what || 'element')); x.click(); };
@@ -142,6 +144,54 @@ test('a file from Drive for a new mail: the mail is there again with the file; a
     } finally { p.stop(); }
   });
 });
+
+test('an answer that comes late closes the window it was asked for in, never one opened since; confirmed twice, it goes out once', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
+  await c.addGmx(ANNA);
+  await c.as(ANNA)('GET', 'addressbooks');
+  await c.as(ANNA)('POST', 'cards', { name: { given: 'Bernd', family: 'Brandt' }, emails: [{ value: 'bernd@example.com' }] });
+  const p = portal(host);
+  /** The next request like this waits → go() */
+  const hold = (m, re) => {
+    let go;
+    const gate = new Promise((ok) => { go = ok; });
+    p.net.hold = (method, pth) => (method === m && re.test(pth) ? gate : null);
+    return () => { go(); p.net.hold = null; };
+  };
+  const settle = async () => { for (let i = 0; i < 15; i++) await tick(); };
+  const inputs = () => p.all(p.dlg()).filter((x) => x.localName === 'input' && x.type === 'text');
+  const fromDrive = () => p.all(p.dlg()).find((x) => x.localName === 'button' && /Drive/.test(textOf(x)));
+  try {
+    // a contact deleted, and a mail begun before the answer
+    click(await until('the foot', () => p.label('Kontakte')));
+    click(await until('the contact', () => p.all().find((x) => x.localName === 'button' && x.className.includes('mk-row') && textOf(x).includes('Bernd Brandt'))));
+    click(await until('the bin', () => p.all(p.doc.getElementById('mp-read')).find((x) => x.getAttribute('aria-label') === 'Kontakt löschen')));
+    let go = hold('DELETE', /^cards\//);
+    const yes = p.button('Kontakt löschen', p.dlg());
+    click(yes);
+    yes.click();
+    click(p.all(p.doc.getElementById('mp-read')).find((x) => x.localName === 'button' && textOf(x).trim() === 'Mail'));
+    const subject = await until('the new mail', () => inputs()[3]);
+    subject.value = 'Nicht verlieren';
+    go();
+    await until('deleted', () => /gelöscht/i.test(p.text('mp-toast')));
+    await settle();
+    assert.equal(p.calls.filter((x) => x.method === 'DELETE' && /^cards/.test(x.path)).length, 1);
+    assert.deepEqual([p.dlg().hidden, inputs()[3] === subject, subject.value], [false, true, 'Nicht verlieren']);
+    // sent, and the files of Drive opened before the answer: the mail that went is not there again
+    inputs()[0].value = 'bernd@example.com';
+    go = hold('POST', /\/send$/);
+    click(p.button('Senden', p.dlg()));
+    await settle();
+    click(fromDrive());
+    await settle();
+    go();
+    await until('sent', () => p.calls.some((x) => /\/send$/.test(x.path)));
+    await settle();
+    assert.match(textOf(p.dlg()), /Meine Dateien/);
+    p.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+    assert.equal(p.dlg().hidden, true);
+  } finally { p.stop(); }
+}));
 
 test('the plugin\'s page: „Ressource löschen“ asks in a window of the page', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
   const { resource } = (await c.admin('POST', 'admin/resources', { name: 'Beamer', kind: 'device' })).json;

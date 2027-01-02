@@ -204,7 +204,25 @@
     return parts.length ? '?' + parts.join('&') : '';
   }
   function codeErr(code, extra) { var e = new Error(code); e.code = code; e.extra = extra || null; return e; }
-  function api(method, path, body, query) {
+  // the window an answer belongs to (the one that was open when it was asked for, null: none) while that answer is dealt with
+  var mine;
+  /** The promise of an answer: what is done with it closes the window it was asked for in, never one opened since. */
+  function ofWindow(p, win) {
+    var then = p.then.bind(p);
+    var within = function (f) {
+      if (typeof f !== 'function') return f;
+      return function (x) {
+        var was = mine;
+        mine = win;
+        try { return f(x); } finally { mine = was; }
+      };
+    };
+    p.then = function (ok, no) { return ofWindow(then(within(ok), within(no)), win); };
+    p.catch = function (no) { return p.then(undefined, no); };
+    return p;
+  }
+  function api(method, path, body, query) { return ofWindow(call(method, path, body, query), mine === undefined ? win : mine); }
+  function call(method, path, body, query) {
     return window.GC.call(method, path + qs(query), body).then(function (r) { return r; }, function (e) {
       var d = e && e.data;
       var er = d && d.error && typeof d.error === 'object' ? d.error : null;
@@ -238,7 +256,6 @@
   var FT = window.MailFolderTree; // ui/foldertree.js
   var CAL = null; // ui/calendar.js (attach below)
   var CON = null; // ui/contacts.js
-  var lastFocus = null;
 
   function message(title, text) {
     $('mp-app').hidden = true;
@@ -1296,17 +1313,17 @@
 
   // ── dialogs ──────────────────────────────────────────────
 
-  var under = []; // the windows below the one on top (o.over): each is there again, as it was, once that one is closed
-  var upper = {};
-  /** o: { wide, sub, onClose: closed by the person, over: on top of the window that is open, if one is } */
+  var win = null;  // the window on top: { box, o, last: what had the focus before it }
+  var under = [];  // the ones below it (o.over): each is there again, as it was, once that one is closed
+  /** o: { wide, sub, onClose: closed by the person, over: on top of the window that is open, if one is } → its element */
   function dialog(title, body, o) {
     var x = o || {};
     var back = $('mp-dialog');
-    if (x.over && !back.hidden) under.push({ nodes: Array.prototype.slice.call(back.childNodes), upper: upper, last: lastFocus });
+    // (an answer from before never takes the place of a window opened since)
+    if (win && (x.over || (mine !== undefined && mine !== win))) under.push(win);
     else if (!x.over) under = [];
-    lastFocus = document.activeElement;
+    var last = document.activeElement;
     clear(back);
-    upper = x;
     var box = h('div', { class: 'dp-dialog' + (x.wide ? ' is-wide' : ''), attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title } }, [
       h('div', { style: 'display:flex;align-items:flex-start;gap:12px' }, [
         h('div', { style: 'flex:1;min-width:0;display:flex;flex-direction:column;gap:12px' }, [h('h3', { text: title }), x.sub ? h('p', { class: 'dp-dialog-sub', text: x.sub }) : null]),
@@ -1315,27 +1332,31 @@
     ].concat(body || []));
     back.appendChild(box);
     back.hidden = false;
+    win = { box: box, o: x, last: last };
+    if (mine !== undefined) mine = win; // (what this answer asks for from here on belongs to the new one)
     return box;
   }
-  function closeDialog() {
+  /** Closes the window on top; in what is done with an answer: the one that was open when it was asked for, if it still is. */
+  function closeDialog() { closeWindow(mine === undefined ? win : mine); }
+  function closeWindow(w) {
+    if (!w) return;
+    if (w !== win) { under = under.filter(function (x) { return x !== w; }); return; }
     var back = $('mp-dialog');
-    var was = under.pop();
     clear(back);
-    if (was) was.nodes.forEach(function (n) { back.appendChild(n); });
-    else back.hidden = true;
-    upper = was ? was.upper : {};
-    if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) { /* gone */ } }
-    if (was) lastFocus = was.last;
+    win = under.pop() || null;
+    if (win) back.appendChild(win.box); else back.hidden = true;
+    if (w.last && w.last.focus) { try { w.last.focus(); } catch (e) { /* gone */ } }
   }
   /** Closed by the person (the cross, Escape). */
   function dismiss() {
-    if (upper.onClose) upper.onClose();
+    if (win && win.o.onClose) win.o.onClose();
     closeDialog();
   }
   /** A question before `go` (the frame has no window.confirm()): `yes` is the button and the title. What is open below stays. */
   function ask(yes, text, go) {
     var no = btn(T('p.cancel'), closeDialog);
-    dialog(yes, [h('p', { class: 'dp-hint', text: text }), h('div', { class: 'dp-actions' }, [no, btn(yes, function () { closeDialog(); go(); }, { danger: true })])], { over: true });
+    dialog(yes, [h('p', { class: 'dp-hint', text: text }), h('div', { class: 'dp-actions' }, [no, btn(yes, function () { if (w !== win) return; closeDialog(); go(); }, { danger: true })])], { over: true });
+    var w = win;
     no.focus();
   }
   document.addEventListener('keydown', function (ev) {
