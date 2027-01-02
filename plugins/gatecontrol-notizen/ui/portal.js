@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0 }, editing: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -2236,15 +2236,24 @@
     return T('p.device_portal', { browser: b });
   }
   /** The keys of a Tresor for this browser → 'approved' (keys kept), 'pending', 'none', 'unsupported'. */
-  function vaultReady(nb) {
+  function vaultReady(nb, byPerson) {
     var v = nb.vault;
     if (S.vault.keys[v.id]) return Promise.resolve('approved');
+    // after a lock nothing opens by itself (the page redraws, something changed elsewhere): only "Öffnen" does
+    if (byPerson) S.vault.opened[v.id] = true;
+    var asks = !byPerson && S.vault.shut && !S.vault.opened[v.id];
+    if (asks && (S.vault.state[v.id] || 'locked') === 'locked') return Promise.resolve('locked');
+    return vaultState(v, asks).then(function (s) { S.vault.state[v.id] = s === 'approved' ? 'locked' : s; return s; });
+  }
+  /** `only`: is it approved by now? Without opening it → 'locked'. */
+  function vaultState(v, only) {
     var locks = S.vault.locks;
     return vaultSupported().then(function (ok) {
       if (!ok) return 'unsupported';
       return device().then(function (d) {
         return api('GET', 'vaults/' + v.id + '/keys', null, { deviceId: d.id }).then(function (r) {
           if (r.state !== 'approved') return r.state;
+          if (only) return 'locked';
           var m = new Map();
           var chain = Promise.resolve();
           (r.keys || []).forEach(function (k) { chain = chain.then(function () { return VC.unwrapKey(k.wrap, d.privateKey, d.publicRaw, v.id, k.keyVersion).then(function (tk) { m.set(k.keyVersion, tk); }); }); });
@@ -2261,6 +2270,8 @@
   function touchVault() { clearTimeout(lockTimer); lockTimer = setTimeout(function () { lockAll(); }, 15 * 60000); }
   function lockAll() {
     S.vault.locks++;
+    S.vault.shut = true;
+    S.vault.opened = {};
     Object.keys(S.vault.keys).forEach(function (k) { S.vault.keys[k].forEach(function (tk) { try { VC.wipe(tk); } catch (e) { /* not bytes */ } }); });
     S.vault.keys = {};
     S.vault.names = {};
@@ -2274,7 +2285,7 @@
     if (state === 'pending') box.appendChild(h('p', { class: 'dp-hint', text: T('p.vault_pending') }));
     else box.appendChild(h('p', { class: 'dp-hint', text: T('p.vault_new_device') }));
     var acts = h('div', { class: 'dp-actions', style: 'justify-content:center' });
-    if (state === 'locked') acts.appendChild(btn(T('p.unlock'), function () { vaultReady(nb).then(function () { reloadView(); reloadDetail(); }, fail); }, { primary: true, icon: 'lock' }));
+    if (state === 'locked') acts.appendChild(btn(T('p.unlock'), function () { vaultReady(nb, true).then(function () { reloadView(); reloadDetail(); }, fail); }, { primary: true, icon: 'lock' }));
     if (state === 'none' || state === 'revoked') acts.appendChild(btn(T('p.vault_ask'), function () { askAccess(nb); }, { primary: true }));
     acts.appendChild(btn(T('p.vault_recover'), function () { recover(nb); }));
     box.appendChild(acts);
@@ -2465,7 +2476,8 @@
     });
   }
   function saveVaultNote(nb, n, title, body) {
-    return encryptNote(nb, title, body).then(function (enc) { S.vault.names['n' + n.id] = title || T('p.untitled'); return api('PATCH', 'notes/' + n.id, enc); });
+    var locks = S.vault.locks;
+    return encryptNote(nb, title, body).then(function (enc) { if (S.vault.locks === locks) S.vault.names['n' + n.id] = title || T('p.untitled'); return api('PATCH', 'notes/' + n.id, enc); });
   }
   function decryptNote(nb, n) {
     var m = S.vault.keys[nb.vault.id];
@@ -2878,6 +2890,7 @@
       var chain = Promise.resolve();
       batch.forEach(function (n) {
         chain = chain.then(function () {
+          if (vaultInfo) touchVault(); // (a long import is use)
           var att = [];
           var byRef = {};
           var c2 = Promise.resolve();

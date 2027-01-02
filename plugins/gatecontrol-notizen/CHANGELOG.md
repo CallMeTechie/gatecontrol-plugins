@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.5
+
+- **Gesperrt bleibt gesperrt:** Ein Tresor-Notizbuch, das im Portal gerade zu sehen ist, bleibt nach der Zeitsperre geschlossen, bis du
+  „Öffnen“ wählst.
+- **DS Note in einen Tresor:** Ein langer Import zählt als Nutzung, die Seite sperrt dabei nicht.
+
 ## 1.9.4
 
 - **Tresor-Notizbücher im Portal: Sperren mitten in einer Arbeit:** Speichern, Anhänge, Freigeben und neue Schlüssel arbeiten

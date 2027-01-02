@@ -184,3 +184,64 @@ test('portal: locked at any point while a note is saved, a device approved or a 
     }
   } finally { if (f) f.stop(); await h.close(); }
 });
+
+test('portal: a Tresor notebook that is being looked at stays closed after the time — until the person opens it', async () => {
+  const h = await withHost();
+  let f;
+  try {
+    const kp = await VC.generateDeviceKey();
+    const raw = await VC.exportPublic(kp.publicKey);
+    const id = VC.newVaultId();
+    const tk = VC.newVaultKey();
+    const rec = VC.newRecoveryKey();
+    const rk = await VC.recoveryKeyPair(rec.key);
+    const made = await h.ok(ANNA, 'POST', 'vaults', { id, area: 'private', nameCipher: await VC.encryptName(tk, id, 1, 'Privates'), recoveryPub: VC.b64u(rk.publicRaw), recoveryAuth: await VC.recoveryAuth(rec.key),
+      recoveryWrap: await VC.wrapKey(tk, rk.publicRaw, id, 1), device: { publicKey: VC.b64u(raw), name: 'Browser', platform: 'web' }, wrap: await VC.wrapKey(tk, raw, id, 1) });
+    const cipher = Buffer.concat((await VC.encryptContent(tk, id, 1, Buffer.from('Inhalt'))).map((x) => Buffer.from(x)));
+    await h.ok(ANNA, 'POST', 'notes', { notebookId: made.notebook.id, titleCipher: await VC.encryptName(tk, id, 1, 'Geheime Notiz'), cipher: VC.b64u(cipher), keyVersion: 1 });
+    let asked = 0;
+    const handlers = [];
+    f = createWindow(ui.render({ view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true } }), {
+      async call(method, p, body) {
+        const [pth, qs] = String(p).split('?');
+        if (/^vaults\/[^/]+\/keys$/.test(pth)) asked++;
+        const r = await h.host.request({ method, path: pth, body: body === undefined ? null : body, query: Object.fromEntries(new URLSearchParams(qs || '')), user: { ...ANNA, portal: true, loggedIn: true }, lang: 'de' });
+        if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
+        return r.json;
+      },
+      on(...a) { handlers.push(a[a.length - 1]); },
+      upload: async () => ({ mediaId: 'x' }),
+      keys: { get: async () => ({ privateKey: kp.privateKey, publicKey: kp.publicKey }), put: async () => true },
+    });
+    f.window.navigator = { userAgent: 'test' };
+    f.window.Uint8Array = Uint8Array;
+    f.window.document.createElement('template');
+    // the 15 minutes: run by hand
+    let time = null;
+    const real = f.window.setTimeout;
+    f.window.setTimeout = (fn, ms) => { if (ms === 15 * 60000) { time = fn; return 0; } return real(fn, ms); };
+    f.run();
+    const all = () => f.document.body.all();
+    const button = (text) => all().filter((x) => x.localName === 'button' && textOf(x).trim() === text).pop() || null;
+    const page = () => textOf(f.document.getElementById('na-main')) + textOf(f.document.getElementById('na-nav'));
+    (await until('the menu', () => all().find((x) => x.localName === 'button' && /^Tresor\d*$/.test(textOf(x).trim())))).click();
+    await until('open', () => /Geheime Notiz/.test(page()) && /Privates/.test(page()));
+    for (let i = 0; i < 2; i++) {
+      const before = asked;
+      await until('the clock', () => time);
+      time();
+      time = null;
+      // whatever comes meanwhile: the page redraws itself, something changed elsewhere, another view and back
+      for (const fn of handlers) { try { fn({ type: 'changed', topic: 'changed', what: 'notebooks', data: {} }); } catch { /* not for this */ } }
+      for (let n = 0; n < 60; n++) { await tick(); assert.ok(!/Geheime Notiz|Privates/.test(page()), 'closed'); }
+      all().find((x) => x.localName === 'button' && /^Mein Tag/.test(textOf(x).trim())).click();
+      await until('away', () => !button('Öffnen'));
+      all().find((x) => x.localName === 'button' && /^Tresor\d*$/.test(textOf(x).trim())).click();
+      await until('the closed notebook', () => button('Öffnen'));
+      for (let n = 0; n < 30; n++) { await tick(); assert.ok(!/Geheime Notiz/.test(page()), 'still closed'); }
+      assert.equal(asked, before, 'no key was fetched');
+      button('Öffnen').click();
+      await until('open again', () => /Geheime Notiz/.test(page()));
+    }
+  } finally { if (f) f.stop(); await h.close(); }
+});
