@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.2
+
+- **Text einer Aufgabe nach einer längeren Störung:** Auch nach vielen vergeblichen Versuchen kommt beim Schließen der Seite der zuletzt
+  getippte Text an.
+
 ## 1.10.1
 
 - **Titel und Notiz einer Aufgabe** gehen auch hinaus, wenn du die Seite gleich nach dem Tippen schließt. Lässt sich der Text nicht

@@ -1535,6 +1535,8 @@
   }
   var TEXT_TIMERS = {}, TEXT_RUNS = {}, TEXT_BASE = {}; // TEXT_BASE: saved while the field stayed on the page
   function textValue(field, x) { return field === 'title' ? x.value.replace(/\s+/g, ' ').trim() : x.value; }
+  /** `v` is on its way: the last one in `x.sent`, each text once (sent again and again offline it pushes no other one out). */
+  function textSent(x, v) { x.sent = x.sent.filter(function (y) { return y !== v; }).concat([v]); }
   /** What of task `id` is to be saved → { body, base, fields } or null. An empty title is none. */
   function textChange(id) {
     var of = S.texts[id] || {};
@@ -1557,7 +1559,7 @@
     var c = textChange(id);
     if (!c) { dropTexts(id); return Promise.resolve(true); }
     var of = S.texts[id];
-    c.fields.forEach(function (f) { of[f].sent.push(c.body[f]); });
+    c.fields.forEach(function (f) { textSent(of[f], c.body[f]); });
     var slow = setTimeout(function () { if (S.texts[id] === of) stuck('t' + id, true); }, 5000);
     var p = TEXT_RUNS[id] = within(api('PATCH', 'tasks/' + id, c.body), 30000).then(function (r) {
       var on = false; // (typed on meanwhile)
@@ -1654,7 +1656,7 @@
       c.fields = c.fields.filter(function (f) {
         var under = TEXT_RUNS[id] && of[f].sent.length ? of[f].sent[of[f].sent.length - 1] : null;
         if (under === c.body[f]) { delete c.body[f]; delete c.body.base[f]; delete c.body.after[f]; return false; } // (on its way already)
-        of[f].sent.push(c.body[f]);
+        textSent(of[f], c.body[f]);
         return true;
       });
       if (!c.fields.length) return;

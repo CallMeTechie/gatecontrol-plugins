@@ -1,5 +1,9 @@
-<!-- version: 1.10.1 -->
+<!-- version: 1.10.2 -->
 # Notizen & Aufgaben
+
+## Neu in 1.10.2
+
+- War die Verbindung länger gestört, kommt beim Schließen der Seite auch der zuletzt getippte Text einer Aufgabe an.
 
 ## Neu in 1.10.1
 
