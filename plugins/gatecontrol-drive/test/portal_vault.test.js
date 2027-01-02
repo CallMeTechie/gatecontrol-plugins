@@ -210,7 +210,7 @@ test('portal: a vault from „Neu“ (who may open it), only in the menu, a file
         const box1 = dlg.querySelectorAll('input').find((i) => i.type === 'checkbox');
         const keyIn = dlg.querySelectorAll('input').find((i) => i.type !== 'checkbox');
         const typeKey = (x) => { keyIn.value = x; keyIn.dispatchEvent({ type: 'input', target: keyIn }); };
-        assert.ok(textOf(dlg).includes('in den Drive-Einstellungen bei „Sicherheitszahl“'), 'where to find it there');
+        assert.ok(textOf(dlg).includes('in den Drive-Einstellungen bei „Sicherheitsnummer“'), 'where to find it there');
         assert.equal(!!box1.checked, false, 'nothing ticked beforehand');
         assert.equal(go().disabled, true);
         typeKey(recovery);
