@@ -455,3 +455,7 @@ button.mp-ki-val{cursor:pointer}
   .mp-ki-x{width:40px}
   .mp-ask-go,.mp-ask-send,.mp-ask-q .dp-btn{min-height:44px}
 }
+/* 1.26.0: the list of drafts, and how far a mail that is being written is saved */
+.mp-draft-open{display:block;overflow:hidden;appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:0;min-width:0;flex:1}
+.mp-draft-open b,.mp-draft-open .mp-sub{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-dstate{margin-left:auto}

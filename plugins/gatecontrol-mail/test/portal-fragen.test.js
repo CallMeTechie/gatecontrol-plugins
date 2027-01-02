@@ -127,7 +127,7 @@ test('a file from Drive for a new mail: the mail is there again with the file; a
         click(await until('from Drive', fromDrive));
         click(await until('the file', () => p.all(p.dlg()).find((x) => x.localName === 'button' && textOf(x).includes(file))));
       };
-      const atts = () => p.calls.filter((x) => x.method === 'PUT' && /^drafts\//.test(x.path)).map((x) => x.body.attachments.at(-1));
+      const atts = () => p.calls.filter((x) => /^drafts/.test(x.path) && x.body && (x.body.attachments || []).some((y) => y.driveNodeId)).map((x) => { const { key, ...rest } = x.body.attachments.at(-1); assert.ok(key); return rest; });
       await pick('Angebot.pdf');
       await until('attached', () => p.all(p.dlg()).some((x) => x.className === 'mp-att'));
       assert.deepEqual([subject.value, p.all(p.dlg()).includes(subject)], ['Unterlagen', true], 'the mail is still open');
@@ -209,9 +209,10 @@ test('clicked twice: one window and one draft; one in which something was done a
     neu.click();
     await until('the mail', () => !p.dlg().hidden);
     await settle();
-    assert.equal(p.calls.filter((x) => x.method === 'POST' && x.path === 'drafts').length, 1);
     escape();
     assert.equal(p.dlg().hidden, true);
+    await settle();
+    assert.equal(p.calls.filter((x) => x.method === 'POST' && x.path === 'drafts').length, 0, 'nothing in it: no draft');
     click(await until('the foot', () => p.label('Kalender')));
     const event = await until('the event', () => p.all().find((x) => x.localName === 'button' && /Training/.test(textOf(x))));
     event.click();
@@ -259,5 +260,113 @@ test('the plugin\'s page: „Ressource löschen“ asks in a window of the page'
     click(p.button('Ressource löschen', box()));
     await until('gone', () => p.gone('DELETE', 'admin/resources/' + resource.id));
     assert.ok(!box());
+  } finally { p.stop(); }
+}));
+
+test('1.26.0 a mail begun is a draft by itself: closed it is kept and listed, opened again it goes on; offline the window stays; thrown away it is gone', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const p = portal(host);
+  const told = [];
+  p.f.window.GC.unsaved = (x) => told.push(x);
+  const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
+  const escape = () => p.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  const list = async () => (await anna('GET', 'drafts')).json.items;
+  const field = (n) => p.all(p.dlg()).filter((x) => x.localName === 'input' && x.type === 'text')[n];
+  const type = (x, v) => { x.value = v; x.dispatchEvent({ type: 'input' }); };
+  const row = (re) => p.all().find((x) => x.localName === 'button' && re.test(textOf(x)));
+  try {
+    click(await until('the button', () => p.button('Neue Mail')));
+    type(await until('the subject', () => field(3)), 'Sommerfest');
+    type(field(0), 'bernd@example.com, Cla');
+    escape();
+    await until('closed', () => p.dlg().hidden);
+    const [d] = await list();
+    assert.deepEqual([d.subject, d.to.map((x) => x.email)], ['Sommerfest', ['bernd@example.com']]);
+    click(await until('the line in the menu', () => row(/^Entwürfe/)));
+    click(await until('the draft', () => p.all().find((x) => x.className === 'mp-att-tx mp-draft-open')));
+    assert.equal((await until('the subject', () => field(3))).value, 'Sommerfest');
+    assert.equal(field(0).value, 'bernd@example.com, Cla');
+    // no answer from the server: the window stays, with the text
+    p.net.hold = async (m, pth) => { if (m === 'PUT' && /^drafts/.test(pth)) throw Object.assign(new Error('x'), { status: 0 }); };
+    type(field(3), 'Sommerfest im Park');
+    escape();
+    await until('said', () => /noch nicht gespeichert/.test(textOf(p.dlg())));
+    assert.deepEqual([p.dlg().hidden, field(3).value, told.at(-1)], [false, 'Sommerfest im Park', true]);
+    p.net.hold = null;
+    escape();
+    await until('closed', () => p.dlg().hidden);
+    assert.deepEqual([(await list()).map((x) => x.subject), told.at(-1)], [['Sommerfest im Park'], false]);
+    // changed elsewhere meanwhile: asked, closed without an answer nothing is written, asked again
+    click(await until('the draft', () => p.all().find((x) => x.className === 'mp-att-tx mp-draft-open')));
+    await until('the subject', () => field(3));
+    await anna('PUT', 'drafts/' + d.id, { subject: 'Vom Handy' });
+    type(field(3), 'Von hier');
+    escape();
+    await until('asked', () => /Anderswo geändert/.test(textOf(p.dlg())));
+    escape();
+    assert.equal(field(3).value, 'Von hier');
+    escape();
+    await until('asked again', () => /Anderswo geändert/.test(textOf(p.dlg())));
+    assert.equal((await list())[0].subject, 'Vom Handy');
+    click(p.button('Beide behalten', p.dlg()));
+    await until('both', async () => (await list()).length === 2);
+    assert.deepEqual((await list()).map((x) => x.subject).sort(), ['Vom Handy', 'Von hier']);
+    await anna('DELETE', 'drafts/' + d.id);
+    // thrown away: asked first
+    click(p.button('Verwerfen', p.dlg()));
+    assert.equal((await list()).length, 1);
+    click(p.button('Entwurf verwerfen', p.dlg()));
+    await until('gone', async () => !(await list()).length);
+    await settle();
+    assert.equal(p.dlg().hidden, true);
+  } finally { p.stop(); }
+}));
+
+test('1.26.0 answers that are lost: what is thrown away is gone also then, and a mail that went out is said to have', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const lose = { re: null, after: null };
+  const p = page(host, { view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true }, allowed: true }, app(ANNA), (m, pth, r) => {
+    if (!lose.re || !lose.re.test(m + ' ' + pth)) return r;
+    lose.re = null;
+    throw Object.assign(new Error('x'), { status: 0 });
+  });
+  const list = async () => (await anna('GET', 'drafts')).json.items;
+  const field = (n) => p.all(p.dlg()).filter((x) => x.localName === 'input' && x.type === 'text')[n];
+  const type = (x, v) => { x.value = v; x.dispatchEvent({ type: 'input' }); };
+  try {
+    click(await until('the button', () => p.button('Neue Mail')));
+    lose.re = /^POST drafts$/;
+    type(await until('the subject', () => field(3)), 'Weg damit');
+    click(p.button('Als Entwurf', p.dlg()));
+    await until('said', () => /noch nicht gespeichert/.test(textOf(p.dlg())));
+    assert.equal((await list()).length, 1);
+    click(p.button('Verwerfen', p.dlg()));
+    click(p.button('Entwurf verwerfen', p.dlg()));
+    await until('gone', async () => !(await list()).length);
+    // a name with a comma, and a send whose answer was lost while the mail went out
+    click(p.button('Neue Mail'));
+    type(await until('the subject', () => field(3)), 'Angebot');
+    type(field(0), 'Brandt, Tim <tim@example.com>');
+    click(p.button('Senden', p.dlg()));
+    assert.match(textOf(p.dlg()), /„Brandt“ ist keine vollständige Adresse/);
+    type(field(0), '"Brandt, Tim" <tim@example.com>');
+    click(p.button('Als Entwurf', p.dlg()));
+    await until('saved', async () => (await list()).length === 1);
+    const d = (await list())[0];
+    assert.deepEqual(d.to, [{ name: 'Brandt, Tim', email: 'tim@example.com' }]);
+    lose.re = /\/send$/;
+    click(p.button('Senden', p.dlg()));
+    await until('no answer', () => !lose.re);
+    await host.gc.db.run("UPDATE outbox SET send_at = 0 WHERE state = 'waiting'");
+    await host.tick();
+    await until('went out', () => c.mail.sent.length === 1);
+    for (let i = 0; i < 10; i++) await tick();
+    click(p.button('Senden', p.dlg()));
+    await until('said', () => /wahrscheinlich schon gesendet/.test(textOf(p.dlg())));
+    click(p.button('Verwerfen', p.dlg()));
+    assert.equal(p.dlg().hidden, true);
+    assert.equal(c.mail.sent.length, 1);
   } finally { p.stop(); }
 }));

@@ -1,4 +1,4 @@
-<!-- version: 1.25.2 -->
+<!-- version: 1.26.0 -->
 # Mail
 
 ## What the plugin does
@@ -111,6 +111,13 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
+
+## New in 1.26.0
+
+- **Drafts in the web interface:** What you write in a new mail is saved as a draft by itself shortly after, also when you close the window. Open it again under “Drafts” in the menu, with its attachments and sender.
+- **It cannot be saved** (without a connection, for example): the window stays open and Mail keeps trying. “Discard” still lets you out.
+- **Open on two devices:** If the draft was changed elsewhere, Mail shows you the other text and asks what stays. “Keep both” makes yours a draft of its own.
+- **Deleting:** with the bin in the list or “Discard”, both ask first. A deleted draft cannot be brought back.
 
 ## New in 1.25.2
 

@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { withMail, settle, ANNA, MARC } = require('./helpers');
+const { fakeDrive } = require('./helpers');
 
 async function due(host) {
   await host.gc.db.run("UPDATE outbox SET send_at = 0 WHERE state = 'waiting'");
@@ -127,4 +128,160 @@ test('the service new_draft (Drive: "Per Mail senden"): a draft with the handed-
   const d = (await c.as(ANNA)('GET', `drafts/${r.draftId}`)).json.draft;
   assert.deepEqual([d.subject, d.attachments.map((x) => x.name)], ['Vertrag', ['Vertrag.pdf']]);
   assert.equal((await host.callService('new_draft', { caller: 'gatecontrol-drive', user: null, payload: {} })).ok, false);
+}));
+
+test('1.26.0 the list of drafts: the person\'s own with something in them; nothing of the outbox, no untouched answer, no empty one', () => withMail({}, async (host, c) => {
+  const acc = await c.addGmx(ANNA, { body: { signature: 'Anna Berg\nTel. 0151 00000000' } });
+  await c.addGmx(MARC);
+  const anna = c.as(ANNA);
+  const made = async (b, as = anna) => (await as('POST', 'drafts', b)).json.draft;
+  const ids = async (as = anna) => (await as('GET', 'drafts')).json.items.map((x) => x.id);
+  const one = await made({ to: 'bernd@example.com, clara@example.com', subject: 'Angebot', html: '<p>Guten <b>Tag</b>,</p><p>anbei</p>' });
+  await made({});
+  await made({ html: '<p></p><p>-- <br>Anna Berg<br>Tel. 0151 00000000</p>' });
+  const text = await made({ html: '<p>Nur Text</p><p>-- <br>Anna Berg<br>Tel. 0151 00000000</p>' });
+  const marc = await made({ subject: 'Von Marc' }, c.as(MARC));
+  const r = (await anna('GET', 'drafts')).json.items;
+  assert.deepEqual(r.map((x) => x.id).sort(), [one.id, text.id].sort());
+  const x = r.find((y) => y.id === one.id);
+  assert.deepEqual([x.rev, x.accountId, x.to.map((y) => y.email), x.toCount, x.subject, x.snippet, x.attachments, x.mode], [1, acc.id, ['bernd@example.com', 'clara@example.com'], 2, 'Angebot', 'Guten Tag, anbei', 0, null]);
+  assert.equal(r.find((y) => y.id === text.id).snippet.startsWith('Nur Text'), true);
+  assert.deepEqual(await ids(c.as(MARC)), [marc.id]);
+  for (const [m, p, b] of [['GET', 'drafts/' + marc.id], ['PUT', 'drafts/' + marc.id, { subject: 'x' }], ['DELETE', 'drafts/' + marc.id], ['POST', `drafts/${marc.id}/send`, {}]]) assert.equal((await anna(m, p, b)).status, 404, m);
+  // sent: it is in the outbox, taken back it is listed again
+  const { outboxId } = (await anna('POST', `drafts/${one.id}/send`, {})).json;
+  assert.deepEqual(await ids(), [text.id]);
+  await anna('POST', `outbox/${outboxId}/cancel`);
+  assert.deepEqual((await ids()).sort(), [one.id, text.id].sort());
+  // the account goes: its drafts too
+  await anna('DELETE', 'accounts/' + acc.id);
+  assert.deepEqual(await ids(), []);
+}));
+
+test('1.26.0 two places with the same draft: a change on an older state is a conflict with the draft as it is; the own one whose answer was lost is none', () => withMail({}, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const K = (n) => 'schluessel-nummer-' + n;
+  const d = (await anna('POST', 'drafts', { subject: 'Eins', clientKey: K(0), saveKey: K(1) })).json.draft;
+  assert.deepEqual([d.rev, d.saveKey], [1, K(1)]);
+  // made once, whatever is asked; what comes right behind it goes in
+  const again = (await anna('POST', 'drafts', { subject: 'Eins', clientKey: K(0), saveKey: K(1) })).json;
+  assert.deepEqual([again.existing, again.draft.id, again.draft.rev], [true, d.id, 1]);
+  const behind = (await anna('POST', 'drafts', { subject: 'Eins und mehr', clientKey: K(0), saveKey: K(2), after: K(1) })).json.draft;
+  assert.deepEqual([behind.id, behind.subject, behind.rev], [d.id, 'Eins und mehr', 2]);
+  assert.equal((await anna('GET', 'drafts')).json.items.length, 1);
+  // the phone changes it, then this one on the older state
+  const phone = (await anna('PUT', 'drafts/' + d.id, { subject: 'Vom Handy', rev: 2, saveKey: K(3) })).json.draft;
+  assert.equal(phone.rev, 3);
+  const late = await anna('PUT', 'drafts/' + d.id, { subject: 'Älter', rev: 2, saveKey: K(4) });
+  assert.deepEqual([late.status, late.json.error.code, late.json.error.draft.subject, late.json.error.draft.rev, late.json.error.draft.saveKey], [409, 'conflict', 'Vom Handy', 3, K(3)]);
+  // right behind the change under way, and never over another one
+  assert.equal((await anna('PUT', 'drafts/' + d.id, { subject: 'Dahinter', rev: 2, after: K(3), saveKey: K(5) })).json.draft.rev, 4);
+  assert.equal((await anna('PUT', 'drafts/' + d.id, { subject: 'x', rev: 3, after: K(3) })).status, 409);
+  // both at once: one goes in
+  const both = await Promise.all([1, 2].map((n) => anna('PUT', 'drafts/' + d.id, { subject: 'Zugleich ' + n, rev: 4 })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  // an older app without rev: as before, and it counts
+  assert.equal((await anna('PUT', 'drafts/' + d.id, { subject: 'Alte App', to: 'bernd@example.com' })).json.draft.rev, 6);
+  // what goes out is what was seen
+  assert.equal((await anna('POST', `drafts/${d.id}/send`, { rev: 5 })).json.error.code, 'conflict');
+  assert.equal((await anna('POST', `drafts/${d.id}/send`, { rev: 6 })).status, 200);
+  for (const b of [{ rev: 'x' }, { saveKey: 'kurz' }, { saveKey: 5 }]) assert.equal((await anna('PUT', 'drafts/' + d.id, b)).status, b.rev ? 409 : 409, 'waits in the outbox');
+}));
+
+test('1.26.0 an answer: listed once somebody wrote in it, its tie to the mail stays; a refused attachment keeps the text and says the rev', () => withMail({}, async (host, c) => {
+  c.mail.login('anna@gmx.de', 'geheim-123');
+  c.mail.mail('anna@gmx.de', 'INBOX', { from: { name: 'Tim', address: 'tim@example.com' }, subject: 'Frage', text: 'Geht das?', messageId: '<frage@example.com>' });
+  await c.addGmx(ANNA);
+  await c.tick();
+  const [m] = (await c.list(ANNA, {})).items;
+  const anna = c.as(ANNA);
+  const d = (await anna('POST', 'drafts', { mode: 'reply', replyTo: m.id })).json.draft;
+  assert.deepEqual([d.rev, d.mode, (await anna('GET', 'drafts')).json.items.length], [1, 'reply', 0]);
+  const put = (await anna('PUT', 'drafts/' + d.id, { html: '<p>Ja, gern.</p>' + d.html, rev: 1 })).json.draft;
+  const [x] = (await anna('GET', 'drafts')).json.items;
+  assert.deepEqual([x.id, x.rev, x.mode, x.subject, x.snippet.startsWith('Ja, gern.')], [d.id, 2, 'reply', 'Re: Frage', true]);
+  const bad = await anna('PUT', 'drafts/' + d.id, { subject: 'Re: Frage!', rev: put.rev, attachments: [{ mediaId: 'f'.repeat(32) }] });
+  assert.notEqual(bad.status, 200);
+  assert.equal(bad.json.error.rev, 3, JSON.stringify(bad.json));
+  const now = (await anna('GET', 'drafts/' + d.id)).json.draft;
+  assert.deepEqual([now.subject, now.rev, now.attachments], ['Re: Frage!', 3, []]);
+  await anna('POST', `drafts/${d.id}/send`, { rev: 3 });
+  await due(host);
+  assert.equal(c.mail.sent[0].message.inReplyTo, '<frage@example.com>');
+  assert.deepEqual((await anna('GET', 'drafts')).json.items, []);
+}));
+
+test('1.26.0 an attachment asked for twice is there once, also when both come at the same time', () => withMail({ gatecontrol: '1.219.0', drive: fakeDrive() }, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const key = 'anhang-nummer-0001';
+  const attachments = [{ driveNodeId: 9, as: 'copy', key }];
+  const d = (await anna('POST', 'drafts', { subject: 'Mit Datei', clientKey: 'entwurf-nummer-001', attachments })).json.draft;
+  assert.deepEqual(d.attachments.map((x) => x.key), [key]);
+  const two = { driveNodeId: 9, as: 'copy', key: 'anhang-nummer-0002' };
+  const r = await Promise.all([0, 1].map(() => anna('PUT', 'drafts/' + d.id, { attachments: [{ id: d.attachments[0].id }, two] })));
+  assert.deepEqual(r.map((x) => x.status), [200, 200]);
+  const again = (await anna('PUT', 'drafts/' + d.id, { attachments: [...attachments, two] })).json.draft;
+  assert.deepEqual(again.attachments.map((x) => x.key), [key, two.key]);
+  assert.equal(again.attachments[0].id, d.attachments[0].id);
+  assert.equal((await anna('GET', 'drafts')).json.items[0].attachments, 2);
+  const both = await Promise.all([0, 1].map(() => anna('POST', 'drafts', { subject: 'Zugleich', clientKey: 'entwurf-nummer-002', attachments: [{ driveNodeId: 9, as: 'copy', key }] })));
+  assert.equal(new Set(both.map((x) => x.json.draft.id)).size, 1);
+  assert.deepEqual(both.map((x) => x.json.draft.attachments.length), [1, 1]);
+}));
+
+test('1.26.0 what is no address yet is kept as typed, said, and goes nowhere', () => withMail({}, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const d = (await anna('POST', 'drafts', { partial: { to: 'Cla', bcc: ' ' } })).json.draft;
+  assert.deepEqual([d.partial, d.warnings.filter((w) => w.kind === 'partial_address').length], [{ to: 'Cla', cc: '', bcc: '' }, 1]);
+  assert.equal((await anna('GET', 'drafts')).json.items.length, 1);
+  // an app that does not know it leaves it; gone with null
+  assert.equal((await anna('PUT', 'drafts/' + d.id, { to: ['clara@example.com'], subject: 'x' })).json.draft.partial.to, 'Cla');
+  assert.deepEqual((await anna('PUT', 'drafts/' + d.id, { partial: null })).json.draft.partial, { to: '', cc: '', bcc: '' });
+  for (const partial of ['Cla', { to: 5 }, { to: 'x'.repeat(2001) }]) assert.equal((await anna('PUT', 'drafts/' + d.id, { partial })).json.error.code, 'invalid');
+}));
+
+test('1.26.0 sent and changed at the same time: what goes out is what the sender saw; a file still on its way is in or the send waits for it', () => {
+  const drive = fakeDrive();
+  const give = drive.service;
+  let gate = null;
+  drive.service = async (x) => { if (gate && x.name === 'give_file') await gate; return give(x); };
+  return withMail({ gatecontrol: '1.219.0', drive }, async (host, c) => {
+    await c.addGmx(ANNA);
+    const anna = c.as(ANNA);
+    for (let i = 0; i < 6; i++) {
+      const d = (await anna('POST', 'drafts', { subject: 'Alt', to: ['bernd@example.com'] })).json.draft;
+      const jobs = [() => anna('PUT', 'drafts/' + d.id, { rev: 1, subject: 'Neu' }), () => anna('POST', `drafts/${d.id}/send`, { rev: 1 })];
+      const r = await Promise.all((i % 2 ? jobs.reverse() : jobs).map((f) => f()));
+      assert.deepEqual(r.map((x) => x.status).sort(), [200, 409]);
+    }
+    for (const how of ['send', 'delete', 'look']) {
+      const d = (await anna('POST', 'drafts', { subject: 'Mit Datei', to: ['bernd@example.com'] })).json.draft;
+      let go;
+      gate = new Promise((ok) => { go = ok; });
+      const put = anna('PUT', 'drafts/' + d.id, { rev: 1, attachments: [{ driveNodeId: 9, as: 'copy' }] });
+      await settle();
+      const then = how === 'send' ? anna('POST', `drafts/${d.id}/send`, { rev: 1 }) : how === 'delete' ? anna('DELETE', 'drafts/' + d.id) : anna('GET', 'drafts/' + d.id);
+      await settle();
+      go();
+      gate = null;
+      assert.equal((await put).status, 200, how);
+      const r = await then;
+      assert.equal(r.status, how === 'send' ? 409 : 200, how);
+      if (how === 'look') assert.equal(r.json.draft.attachments.length, 1);
+    }
+  });
+});
+
+test('1.26.0 an answer made with its own text is listed at once; no event handler stays, and the text of an address is not touched', () => withMail({}, async (host, c) => {
+  c.mail.login('anna@gmx.de', 'geheim-123');
+  c.mail.mail('anna@gmx.de', 'INBOX', { from: { name: 'Brandt, Tim', address: 'tim@example.com' }, subject: 'Frage', text: 'Geht das?' });
+  await c.addGmx(ANNA);
+  await c.tick();
+  const [m] = (await c.list(ANNA, {})).items;
+  const d = (await c.as(ANNA)('POST', 'drafts', { mode: 'reply', replyTo: m.id, html: '<p>Ja</p><img/onerror=a() src="x"onload=b()><a href="https://example.com/online=1" title="onlinekurs = neu">x</a>' })).json.draft;
+  assert.equal(d.html, '<p>Ja</p><img src="x"><a href="https://example.com/online=1" title="onlinekurs = neu">x</a>');
+  assert.deepEqual((await c.as(ANNA)('GET', 'drafts')).json.items.map((x) => x.id), [d.id]);
 }));

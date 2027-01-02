@@ -2,6 +2,19 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.26.0
+
+Entwürfe in der Weboberfläche. Keine neue Berechtigung, Migration 020 (Spalten an `drafts` und `draft_atts`).
+
+- **Entwurf von selbst:** Eine begonnene Mail wird kurz nach dem Tippen gespeichert und beim Schließen des Fensters noch einmal. Klappt das nicht, bleibt das
+  Fenster offen und Mail versucht es weiter. Eine leere Mail hinterlässt keinen Entwurf.
+- **„Entwürfe“ in der Leiste**, sobald es welche gibt: öffnen und weiterschreiben, mit Anhängen, Absender und Bezug zur beantworteten Mail, oder nach
+  Rückfrage löschen. „Verwerfen“ fragt jetzt auch nach.
+- **Zwei Geräte oder Fenster:** Wurde der Entwurf anderswo geändert, gesendet oder gelöscht, fragt Mail, statt zu überschreiben.
+- **Text bleibt Text:** Ein Entwurf verliert keine Stellen mehr, die wie ein Attribut aussehen („online=ja“). Entfernt wird nur, was in einem Tag steht und
+  ausgeführt würde (`server/scrub.js`).
+- **Für die Apps:** `GET drafts` (Liste) sowie `rev`, `saveKey`, `after` und `clientKey`, Merkmal `drafts`. Apps ohne diese Felder arbeiten wie bisher.
+
 ## 1.25.2
 
 Weboberfläche. Keine neue Berechtigung, keine Migration.
