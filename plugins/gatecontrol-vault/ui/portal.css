@@ -55,7 +55,7 @@ select.vp-input{padding-right:8px}
 .vp-progress{height:6px;border-radius:3px;background:var(--line-2);overflow:hidden}
 .vp-progress span{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 /* notes, toast, dialog */
-.vp-note{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;border-radius:12px;font-size:13.5px;line-height:1.45;border:1px solid var(--line)}
+.vp-note{display:flex;text-align:left;gap:10px;align-items:flex-start;padding:11px 13px;border-radius:12px;font-size:13.5px;line-height:1.45;border:1px solid var(--line)}
 .vp-note svg{flex:none;margin-top:2px}
 .vp-note-tx{display:flex;flex-direction:column;gap:8px;min-width:0}
 .vp-note-tx>span:first-child{font-weight:600}

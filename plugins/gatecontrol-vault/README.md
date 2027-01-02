@@ -53,16 +53,20 @@ base64url). Every encrypted field is base64url **without padding**. Times are IS
 ```jsonc
 Account = { "kdf": { "alg": "argon2id", "m": 65536, "t": 3, "p": 1, "salt": "…" },  // m in KiB
             "userKeyPw": "…", "userKeyRk": "…", "publicKey": "…", "privateKeyEnc": "…",
-            "rev": 1, "createdAt": "…", "updatedAt": "…" }
+            "rev": 48128001, "createdAt": "…", "updatedAt": "…" }
 ```
 
 `POST account` — set up (once): `{ kdf, userKeyPw, userKeyRk, publicKey, privateKeyEnc, personal: { id, nameEnc,
 sealedKey } }` → `{ account }`. Creates the account and the personal vault in one step (`exists` the second time).
 The app shows the recovery key before it sends this and ends the setup only once the person confirmed they kept it.
 
-`PUT account` — `{ rev, kdf, userKeyPw, userKeyRk? }` → `{ account }`: a new master password (new salt, the user key
+`rev` is opaque: it begins at a number of its own for every account (below 2^31) and grows with every change.
+
+`PUT account` — `{ publicKey, rev, kdf, userKeyPw, userKeyRk? }` → `{ account }`: a new master password (new salt, the user key
 stays, only its wrapping changes) or, after a recovery, a new password **and** a new recovery key. Compare-and-swap on
-`rev`; a stale `rev` → `conflict` with the current `account`.
+`rev`; a stale `rev` → `conflict` with the current `account`. `publicKey` (1.8.3; older apps leave it out) is the account the
+packages were made for: another one → `conflict`, nothing is changed. Without it, and with a `rev` that is not one of this
+account, the `conflict` comes without `account`: sync first (it then names the account).
 
 `POST account/delete` — `{ confirm: "DELETE" }` → `{ account: null }`: the account, the personal vault, the person's
 memberships and emergency grants (both ways). A shared vault the person was alone in goes; where they were the last

@@ -45,7 +45,8 @@
   };
 
   /** code: 'decrypt' (wrong key, tampered, not where it belongs) · 'invalid' · 'recovery_key' · 'too_large' ·
-   * 'kdf_too_large' (Argon2id asks for more memory than the browser tab spends, MAX_M_BROWSER) */
+   * 'kdf_too_large' (Argon2id asks for more memory than the browser tab spends, MAX_M_BROWSER) · 'user_key_damaged' /
+   * 'recovery_key_damaged' / 'access_damaged' (it opened, but there is no key in it) · 'key_mismatch' (not this account's) */
   function VaultCryptoError(code, message) {
     var e = new Error(message || code);
     e.name = 'VaultCryptoError';
@@ -403,35 +404,63 @@
     return { userKey: userKey, publicKey: publicKey, secretKey: secretKey };
   }
 
-  /** The account + the master password → Promise of keys; VaultCryptoError 'decrypt' for a wrong password. */
+  /** What a package held: the user key — or nothing usable, an error `code`. */
+  function notEmpty(userKey, code) {
+    if (userKey.length === KEY_BYTES && userKey.every(function (b) { return b === 0; })) throw fail(code);
+    return userKey;
+  }
+
+  /** Whether `userKey` is this account's: it opens the private key, and that one belongs to the public key. */
+  function isUserKey(account, userKey) {
+    try {
+      wipe(keysFrom(account, bytes(userKey, KEY_BYTES, 'userKey').slice()));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** The account + the master password → Promise of keys; 'decrypt' for a wrong password, 'user_key_damaged'. */
   function unlock(account, password, opts) {
     return masterKey(password, account && account.kdf, opts).then(function (mk) {
       try {
-        return keysFrom(account, unwrap(mk, account.userKeyPw, AD.userKeyPw));
+        return keysFrom(account, notEmpty(unwrap(mk, account.userKeyPw, AD.userKeyPw), 'user_key_damaged'));
       } finally {
         wipe(mk);
       }
     });
   }
 
-  /** The recovery key (text) → keys, or VaultCryptoError 'recovery_key' / 'decrypt'. */
+  /** The recovery key (text) → keys, or VaultCryptoError 'recovery_key' / 'decrypt' / 'recovery_key_damaged'. */
   function unlockWithRecovery(account, recoveryText) {
     var rk = parseRecoveryKey(recoveryText);
     try {
-      return keysFrom(account, unwrap(rk, account.userKeyRk, AD.userKeyRk));
+      return keysFrom(account, notEmpty(unwrap(rk, account.userKeyRk, AD.userKeyRk), 'recovery_key_damaged'));
     } finally {
       wipe(rk);
     }
   }
 
-  /** PUT account body for a new master password (the user key stays; a fresh salt) → Promise. */
+  /** `userKey` in a package under `key`, opened once more before it goes anywhere. */
+  function wrapUserKey(key, userKey, ad, nonce) {
+    var out = wrap(key, userKey, ad, nonce);
+    var again = unwrap(key, out, ad);
+    var same = equal(again, userKey);
+    wipe(again);
+    if (!same) throw fail('invalid', 'package');
+    return b64(out);
+  }
+
+  /** PUT account body for a new master password (the user key stays; a fresh salt) → Promise; 'key_mismatch'. */
   function changePassword(account, keys, newPassword, opts) {
     var o = opts || {};
     var kdf;
     try { kdf = o.kdf || newKdf(o); } catch (e) { return Promise.reject(e); }
     return masterKey(newPassword, kdf, o).then(function (mk) {
       try {
-        return { rev: account.rev, kdf: kdf, userKeyPw: b64(wrap(mk, keys.userKey, AD.userKeyPw, o.nonce)) };
+        // looked at after Argon2id: what is sealed is the key as it is now
+        if (!isUserKey(account, keys.userKey)) throw fail('key_mismatch');
+        return { rev: account.rev, kdf: kdf, userKeyPw: wrapUserKey(mk, keys.userKey, AD.userKeyPw, o.nonce) };
       } finally {
         wipe(mk);
       }
@@ -443,7 +472,7 @@
     var o = opts || {};
     return changePassword(account, keys, newPassword, o).then(function (body) {
       var rk = o.recoveryKey ? bytes(o.recoveryKey, KEY_BYTES, 'recoveryKey').slice() : randomBytes(KEY_BYTES);
-      body.userKeyRk = b64(wrap(rk, keys.userKey, AD.userKeyRk, o.rkNonce));
+      body.userKeyRk = wrapUserKey(rk, keys.userKey, AD.userKeyRk, o.rkNonce);
       var recoveryKey = formatRecoveryKey(rk);
       wipe(rk);
       return { body: body, recoveryKey: recoveryKey };
@@ -528,7 +557,7 @@
 
   /** GET emergency/<id>/access + the trusted person's keys → the grantor's keys. */
   function openEmergency(access, myKeys) {
-    var userKey = openSealed(access.sealedKey, myKeys.publicKey, myKeys.secretKey);
+    var userKey = notEmpty(openSealed(access.sealedKey, myKeys.publicKey, myKeys.secretKey), 'access_damaged');
     try {
       return keysFrom({ publicKey: access.grantor.publicKey, privateKeyEnc: access.grantor.privateKeyEnc }, userKey);
     } catch (e) {
@@ -552,7 +581,7 @@
     b64: b64, unb64: unb64, utf8: utf8, fromUtf8: fromUtf8, randomBytes: randomBytes, equal: equal, newId: newId,
     wrap: wrap, unwrap: unwrap, boxKeypair: boxKeypair, seal: seal, openSealed: openSealed, follows: follows, pad: pad, unpad: unpad,
     newKdf: newKdf, checkKdf: checkKdf, masterKey: masterKey, formatRecoveryKey: formatRecoveryKey, parseRecoveryKey: parseRecoveryKey,
-    createAccount: createAccount, keysFrom: keysFrom, unlock: unlock, unlockWithRecovery: unlockWithRecovery,
+    createAccount: createAccount, keysFrom: keysFrom, isUserKey: isUserKey, unlock: unlock, unlockWithRecovery: unlockWithRecovery,
     changePassword: changePassword, recover: recover,
     newVaultKey: newVaultKey, sealKey: sealKey, vaultKeys: vaultKeys, encryptName: encryptName, decryptName: decryptName,
     encryptItem: encryptItem, encryptItemBytes: encryptItemBytes, decryptItem: decryptItem, safetyNumber: safetyNumber,

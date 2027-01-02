@@ -3,6 +3,7 @@
 // The person's account: set up once (keys + the personal vault), changed on a new master password or after a
 // recovery, deleted with everything that is only theirs. README "App-API" › Konto.
 
+const crypto = require('node:crypto');
 const store = require('./store');
 const { fail, b64, SIZE, clientId, nonNeg, iso } = require('./util');
 
@@ -21,6 +22,14 @@ function kdf(v) {
   return out;
 }
 
+/**
+ * Where the `rev` of this account begins for the apps: a number of its own, from its public key (the table counts from 1). A
+ * multiple of 1024 below 2^30: apps read it as a 32-bit number, and it grows with every change as before.
+ */
+const SPAN = 1024;
+const revBase = (publicKey) => (crypto.createHash('sha256').update(String(publicKey)).digest().readUInt32BE(0) % (2 ** 20 - 1) + 1) * SPAN;
+const revOf = (a) => revBase(a.public_key) + a.rev;
+
 function view(a) {
   return {
     kdf: { alg: 'argon2id', m: a.kdf_m, t: a.kdf_t, p: a.kdf_p, salt: a.kdf_salt },
@@ -28,7 +37,7 @@ function view(a) {
     userKeyRk: a.user_key_rk,
     publicKey: a.public_key,
     privateKeyEnc: a.private_key_enc,
-    rev: a.rev,
+    rev: revOf(a),
     createdAt: iso(a.created_at),
     updatedAt: iso(a.updated_at),
   };
@@ -83,7 +92,8 @@ async function create(ctx, body) {
 
 /**
  * PUT account — { rev, kdf, userKeyPw, userKeyRk? }: a new master password (the user key itself stays, only its
- * wrapping changes) or, after a recovery, a new password and a new recovery key. Compare-and-swap on rev.
+ * wrapping changes) or, after a recovery, a new password and a new recovery key. Compare-and-swap on rev, and `publicKey`
+ * (1.8.3, not sent by older apps) has to be the account's: otherwise a conflict, nothing is changed.
  */
 async function update(ctx, body) {
   const b = body || {};
@@ -92,14 +102,26 @@ async function update(ctx, body) {
   const pw = b64(b.userKeyPw, ...SIZE.wrapped);
   const rk = b.userKeyRk == null ? null : b64(b.userKeyRk, ...SIZE.wrapped);
   const { gc, viewer, now } = ctx;
+  // a copy from before 1.8.3 counts from 1: the next sync names the account once more, then that app has the rev of now
+  const old = b.publicKey === undefined && rev < SPAN;
   await store.tx(gc, async () => {
     const a = await need(gc, viewer);
-    if (a.rev !== rev) throw fail('conflict', { account: view(a) });
+    if (old) {
+      await store.run(gc, 'UPDATE accounts SET seq = ? WHERE user_id = ?', [await store.nextSeq(gc), viewer]);
+      return;
+    }
+    const meant = b.publicKey === undefined || b.publicKey === a.public_key;
+    if (!meant || revOf(a) !== rev) {
+      // without `publicKey` and with a rev that is none of this account's: the app syncs first
+      const known = rev - revBase(a.public_key);
+      throw fail('conflict', b.publicKey !== undefined || (known > 0 && known < Math.max(SPAN, a.rev + 1)) ? { account: view(a) } : undefined);
+    }
     const seq = await store.nextSeq(gc);
     await store.run(gc, `UPDATE accounts SET kdf_m = ?, kdf_t = ?, kdf_p = ?, kdf_salt = ?, user_key_pw = ?, user_key_rk = COALESCE(?, user_key_rk),
       rev = rev + 1, seq = ?, updated_at = ? WHERE user_id = ?`, [k.m, k.t, k.p, k.salt, pw, rk, seq, now, viewer]);
     await store.event(gc, now, viewer, rk ? 'account.recover' : 'account.password');
   });
+  if (old) throw fail('conflict');
   return get(ctx);
 }
 

@@ -2,6 +2,16 @@
 
 Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüsselt.
 
+## 1.8.3
+
+- **Zugang wiederherstellen im Portal:** Neues Hauptpasswort und neuer Wiederherstellungsschlüssel gelten erst nach „Fertig“, und die Seite
+  sagt das jetzt. Brichst du ab, wird gesperrt oder bleibt die Antwort des Servers aus, steht da, was gilt oder dass es offen ist.
+  „Fertig“ lässt sich dann noch einmal wählen.
+- **Gespeicherter Schlüssel beschädigt:** Passt dein Hauptpasswort oder dein Wiederherstellungsschlüssel, lässt sich der dazu gespeicherte
+  Schlüssel aber nicht verwenden, sagt das Portal genau das und was jetzt hilft.
+- Neue Schlüsselpakete werden vor dem Senden einmal geöffnet und müssen zum Konto passen. `PUT account` nimmt `publicKey` an und prüft
+  ihn; `rev` eines Kontos beginnt bei einer eigenen Zahl (Migration 005).
+
 ## 1.8.2
 
 - **Der Abgleich sagt, welche Tresore für die Person beendet sind** (`GET sync` → `ended: [{ id, created, at }]`, Migration 004, Tabelle
