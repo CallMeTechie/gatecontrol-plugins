@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.10
+
+- **Aus Notizen heraus etwas in einem anderen Plugin öffnen** (zum Beispiel einen Termin in Mail): Eine gerade geschriebene Notiz oder
+  geänderte Aufgabe wird vorher gespeichert. Klappt das bei einer Notiz nicht, zeigt die Seite den Text zum Kopieren. Du bleibst dann
+  hier oder verwirfst ihn und wechselst.
+
 ## 1.9.9
 
 - **Seite schließen, während eine Notiz gerade gespeichert wird:** Was du danach noch getippt hast, geht jetzt ebenfalls sofort hinaus. Eine

@@ -23,11 +23,13 @@ const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join
 function portal(host, user) {
   const calls = [];
   const opened = [];
+  const net = { before: null };
   const gc = {
     async call(method, p, body) {
       const [pth, qs] = String(p).split('?');
       const query = Object.fromEntries(new URLSearchParams(qs || ''));
       calls.push({ method, path: pth, query, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+      if (net.before) await net.before(method, pth);
       const r = await host.request({ method, path: pth, body: body === undefined ? null : body, query, user: { ...user, portal: true, loggedIn: true }, lang: 'de' });
       if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
       return r.json;
@@ -47,7 +49,7 @@ function portal(host, user) {
   const quick = () => doc.getElementById('na-quick');
   const box = () => quick().parentNode.parentNode;
   const type = (v) => { quick().value = v; quick().dispatchEvent({ type: 'input' }); };
-  return { f, doc, calls, opened, all, byText, quick, box, type, chips: () => textOf(box()), text: (id) => textOf(doc.getElementById(id)), stop: () => f.stop() };
+  return { f, doc, calls, opened, net, all, byText, quick, box, type, chips: () => textOf(box()), text: (id) => textOf(doc.getElementById(id)), stop: () => f.stop() };
 }
 const sourcesWith = (mail) => PLUGINS.map((p) => (p === MAIL && mail ? mail : fakeSource(p)));
 
@@ -216,4 +218,160 @@ test('portal: events on „Mein Tag“ — the calendar\'s sign instead of a che
     const md = await h.ok(ANNA, 'GET', 'views/myday');
     assert.deepEqual(md.sections.find((s) => s.id === 'upcoming').items.map((x) => x.title), ['Fashion Outlet Zweibrücken', 'Buß- und Bettag']);
   } finally { if (p) p.stop(); await h.close(); clock.set(T0); }
+});
+
+test('portal: another plugin\'s page is opened once the note one wrote is saved; not saved: this page stays and says so', async () => {
+  const { source } = fakeMail();
+  const h = await withHost({ sources: sourcesWith(source) });
+  let p;
+  try {
+    const { note } = await h.ok(ANNA, 'POST', 'notes', { title: 'Merkzettel', body: 'Anfang', area: 'private' });
+    await h.push(MAIL, { upsert: [eventItem('ev:1', { title: 'Zahnarzt', due: '2026-11-08T16:30:00+01:00', end: '2026-11-08T17:15:00+01:00', eventId: 1 })] });
+    p = portal(h.host, ANNA);
+    const nav = (re) => p.doc.getElementById('na-nav').all().find((x) => x.localName === 'button' && re.test(textOf(x).trim()));
+    const event = () => p.all().find((x) => /^na-item/.test(x.className) && textOf(x).includes('Zahnarzt'));
+    const body = async () => (await h.ok(ANNA, 'GET', 'notes/' + note.id)).note.body;
+    await until('the list', event);
+    /** The note written, „Mein Tag“ at once, and a tap on the event; its PATCH waits for `gate`. */
+    const write = async (text, gate) => {
+      p.net.before = (method, pth) => (method === 'PATCH' && /^notes\//.test(pth) ? gate : null);
+      nav(/^Alle Notizen/).click();
+      (await until('the note', () => p.all().find((x) => (x.className || '').split(' ')[0] === 'na-nc'))).click();
+      const ta = () => p.all().find((x) => x.localName === 'textarea' && /na-editor/.test(x.className));
+      await until('the note is there', () => ta() || p.byText('button', 'Bearbeiten'));
+      if (!ta()) p.byText('button', 'Bearbeiten').click();
+      await until('the editor', ta);
+      ta().value = text;
+      ta().dispatchEvent({ type: 'input', target: ta() });
+      nav(/^Mein Tag/).click();
+      (await until('the event', event)).dispatchEvent({ type: 'click' });
+      await tick();
+    };
+    let go;
+    await write('Noch unterwegs', new Promise((ok) => { go = ok; }));
+    assert.deepEqual(p.opened, [], 'not before the note is saved');
+    go();
+    await until('opened', () => p.opened.length === 1);
+    assert.equal(await body(), 'Noch unterwegs');
+    const dlg = () => p.doc.getElementById('na-dialog');
+    const shown = () => (dlg().hidden ? null : dlg().all().filter((x) => x.localName === 'textarea').map((x) => x.value));
+    const fails = (code, status) => { const e = Promise.reject(Object.assign(new Error(code), status ? { status, data: { ok: false, code } } : { code, status })); e.catch(() => {}); return e; };
+    // not saved: this page stays, with the text to copy; then thrown away
+    await write('Scheitert', fails('network', 0));
+    assert.deepEqual(await until('the text', shown), ['Merkzettel\n\nScheitert']);
+    p.byText('button', 'Hier bleiben', dlg()).click();
+    assert.equal(p.opened.length, 1);
+    event().dispatchEvent({ type: 'click' });
+    await until('asked again', shown);
+    p.byText('button', 'Verwerfen und wechseln', dlg()).click();
+    await until('opened', () => p.opened.length === 2);
+    assert.equal(await body(), 'Noch unterwegs');
+    // nothing hangs any more
+    p.net.before = null;
+    event().dispatchEvent({ type: 'click' });
+    assert.equal(p.opened.length, 3);
+    // may not write here any more; and deleted elsewhere
+    for (const [code, status] of [['forbidden', 403], ['not_found', 404]]) {
+      await write('Zu spät ' + code, fails(code, status));
+      assert.deepEqual(await until('the text', shown), ['Merkzettel\n\nZu spät ' + code]);
+      const n = p.opened.length;
+      p.byText('button', 'Verwerfen und wechseln', dlg()).click();
+      await until('opened', () => p.opened.length === n + 1);
+    }
+  } finally { if (p) p.stop(); await h.close(); }
+});
+
+test('portal: what happens while this page still saves before another one is opened: looked at too, and opened once', async () => {
+  const { source } = fakeMail();
+  const h = await withHost({ sources: sourcesWith(source) });
+  let p;
+  try {
+    await h.ok(ANNA, 'POST', 'notes', { title: 'Zwei', body: 'Anfang', area: 'private' });
+    await h.ok(ANNA, 'POST', 'notes', { title: 'Eins', body: 'Anfang', area: 'private' });
+    await h.push(MAIL, { upsert: [eventItem('ev:1', { title: 'Zahnarzt', due: '2026-11-08T16:30:00+01:00', end: '2026-11-08T17:15:00+01:00', eventId: 1 })] });
+    p = portal(h.host, ANNA);
+    const nav = (re) => p.doc.getElementById('na-nav').all().find((x) => x.localName === 'button' && re.test(textOf(x).trim()));
+    const event = () => p.all().find((x) => /^na-item/.test(x.className) && textOf(x).includes('Zahnarzt'));
+    const tap = async () => { (await until('the event', event)).dispatchEvent({ type: 'click' }); await tick(); };
+    const dlg = () => p.doc.getElementById('na-dialog');
+    const shown = () => (dlg().hidden ? null : dlg().all().filter((x) => x.localName === 'textarea').map((x) => x.value));
+    /** The note `title` written and left for „Mein Tag“; its PATCH ends as `gate` does. */
+    const write = async (title, text, gate) => {
+      p.net.before = (method, pth) => (method === 'PATCH' && /^notes\//.test(pth) ? gate : null);
+      nav(/^Alle Notizen/).click();
+      (await until('the note', () => p.all().find((x) => (x.className || '').split(' ')[0] === 'na-nc' && textOf(x).startsWith(title)))).click();
+      const ta = () => p.all().find((x) => x.localName === 'textarea' && /na-editor/.test(x.className));
+      await until('the tools', () => ta() || p.byText('button', 'Bearbeiten'));
+      if (!ta()) p.byText('button', 'Bearbeiten').click();
+      await until('the editor', ta);
+      ta().value = text;
+      ta().dispatchEvent({ type: 'input', target: ta() });
+      nav(/^Mein Tag/).click();
+      await until('the event', event);
+      await tick();
+    };
+    const fails = (code, status) => { const e = Promise.reject(Object.assign(new Error(code), status ? { status, data: { ok: false, code } } : { code, status })); e.catch(() => {}); return e; };
+    let go;
+    await until('the list', event);
+    // tapped three times while it saves: said, and opened once
+    await write('Eins', 'Erster', new Promise((ok) => { go = ok; }));
+    await tap();
+    assert.equal(textOf(p.doc.getElementById('na-toast')), 'Wird noch gespeichert …');
+    await tap();
+    await tap();
+    go();
+    await until('opened', () => p.opened.length);
+    for (let i = 0; i < 10; i++) await tick();
+    assert.equal(p.opened.length, 1);
+    // another note written meanwhile, and that one fails
+    await write('Eins', 'Zweiter', new Promise((ok) => { go = ok; }));
+    await tap();
+    await write('Zwei', 'Nicht verlieren', fails('network', 0));
+    go();
+    assert.deepEqual(await until('the text', shown), ['Zwei\n\nNicht verlieren']);
+    assert.equal(p.opened.length, 1);
+    p.byText('button', 'Verwerfen und wechseln', dlg()).click();
+    await until('opened', () => p.opened.length === 2);
+    // the note was gone before the tap: its text is shown once more, to be copied
+    await write('Eins', 'Schon weg', fails('not_found', 404));
+    await until('said', () => /nicht gespeichert/.test(textOf(p.doc.getElementById('na-toast'))));
+    await tap();
+    assert.deepEqual(await until('the text', shown), ['Eins\n\nSchon weg']);
+    p.byText('button', 'Hier bleiben', dlg()).click();
+    await tap();
+    await until('opened', () => p.opened.length === 3);
+  } finally { if (p) p.stop(); await h.close(); }
+});
+
+test('portal: a task changed just before is saved first; failed: this page stays, and the next tap goes', async () => {
+  const { source } = fakeMail();
+  const h = await withHost({ sources: sourcesWith(source) });
+  let p;
+  try {
+    const { task } = await h.ok(ANNA, 'POST', 'tasks', { title: 'Paket abholen', due: { date: '2026-11-08' } });
+    await h.push(MAIL, { upsert: [eventItem('ev:1', { title: 'Zahnarzt', due: '2026-11-08T16:30:00+01:00', end: '2026-11-08T17:15:00+01:00', eventId: 1 })] });
+    p = portal(h.host, ANNA);
+    const row = (t) => p.all().find((x) => /^na-item/.test(x.className) && textOf(x).includes(t));
+    const note = async () => (await h.ok(ANNA, 'GET', 'tasks/' + task.id)).task.note;
+    (await until('the task', () => row('Paket abholen'))).dispatchEvent({ type: 'click' });
+    const field = () => p.all().find((x) => x.localName === 'textarea' && x.getAttribute('aria-label') === 'Notiz');
+    for (const fails of [false, true]) {
+      const ta = await until('the field', field);
+      let go;
+      const gate = new Promise((ok, no) => { go = () => (fails ? no(Object.assign(new Error('network'), { code: 'network', status: 0 })) : ok()); });
+      p.net.before = (method, pth) => (method === 'PATCH' && /^tasks\//.test(pth) ? gate : null);
+      ta.value = fails ? 'Zweiter' : 'Abholnummer 7';
+      ta.dispatchEvent({ type: 'change', target: ta });
+      row('Zahnarzt').dispatchEvent({ type: 'click' });
+      await tick();
+      const n = p.opened.length;
+      go();
+      if (!fails) { await until('opened', () => p.opened.length === n + 1); assert.equal(await note(), 'Abholnummer 7'); continue; }
+      await tick();
+      await tick();
+      assert.deepEqual([p.opened.length, field().value], [n, 'Zweiter']);
+      row('Zahnarzt').dispatchEvent({ type: 'click' });
+      assert.equal(p.opened.length, n + 1);
+    }
+  } finally { if (p) p.stop(); await h.close(); }
 });
