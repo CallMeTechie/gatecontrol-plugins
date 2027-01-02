@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, drafts: {}, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -271,6 +271,7 @@
     // 1.1 pages of the menu's foot are part of „Einstellungen“ now
     if (view.kind === 'sources' || view.kind === 'import') view = { kind: 'settings' };
     closePop();
+    leaveEditor();
     S.view = view;
     S.detail = null;
     S.editing = false;
@@ -1330,21 +1331,26 @@
   // ── details ──────────────────────────────────────────────
 
   function openDetail(x) {
+    leaveEditor();
     S.detail = { uid: x.uid, type: x.type, id: x.id };
     S.editing = false;
     setPane('detail');
     renderMain();
     reloadDetail();
   }
-  function closeDetail() { S.detail = null; S.editing = false; setPane('list'); renderSide(); renderMain(); }
+  function closeDetail() { leaveEditor(); S.detail = null; S.editing = false; setPane('list'); renderSide(); renderMain(); }
   function reloadDetail() {
     var d = S.detail;
     if (!d) return renderSide();
+    // just left with something typed: shown again once that is saved (or kept as a draft)
+    if (d.type === 'note' && S.leaving[d.id]) return S.leaving[d.id].then(function () { if (S.detail === d) return reloadDetail(); });
     var p = d.type === 'task' ? api('GET', 'tasks/' + d.id) : d.type === 'source' ? api('GET', 'items/' + d.id) : api('GET', 'notes/' + d.id);
     return p.then(function (r) { S.detailData = r; renderSide(); }, function (e) { if (e.code === 'not_found') { S.detail = null; renderSide(); } else fail(e); });
   }
   function renderSide() {
     var side = document.getElementById('na-side');
+    // the note is being written: the editor stays as it is, whatever came in beside it (pinned, a file added, loaded again)
+    if (S.editing && S.editor && S.detail && S.detail.type === 'note' && S.detail.id === S.editor.id) return;
     clear(side);
     var wide = S.view.kind === 'settings';
     app().classList.toggle('no-side', wide);
@@ -2030,6 +2036,7 @@
     api('POST', 'notes', { notebookId: nb ? nb.id : null, area: S.area, title: '', body: '' }).then(function (r) { soon(); openNote(r.note.id, true); }, fail);
   }
   function openNote(id, edit) {
+    leaveEditor();
     S.detail = { uid: 'n:' + id, type: 'note', id: id };
     S.editing = !!edit;
     setPane('detail');
@@ -2037,6 +2044,7 @@
   }
   /** The text of a note, its toolbar, its check boxes (a line → a task), attachments, pin, colour, move. */
   function noteDetail(n) {
+    if (S.drafts[n.id]) S.editing = true; // typed here and not saved yet
     var card = h('div', { class: 'na-card' });
     card.appendChild(closeRow());
     var nb = notebookOf(n.notebookId);
@@ -2129,6 +2137,132 @@
     node.appendChild(tpl.content);
   }
 
+  /** `p`, or an error 'timeout' after `ms`: an answer that never comes holds nothing up. */
+  function within(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var t = setTimeout(function () { reject(codeErr('timeout')); }, ms);
+      p.then(function (x) { clearTimeout(t); resolve(x); }, function (e) { clearTimeout(t); reject(e); });
+    });
+  }
+  /**
+   * What is typed into the editor of note `n` → the server: one request at a time, always with the note's rev. A request that
+   * fails is made again by itself; where the answer was lost the note is looked at — our own text there is no conflict.
+   * read() → { title, body }; said(text) shows an error ('': none). `draft`: typed before and not saved (S.drafts).
+   */
+  function noteSaver(n, vaultNb, pt, draft, read, said) {
+    var rev = draft ? draft.rev : n.rev;
+    var unsure = draft ? draft.unsure : []; // sent, no answer: it may be there
+    var saved = draft ? draft.saved : raw({ title: pt.title || '', body: pt.body || '' });
+    var known = draft ? draft.known : kept({ title: pt.title || '', body: pt.body || '' });
+    var over = false;
+    var running = null;
+    var ready = null;   // { raw, body }: a Tresor note's text, encrypted in time for last()
+    var timer = null;
+    var sealer = null;
+    function raw(v) { return JSON.stringify([v.title, v.body]); }
+    // as the server keeps it (server/util.js line, text)
+    function kept(v) { return JSON.stringify([String(v.title || '').replace(/\s+/g, ' ').trim(), String(v.body || '').replace(/\r\n?/g, '\n')]); }
+    function seal(v) { return vaultNb ? sealVaultNote(vaultNb, n, v.title, v.body) : Promise.resolve({ title: v.title, body: v.body }); }
+    function there() {
+      return api('GET', 'notes/' + n.id).then(function (r) {
+        var x = r.note || r;
+        return (vaultNb ? decryptNote(vaultNb, x) : Promise.resolve({ title: x.title, body: x.body })).then(function (p) { return { rev: x.rev, text: kept(p) }; });
+      });
+    }
+    function send(v, sealed, again) {
+      return sealed.then(function (body) {
+        body.rev = rev;
+        return within(api('PATCH', 'notes/' + n.id, body), 30000);
+      }).then(function (r) { rev = (r.note || r).rev; saved = raw(v); known = kept(v); unsure = []; }, function (e) {
+        if (e && e.code === 'conflict' && !again) {
+          return there().then(function (x) {
+            // the text there is the one we know (only pinned, coloured, moved …), or our own whose answer was lost
+            if (x.text !== known && unsure.indexOf(x.text) < 0) throw e;
+            rev = x.rev;
+            return send(v, sealed, true);
+          }, function () { throw e; });
+        }
+        if (!e || e.code !== 'conflict') unsure.push(kept(v));
+        throw e;
+      });
+    }
+    function one(v, sealed) {
+      var p = send(v, sealed).then(function () { running = null; }, function (e) { running = null; throw e; });
+      running = p;
+      return p;
+    }
+    function free() { return running ? running.then(function () {}, function () {}).then(free) : Promise.resolve(); }
+    /** `all`: until nothing typed is left. */
+    function save(all) {
+      clearTimeout(timer);
+      return free().then(function () {
+        if (over) return null; // (cancelled while this one waited)
+        if (running) return save(all);
+        var v = read();
+        if (raw(v) === saved) return null;
+        return one(v, seal(v)).then(function () {
+          said('');
+          soon();
+          return all ? save(true) : null;
+        }, function (e) {
+          said(e && e.code === 'conflict' ? T('err.note_conflict') : errText(e));
+          // (not again by itself where a second try cannot end otherwise)
+          if (S.editor === self && !(e && ['conflict', 'not_found', 'forbidden', 'invalid', 'vault_locked'].indexOf(e.code) >= 0)) later(5000);
+          throw e;
+        });
+      });
+    }
+    function later(ms) { clearTimeout(timer); if (over) return; timer = setTimeout(function () { save(false).catch(function () {}); }, ms || 2500); }
+    var self = {
+      id: n.id,
+      save: save,
+      later: function () {
+        later();
+        if (!vaultNb) return;
+        clearTimeout(sealer);
+        sealer = setTimeout(function () {
+          var v = read();
+          seal(v).then(function (body) { ready = { raw: raw(v), body: body }; }, function () {});
+        }, 250);
+      },
+      /**
+       * The page may be gone in a moment (reloaded, closed): what is typed goes out at once, without waiting for an answer —
+       * not beside a request under way: which rev holds after it is not known, and a change of somebody else weighs more.
+       */
+      last: function () {
+        var v = read();
+        if (running || raw(v) === saved) return;
+        var at = rev;
+        var go = function (body) { return api('PATCH', 'notes/' + n.id, Object.assign({}, body, { rev: at })); };
+        unsure.push(kept(v));
+        (ready && ready.raw === raw(v) ? go(ready.body) : seal(v).then(go)).catch(function () {});
+        later(1000); // (the page stayed)
+      },
+      /** Cancelled: what is not sent yet is not wanted. */
+      drop: function () { over = true; clearTimeout(timer); return free(); },
+      /** The note is left: what is typed is sealed at once (a Tresor may lock now) and sent; not saved: said, and kept as a draft. */
+      leave: function () {
+        over = true;
+        clearTimeout(timer);
+        var v = read();
+        if (raw(v) === saved && !running) return;
+        var sealed = seal(v);
+        sealed.catch(function () {});
+        var locks = S.vault.locks;
+        var go = function () { return free().then(function () { return running ? go() : raw(v) === saved ? null : one(v, sealed); }); };
+        var p = go().then(soon, function (e) {
+          var open = !vaultNb || S.vault.locks === locks;
+          if (open) S.drafts[n.id] = { title: v.title, body: v.body, rev: rev, unsure: unsure, saved: saved, known: known, vault: !!vaultNb };
+          toast(T(open ? 'p.note_draft' : 'p.note_lost', { why: e && e.code === 'conflict' ? T('err.conflict') : errText(e) }), 'error');
+        }).then(function () { if (S.leaving[n.id] === p) delete S.leaving[n.id]; });
+        S.leaving[n.id] = p;
+      },
+    };
+    return self;
+  }
+  window.addEventListener('beforeunload', function () { if (S.editor) S.editor.last(); });
+  function leaveEditor() { var e = S.editor; S.editor = null; if (e) e.leave(); }
+
   function editNote(holder, n, pt, vaultNb) {
     var title = h('input', { class: 'dp-input', type: 'text', value: pt.title || '', attrs: { placeholder: T('p.title_field'), 'aria-label': T('p.title_field'), maxlength: '300' } });
     var ta = h('textarea', { class: 'dp-input na-editor', attrs: { 'aria-label': T('p.text'), placeholder: T('p.text_ph'), spellcheck: 'true' } });
@@ -2138,12 +2272,14 @@
       var sel = ta.value.slice(s, e) || ph || '';
       ta.setRangeText(before + sel + (after || ''), s, e, 'end');
       ta.focus();
+      saver.later();
     }
     function prefix(p) {
       var s = ta.selectionStart;
       var start = ta.value.lastIndexOf('\n', s - 1) + 1;
       ta.setRangeText(p, start, start, 'end');
       ta.focus();
+      saver.later();
     }
     var tools = h('div', { class: 'na-tools', role: 'toolbar', attrs: { 'aria-label': T('p.format') } }, [
       h('button', { type: 'button', text: 'H', title: T('f.heading'), on: { click: function () { prefix('## '); } } }),
@@ -2163,22 +2299,24 @@
       } } }),
     ]);
     var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
-    function save(close) {
-      var p = vaultNb ? saveVaultNote(vaultNb, n, title.value, ta.value) : api('PATCH', 'notes/' + n.id, { title: title.value, body: ta.value, rev: n.rev });
-      return p.then(function (r) {
-        if (close) { S.editing = false; reloadDetail(); } else if (r && r.note) n.rev = r.note.rev;
-        soon();
-      }, function (e) { errBox.textContent = e.code === 'conflict' ? T('err.note_conflict') : errText(e); });
+    var draft = S.drafts[n.id];
+    delete S.drafts[n.id];
+    if (draft) { title.value = draft.title; ta.value = draft.body; }
+    var saver = noteSaver(n, vaultNb, pt, draft, function () { return { title: title.value, body: ta.value }; }, function (text) { errBox.textContent = text; });
+    S.editor = saver;
+    if (draft) saver.later();
+    function finish() {
+      saver.save(true).then(function () { if (S.editor !== saver) return; S.editor = null; S.editing = false; reloadDetail(); }, function () {});
     }
-    var timer = null;
-    ta.addEventListener('input', function () { if (vaultNb) touchVault(); clearTimeout(timer); timer = setTimeout(function () { save(false); }, 2500); });
-    ta.addEventListener('keydown', function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); clearTimeout(timer); save(true); } });
+    var typed = function () { if (vaultNb) touchVault(); saver.later(); };
+    var keys = function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === 's') { ev.preventDefault(); finish(); } };
+    [title, ta].forEach(function (x) { x.addEventListener('input', typed); x.addEventListener('keydown', keys); });
     holder.appendChild(title);
     holder.appendChild(tools);
     holder.appendChild(ta);
     holder.appendChild(h('p', { class: 'dp-hint', text: T('p.md_hint') }));
     holder.appendChild(errBox);
-    holder.appendChild(h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), function () { clearTimeout(timer); S.editing = false; reloadDetail(); }), btn(T('p.done'), function () { clearTimeout(timer); save(true); }, { primary: true, icon: 'check' })]));
+    holder.appendChild(h('div', { class: 'dp-actions' }, [btn(T('p.cancel'), function () { S.editor = null; S.editing = false; title.disabled = ta.disabled = true; saver.drop().then(reloadDetail); }), btn(T('p.done'), finish, { primary: true, icon: 'check' })]));
     setTimeout(function () { (pt.title ? ta : title).focus(); }, 0);
   }
 
@@ -2269,6 +2407,8 @@
   var lockTimer = null;
   function touchVault() { clearTimeout(lockTimer); lockTimer = setTimeout(function () { lockAll(); }, 15 * 60000); }
   function lockAll() {
+    leaveEditor(); // (what was typed is encrypted before the keys go)
+    Object.keys(S.drafts).forEach(function (k) { if (S.drafts[k].vault) delete S.drafts[k]; });
     S.vault.locks++;
     S.vault.shut = true;
     S.vault.opened = {};
@@ -2475,9 +2615,12 @@
       return { titleCipher: x[0], cipher: VC.b64u(concatParts(x[1])), keyVersion: k.kv };
     });
   }
-  function saveVaultNote(nb, n, title, body) {
+  function sealVaultNote(nb, n, title, body) {
     var locks = S.vault.locks;
-    return encryptNote(nb, title, body).then(function (enc) { if (S.vault.locks === locks) S.vault.names['n' + n.id] = title || T('p.untitled'); return api('PATCH', 'notes/' + n.id, enc); });
+    return encryptNote(nb, title, body).then(function (enc) { if (S.vault.locks === locks) S.vault.names['n' + n.id] = title || T('p.untitled'); return enc; });
+  }
+  function saveVaultNote(nb, n, title, body) {
+    return sealVaultNote(nb, n, title, body).then(function (enc) { return api('PATCH', 'notes/' + n.id, enc); });
   }
   function decryptNote(nb, n) {
     var m = S.vault.keys[nb.vault.id];
@@ -2951,7 +3094,7 @@
       if (ev.type === 'vault' && ev.data && ev.data.event === 'approved') soon();
     });
   }
-  document.addEventListener('visibilitychange', function () { if (document.hidden) { /* keep */ } });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && S.editor) S.editor.save(false).catch(function () {}); /* another tab, the phone put away */ });
   window.addEventListener('pagehide', lockAll);
   PL.init({ h: h, T: T, icon: icon, btn: btn, ib: ib, clear: clear, api: api, fail: fail, toast: toast, dialog: dialog, closeDialog: closeDialog, state: function () { return S; }, rerender: function () { renderMain(); } });
   app().setAttribute('data-pane', 'list');
