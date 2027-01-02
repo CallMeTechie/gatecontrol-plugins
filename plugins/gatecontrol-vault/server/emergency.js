@@ -28,6 +28,8 @@ function view(ctx, e) {
     requestedAt: iso(e.requested_at),
     releaseAt: e.status === 'requested' ? iso(e.requested_at + e.wait_hours * HOUR) : null,
     grantedAt: iso(e.granted_at),
+    createdAt: iso(e.created_at),
+    sealedAt: iso(e.sealed_at), // null: from before 1.8.4, not known
   };
 }
 
@@ -66,14 +68,14 @@ async function put(ctx, body) {
     const cur = await store.one(gc, 'SELECT * FROM emergency WHERE grantor_id = ? AND grantee_id = ?', [viewer, grantee]);
     if (cur) {
       if (cur.status !== 'ready') throw fail('conflict');
-      await store.run(gc, 'UPDATE emergency SET wait_hours = ?, sealed_key = ? WHERE id = ?', [wait, sealed, cur.id]);
+      await store.run(gc, 'UPDATE emergency SET wait_hours = ?, sealed_key = ?, sealed_at = ? WHERE id = ?', [wait, sealed, now, cur.id]);
       id = cur.id;
     } else {
       const n = (await store.one(gc, 'SELECT COUNT(*) AS n FROM emergency WHERE grantor_id = ?', [viewer])).n;
       if (n >= LIMITS.perGrantor) throw fail('limit');
       id = newId();
-      await store.run(gc, `INSERT INTO emergency (id, grantor_id, grantee_id, wait_hours, sealed_key, status, created_at)
-        VALUES (?, ?, ?, ?, ?, 'ready', ?)`, [id, viewer, grantee, wait, sealed, now]);
+      await store.run(gc, `INSERT INTO emergency (id, grantor_id, grantee_id, wait_hours, sealed_key, status, created_at, sealed_at)
+        VALUES (?, ?, ?, ?, ?, 'ready', ?, ?)`, [id, viewer, grantee, wait, sealed, now, now]);
     }
     await store.event(gc, now, viewer, 'emergency.put');
   });

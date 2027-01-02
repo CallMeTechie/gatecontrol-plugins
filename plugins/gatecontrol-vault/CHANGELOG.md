@@ -2,6 +2,12 @@
 
 Passwort-Manager auf dem eigenen GateControl-Server – Ende-zu-Ende verschlüsselt.
 
+## 1.8.4
+
+Migration 006 (Spalte an `emergency`), keine neue Berechtigung.
+
+- **Vertrauenspersonen:** Der Server merkt sich, wann der Zugang für eine Vertrauensperson zuletzt erneuert wurde. Die Apps können das später anzeigen.
+
 ## 1.8.3
 
 - **Zugang wiederherstellen im Portal:** Neues Hauptpasswort und neuer Wiederherstellungsschlüssel gelten erst nach „Fertig“, und die Seite

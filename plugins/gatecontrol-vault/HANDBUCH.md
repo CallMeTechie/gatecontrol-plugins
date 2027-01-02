@@ -1,4 +1,4 @@
-<!-- version: 1.8.3 -->
+<!-- version: 1.8.4 -->
 # Vault
 
 ## Was das Plugin kann
@@ -152,6 +152,10 @@ Tags in Tresoren, die du nur sehen darfst, bleiben, wie sie sind – der Dialog 
 
 **Die WLAN-Karte auf dem Tablet zeigt ein altes Passwort.**
 Eine Freigabe ist eine Kopie. Nach einer Änderung am Eintrag bietet der Eintrag „Aktualisieren“ an.
+
+## Neu in 1.8.4
+
+- **Vertrauenspersonen:** Der Server merkt sich, wann der Zugang für eine Vertrauensperson zuletzt erneuert wurde. Die Apps können das später anzeigen.
 
 ## Neu in 1.8.3
 

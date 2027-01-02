@@ -458,7 +458,7 @@
     try { kdf = o.kdf || newKdf(o); } catch (e) { return Promise.reject(e); }
     return masterKey(newPassword, kdf, o).then(function (mk) {
       try {
-        // looked at after Argon2id: what is sealed is the key as it is now
+        // the key has to be this account's: one that is not must never be sealed
         if (!isUserKey(account, keys.userKey)) throw fail('key_mismatch');
         return { rev: account.rev, kdf: kdf, userKeyPw: wrapUserKey(mk, keys.userKey, AD.userKeyPw, o.nonce) };
       } finally {

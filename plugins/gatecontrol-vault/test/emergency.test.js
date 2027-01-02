@@ -25,8 +25,15 @@ test('naming a trusted person: someone with Vault, not oneself, sizes; renewing 
     assert.equal((await post({ granteeId: MARC.id, waitHours: 0, sealedKey: fake.sealed() })).json.code, 'invalid');
     assert.equal((await post({ granteeId: MARC.id, waitHours: 721, sealedKey: fake.sealed() })).json.code, 'invalid');
     assert.equal((await post({ granteeId: MARC.id, waitHours: 24, sealedKey: 'x' })).json.code, 'invalid');
+    assert.ok(e.createdAt);
+    assert.equal(e.sealedAt, e.createdAt);
+    c.clock.add(60000);
     const again = (await post({ granteeId: MARC.id, waitHours: 24, sealedKey: fake.sealed() })).json.emergency;
     assert.deepEqual([again.id, again.waitHours], [e.id, 24], 'renewed, not a second one');
+    assert.deepEqual([again.createdAt, Date.parse(again.sealedAt) - Date.parse(e.sealedAt)], [e.createdAt, 60000]);
+    // from before the column: not known
+    await host.gc.db.run('UPDATE emergency SET sealed_at = NULL');
+    assert.equal((await c.as(ANNA)('GET', 'emergency')).json.granted[0].sealedAt, null);
     assert.deepEqual((await c.as(ANNA)('GET', 'emergency')).json.granted.map((x) => x.id), [e.id]);
     assert.deepEqual((await c.as(MARC)('GET', 'emergency')).json.received.map((x) => x.id), [e.id]);
     assert.deepEqual((await c.as(LENA)('GET', 'emergency')).json, { ok: true, granted: [], received: [] });

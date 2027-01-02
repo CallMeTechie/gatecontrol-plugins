@@ -1,4 +1,4 @@
-<!-- version: 1.8.3 -->
+<!-- version: 1.8.4 -->
 # Vault
 
 ## What the plugin does
@@ -152,6 +152,10 @@ Tags in vaults you may only view stay as they are – the dialog names them. Who
 
 **The Wi-Fi card on the tablet shows an old password.**
 A share is a copy. After changing the entry, the entry offers to update the share.
+
+## New in 1.8.4
+
+- **Trusted people:** the server remembers when the access for a trusted person was last renewed. The apps can show that later.
 
 ## New in 1.8.3
 
