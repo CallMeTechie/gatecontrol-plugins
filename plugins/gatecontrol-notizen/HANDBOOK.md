@@ -1,5 +1,10 @@
-<!-- version: 1.9.5 -->
+<!-- version: 1.9.6 -->
 # Notes & Tasks
+
+## New in 1.9.6
+
+- While you write a note in the portal, nothing is lost on a bad connection any more. When you go to another note, it is saved first. If
+  that does not work, the page says so, and your text is still there the next time you open it.
 
 ## New in 1.9.5
 

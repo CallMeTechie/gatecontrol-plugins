@@ -1,0 +1,176 @@
+'use strict';
+
+// The editor of a note (ui/portal.js editNote): one request at a time, and whatever happens to one — slow, failed, its answer
+// lost — what was typed is saved by the next one; closing the note saves too. A plain note and one of a Tresor notebook.
+
+const { describe, test } = require('node:test');
+const assert = require('node:assert/strict');
+const ui = require('../server/ui');
+const VC = require('../ui/vaultcrypto');
+const { withHost, ANNA } = require('./helpers');
+const { createWindow } = require('./fake-dom');
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, fn, n = 800) {
+  for (let i = 0; i < n; i++) { const v = await fn(); if (v) return v; await pause(3); }
+  throw new Error('timed out waiting for ' + what);
+}
+const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join(''));
+const join = (parts) => Buffer.concat(parts.map((x) => Buffer.from(x)));
+
+/** The page with two notes, `vault`: in a Tresor notebook. The waits of the editor are short here (2.5 s → 25 ms, 30 s → 300 ms). */
+async function page(vault, fn) {
+  const h = await withHost();
+  let f;
+  try {
+    const kp = await VC.generateDeviceKey();
+    const raw = await VC.exportPublic(kp.publicKey);
+    const id = VC.newVaultId();
+    const tk = VC.newVaultKey();
+    const keys = new Map([[1, tk]]);
+    let make = (title, body) => h.ok(ANNA, 'POST', 'notes', { title, body, area: 'private' }).then((r) => r.note);
+    let read = (n) => h.ok(ANNA, 'GET', 'notes/' + n.id).then((r) => ({ title: r.note.title, body: r.note.body }));
+    let write = (n, title, body) => h.ok(ANNA, 'PATCH', 'notes/' + n.id, { title, body });
+    if (vault) {
+      const rec = VC.newRecoveryKey();
+      const rk = await VC.recoveryKeyPair(rec.key);
+      const made = await h.ok(ANNA, 'POST', 'vaults', { id, area: 'private', nameCipher: await VC.encryptName(tk, id, 1, 'Privates'), recoveryPub: VC.b64u(rk.publicRaw), recoveryAuth: await VC.recoveryAuth(rec.key),
+        recoveryWrap: await VC.wrapKey(tk, rk.publicRaw, id, 1), device: { publicKey: VC.b64u(raw), name: 'Browser', platform: 'web' }, wrap: await VC.wrapKey(tk, raw, id, 1) });
+      const seal = async (title, body) => ({ titleCipher: await VC.encryptName(tk, id, 1, title), cipher: VC.b64u(join(await VC.encryptContent(tk, id, 1, Buffer.from(body)))), keyVersion: 1 });
+      make = async (title, body) => (await h.ok(ANNA, 'POST', 'notes', { notebookId: made.notebook.id, ...(await seal(title, body)) })).note;
+      write = async (n, title, body) => h.ok(ANNA, 'PATCH', 'notes/' + n.id, await seal(title, body));
+      read = async (n) => {
+        const { note } = await h.ok(ANNA, 'GET', 'notes/' + n.id);
+        const b = Buffer.from(note.cipher, 'base64url');
+        return { title: await VC.decryptName(keys, id, note.titleCipher), body: join(await VC.decryptContent(keys, id, async (x, y) => new Uint8Array(b.subarray(x, y + 1)), b.length)).toString() };
+      };
+    }
+    const note = await make('Eins', 'Anfang');
+    await make('Zwei', 'Andere');
+    const net = { how: null, patches: 0, busy: 0, most: 0 };
+    f = createWindow(ui.render({ view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true } }), {
+      async call(method, p, body) {
+        const [pth, qs] = String(p).split('?');
+        const patch = method === 'PATCH' && /^notes\//.test(pth);
+        const how = patch ? net.how : null;
+        if (patch) { net.patches++; net.busy++; net.most = Math.max(net.most, net.busy); }
+        try {
+          if (how) await how('before');
+          const r = await h.host.request({ method, path: pth, body: body === undefined ? null : body, query: Object.fromEntries(new URLSearchParams(qs || '')), user: { ...ANNA, portal: true, loggedIn: true }, lang: 'de' });
+          if (how) await how('after');
+          if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
+          return r.json;
+        } finally { if (patch) net.busy--; }
+      },
+      on() {}, upload: async () => ({ mediaId: 'x' }),
+      keys: { get: async () => ({ privateKey: kp.privateKey, publicKey: kp.publicKey }), put: async () => true },
+    });
+    f.window.navigator = { userAgent: 'test' };
+    f.window.Uint8Array = Uint8Array;
+    f.window.document.createElement('template');
+    const st = f.window.setTimeout;
+    f.window.setTimeout = (g, ms, ...z) => st(g, ms >= 1000 && ms < 60000 ? ms / 100 : ms, ...z);
+    f.run();
+    const all = () => f.document.body.all();
+    const button = (re) => all().filter((x) => x.localName === 'button' && re.test(textOf(x).trim())).pop() || null;
+    const card = (title) => all().find((x) => (x.className || '').split(' ')[0] === 'na-nc' && textOf(x).startsWith(title));
+    (await until('the menu', () => button(vault ? /^(Tresor|Privates)\d*$/ : /^Alle Notizen\d*$/))).click();
+    const ta = () => all().find((x) => x.localName === 'textarea' && (x.className || '').includes('na-editor'));
+    const title = () => ta().parentNode.all().find((x) => x.localName === 'input');
+    const edit = async () => {
+      (await until('the note', () => card('Eins') || card('Neuer Titel'))).click();
+      (await until('the tools', () => button(/^Bearbeiten$/))).click();
+      await until('the editor', ta);
+    };
+    await edit();
+    const type = (node, v) => { node.value = v; node.dispatchEvent({ type: 'input', target: node }); };
+    const has = (body, t2) => until(`"${body}"${t2 ? ` / "${t2}"` : ''} saved`, async () => { const x = await read(note); return x.body === body && (!t2 || x.title === t2); });
+    await fn({ net, ta, title, type, has, read: () => read(note), write: (t2, b) => write(note, t2, b), button, card, edit, all });
+  } finally { if (f) f.stop(); await h.close(); }
+}
+const gone = () => Object.assign(new Error('network'), { code: 'network', status: 0 });
+const said = (all, re) => all().some((x) => x.childNodes && x.childNodes.length === 1 && re.test(textOf(x)));
+
+for (const vault of [false, true]) {
+  describe(vault ? 'editor: a note of a Tresor notebook' : 'editor: a plain note', () => {
+    test('typed on while a slow request is under way: one request at a time, the last text is there', () => page(vault, async ({ net, ta, type, has }) => {
+      let wait = 150;
+      net.how = async (when) => { if (when === 'before') { const ms = wait; wait = 0; await pause(ms); } };
+      type(ta(), 'A');
+      await until('sent', () => net.patches === 1);
+      type(ta(), 'AB');
+      await pause(300);
+      await has('AB');
+      assert.equal(net.most, 1);
+    }));
+
+    test('the request fails: saved without typing on', () => page(vault, async ({ net, ta, type, has }) => {
+      let n = 0;
+      net.how = async (when) => { if (when === 'before' && n++ < 2) throw gone(); };
+      type(ta(), 'Nach dem Fehler');
+      await has('Nach dem Fehler');
+    }));
+
+    test('the answer is lost: what comes after is saved; a change of somebody else is not overwritten', () => page(vault, async ({ net, ta, type, has, write, read, all }) => {
+      let n = 0;
+      net.how = async (when) => { if (when === 'after' && n++ < 1) throw gone(); };
+      type(ta(), 'Erster Stand');
+      await until('sent', () => net.patches === 1);
+      await pause(15);
+      type(ta(), 'Zweiter Stand');
+      await has('Zweiter Stand');
+      await pause(60);
+      await write('Eins', 'Vom Handy');
+      type(ta(), 'Dritter Stand');
+      await until('said', () => said(all, /inzwischen/));
+      assert.equal((await read()).body, 'Vom Handy');
+    }));
+
+    test('no answer ever comes: the next request goes out', () => page(vault, async ({ net, ta, type, has }) => {
+      let n = 0;
+      net.how = async (when) => { if (when === 'before' && n++ < 1) await new Promise(() => {}); };
+      type(ta(), 'Hängt');
+      await until('sent', () => net.patches === 1);
+      type(ta(), 'Hängt nicht');
+      await has('Hängt nicht');
+    }));
+
+    test('another note opened during a request: title and text are saved', () => page(vault, async ({ net, ta, title, type, has, card }) => {
+      net.how = async (when) => { if (when === 'before') await pause(40); };
+      type(title(), 'Neuer Titel');
+      type(ta(), 'Unterwegs');
+      await until('sent', () => net.patches === 1);
+      type(ta(), 'Unterwegs und weiter');
+      card('Zwei').click();
+      await has('Unterwegs und weiter', 'Neuer Titel');
+    }));
+
+    test('only the title typed, then another note opened: saved', () => page(vault, async ({ title, type, has, card }) => {
+      type(title(), 'Nur der Titel');
+      card('Zwei').click();
+      await has('Anfang', 'Nur der Titel');
+    }));
+
+    test('closed and the request fails: said, and the text is there again', () => page(vault, async ({ net, ta, type, has, card, all }) => {
+      net.how = async () => { throw gone(); };
+      type(ta(), 'Nicht verloren');
+      card('Zwei').click();
+      await until('said', () => said(all, /nicht gespeichert/));
+      net.how = null;
+      card('Eins').click();
+      await until('the editor', ta);
+      assert.equal(ta().value, 'Nicht verloren');
+      await has('Nicht verloren');
+    }));
+
+    test('"Fertig" during a request: closed with the last text', () => page(vault, async ({ net, ta, type, has, button }) => {
+      net.how = async (when) => { if (when === 'before') await pause(60); };
+      type(ta(), 'Fast');
+      await until('sent', () => net.patches === 1);
+      type(ta(), 'Fertig getippt');
+      button(/^Fertig$/).click();
+      await until('closed', () => !ta());
+      await has('Fertig getippt');
+    }));
+  });
+}

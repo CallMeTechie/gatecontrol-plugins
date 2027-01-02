@@ -1,5 +1,10 @@
-<!-- version: 1.9.5 -->
+<!-- version: 1.9.6 -->
 # Notizen & Aufgaben
+
+## Neu in 1.9.6
+
+- Beim Schreiben einer Notiz im Portal geht bei schlechter Verbindung nichts mehr verloren. Wechselst du zu einer anderen Notiz, wird
+  vorher gespeichert. Klappt das nicht, sagt die Seite es, und dein Text ist beim nächsten Öffnen noch da.
 
 ## Neu in 1.9.5
 

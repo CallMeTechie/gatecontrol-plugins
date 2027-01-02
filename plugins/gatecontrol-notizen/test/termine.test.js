@@ -25,7 +25,7 @@ const sec = (v, id) => v.sections.find((s) => s.id === id).items;
 const titles = (v, id) => sec(v, id).map((x) => x.title);
 
 test('plugin.json: calendar_list of Mail is the one new permission; the feature flag', async () => {
-  assert.equal(manifest.version, '1.9.5');
+  assert.equal(manifest.version, '1.9.6');
   for (const s of ['calendar_list', 'calendar_add', 'calendar_update', 'calendar_delete', 'todo_items']) assert.ok(manifest.permissions.services.includes(`${MAIL}:${s}`), s);
   const h = await withHost({});
   try { assert.ok((await h.ok(ANNA, 'GET', 'me')).features.includes('calendarEvents')); } finally { await h.close(); }
