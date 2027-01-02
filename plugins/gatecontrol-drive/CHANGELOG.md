@@ -2,6 +2,12 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.37.8
+
+- **Tresore im Portal: Sperren mitten in einer Arbeit:** Hochladen, Freigeben und neue Schlüssel arbeiten jetzt mit einer
+  eigenen Kopie des Tresorschlüssels. Wird währenddessen gesperrt, wird Begonnenes richtig fertig oder gar nicht gesendet.
+  Umschläge für dieses Gerät und den Wiederherstellungsschlüssel werden vor dem Senden geprüft.
+
 ## 1.37.7
 
 - **Neuer Schlüssel eines Tresors im Portal nur nach Vergleich:** Vorher zeigt die Seite jedes andere freigegebene Gerät mit seiner
