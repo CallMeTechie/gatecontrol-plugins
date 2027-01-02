@@ -1,4 +1,4 @@
-<!-- version: 1.26.0 -->
+<!-- version: 1.26.1 -->
 # Mail
 
 ## Was das Plugin kann
@@ -111,6 +111,10 @@ Liegen die Anhänge auf einem Speicherziel, das nicht erreichbar ist, versucht M
 
 **Frei/Gebucht zeigt „unbekannt“.**
 Die Person hat Frei/Gebucht abgeschaltet oder ist nicht in GateControl. Kolleginnen in Microsoft 365 erscheinen über dein Microsoft-Konto.
+
+## Neu in 1.26.1
+
+- **Ein leerer Entwurf bleibt**, wenn du inzwischen auf einem anderen Gerät weitergeschrieben hast. Du findest ihn unter „Entwürfe“.
 
 ## Neu in 1.26.0
 

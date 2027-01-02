@@ -323,6 +323,46 @@ test('1.26.0 a mail begun is a draft by itself: closed it is kept and listed, op
   } finally { p.stop(); }
 }));
 
+test('1.26.1 emptied here and written on elsewhere: closed the draft stays; unchanged it goes', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const p = portal(host);
+  const list = async () => (await anna('GET', 'drafts')).json.items;
+  const field = (n) => p.all(p.dlg()).filter((x) => x.localName === 'input' && x.type === 'text')[n];
+  const type = (x, v) => { x.value = v; x.dispatchEvent({ type: 'input' }); };
+  const escape = () => p.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  const settle = async () => { for (let i = 0; i < 30; i++) await tick(); };
+  // begun here, saved, then emptied again (saved too)
+  const emptied = async () => {
+    click(p.button('Neue Mail'));
+    type(await until('the subject', () => field(3)), 'Kurz');
+    let d = null;
+    escape();
+    await until('saved', async () => { d = (await list()).find((x) => x.subject === 'Kurz'); return d; });
+    await settle();
+    click(await until('the draft', () => p.all().find((x) => x.className === 'mp-att-tx mp-draft-open' && /Kurz/.test(textOf(x)))));
+    type(await until('the subject again', () => (field(3) && field(3).value === 'Kurz' ? field(3) : null)), '');
+    return d;
+  };
+  try {
+    click(await until('the button', () => p.button('Neue Mail')));
+    type(await until('the subject', () => field(3)), 'Anlass');
+    escape();
+    await until('saved', async () => (await list()).length === 1);
+    await settle();
+    click(await until('the menu', () => p.all().find((x) => x.localName === 'button' && /^Entwürfe/.test(textOf(x)))));
+    const d = await emptied();
+    await anna('PUT', 'drafts/' + d.id, { subject: 'Vom Handy' });
+    escape();
+    await settle();
+    assert.deepEqual((await list()).map((x) => x.subject).sort(), ['Anlass', 'Vom Handy']);
+    const e = await emptied();
+    escape();
+    await until('gone', async () => (await anna('GET', 'drafts/' + e.id)).status === 404);
+    assert.deepEqual((await list()).map((x) => x.subject).sort(), ['Anlass', 'Vom Handy']);
+  } finally { p.stop(); }
+}));
+
 test('1.26.0 answers that are lost: what is thrown away is gone also then, and a mail that went out is said to have', () => withMail({ gatecontrol: '1.219.0' }, async (host, c) => {
   await c.addGmx(ANNA);
   const anna = c.as(ANNA);

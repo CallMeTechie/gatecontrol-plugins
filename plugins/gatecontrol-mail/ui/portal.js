@@ -1568,10 +1568,17 @@
     var over = openDrafts.length > 0;
     openDrafts.push(saver);
     var done = false;
-    /** The draft there is, or may be (its answer was lost), is deleted → false when that did not work. */
-    var forget = function (x) {
-      var id = x.id ? Promise.resolve(x.id) : x.maybe ? api('POST', 'drafts', { clientKey: x.maybe }).then(function (r) { return r.draft.id; }) : Promise.resolve(null);
-      return id.then(function (n) { return n ? api('DELETE', 'drafts/' + n) : null; }).then(loadDrafts, function (e) { if (e.code !== 'not_found') toast(T('p.draft_not_deleted'), 'error'); });
+    /**
+     * The draft there is, or may be (its answer was lost), is deleted. One that was changed elsewhere meanwhile stays; asked: the person
+     * wanted it gone, and is told.
+     */
+    var forget = function (x, asked) {
+      var del = function (d) { return api('DELETE', 'drafts/' + d.id, undefined, { rev: d.rev }); };
+      var mine = function (d) { if (!saver.ours(d)) throw codeErr('conflict'); return del(d); };
+      // (a save whose answer was lost: the rev here is an older one)
+      return (x.id ? del(x).catch(function (e) { if (e.code === 'conflict' && e.extra && e.extra.draft) return mine(e.extra.draft); throw e; })
+        : api('POST', 'drafts', { clientKey: x.maybe }).then(function (r) { return mine(r.draft); }))
+        .catch(function (e) { if (e.code !== 'not_found' && (asked || e.code !== 'conflict')) toast(T('p.draft_not_deleted'), 'error'); }).then(loadDrafts);
     };
     var ended = function () {
       done = true;
@@ -1622,7 +1629,7 @@
     var discard = function () {
       var go = function () {
         ended();
-        saver.drop().then(function (x) { if (x.id || x.maybe) return forget(x); });
+        saver.drop().then(function (x) { if (x.id || x.maybe) return forget(x, true); });
       };
       if (!saver.touched() && fresh) go(); else ask(T('p.discard_draft'), T('p.discard_q'), go);
     };

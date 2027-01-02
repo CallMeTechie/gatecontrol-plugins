@@ -189,6 +189,20 @@ test('1.26.0 two places with the same draft: a change on an older state is a con
   for (const b of [{ rev: 'x' }, { saveKey: 'kurz' }, { saveKey: 5 }]) assert.equal((await anna('PUT', 'drafts/' + d.id, b)).status, b.rev ? 409 : 409, 'waits in the outbox');
 }));
 
+test('1.26.1 deleted in the state the app knows: one changed since stays; without rev as before', () => withMail({}, async (host, c) => {
+  await c.addGmx(ANNA);
+  const anna = c.as(ANNA);
+  const d = (await anna('POST', 'drafts', { subject: 'Eins' })).json.draft;
+  await anna('PUT', 'drafts/' + d.id, { subject: 'Vom Handy' });
+  const late = await anna('DELETE', 'drafts/' + d.id, null, { rev: '1' });
+  assert.deepEqual([late.status, late.json.error.code, late.json.error.draft.subject], [409, 'conflict', 'Vom Handy']);
+  assert.equal((await anna('DELETE', 'drafts/' + d.id, null, { rev: 'x' })).json.error.code, 'invalid');
+  assert.equal((await anna('DELETE', 'drafts/' + d.id, null, { rev: '2' })).status, 200);
+  assert.equal((await anna('GET', 'drafts/' + d.id)).status, 404);
+  const e = (await anna('POST', 'drafts', { subject: 'Alte App' })).json.draft;
+  assert.equal((await anna('DELETE', 'drafts/' + e.id)).status, 200);
+}));
+
 test('1.26.0 an answer: listed once somebody wrote in it, its tie to the mail stays; a refused attachment keeps the text and says the rev', () => withMail({}, async (host, c) => {
   c.mail.login('anna@gmx.de', 'geheim-123');
   c.mail.mail('anna@gmx.de', 'INBOX', { from: { name: 'Tim', address: 'tim@example.com' }, subject: 'Frage', text: 'Geht das?', messageId: '<frage@example.com>' });

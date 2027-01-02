@@ -443,9 +443,14 @@ async function drop(gc, id) {
   await store.run(gc, 'DELETE FROM drafts WHERE id = ?', [id]);
 }
 
-function remove(gc, ctx, id) { return inTurn('d' + Number(id), () => removeNow(gc, ctx, id)); }
-async function removeNow(gc, ctx, id) {
+/** DELETE drafts/<id>?rev= — since 1.26.1 with `rev`: only as the app knows it, one changed since stays (409 conflict { draft }). */
+function remove(gc, ctx, id, rev) { return inTurn('d' + Number(id), () => removeNow(gc, ctx, id, rev)); }
+async function removeNow(gc, ctx, id, rev) {
   const d = await own(gc, ctx.userId, id);
+  if (rev != null && rev !== '') {
+    if (!posInt(rev)) throw fail('invalid', { field: 'rev' });
+    if (posInt(rev) !== d.rev) throw await changed(gc, ctx, d.id);
+  }
   await store.run(gc, "DELETE FROM outbox WHERE draft_id = ? AND state IN ('waiting', 'failed')", [d.id]);
   await drop(gc, d.id);
   return { ok: true };
