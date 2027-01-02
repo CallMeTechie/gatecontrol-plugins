@@ -335,6 +335,7 @@ test('portal: a lock closes the windows of the vaults, and what was typed in the
       // a new recovery key stays while it is copied down
       const shown = () => dlg().querySelectorAll('p').find((p) => p.className === 'dp-recovery');
       const text = textOf(await until('the recovery key', shown));
+      let text2 = text;
       c.clock.add(20 * MIN);
       $('dp-main').click();
       assert.equal(textOf(shown()), text);
@@ -364,6 +365,44 @@ test('portal: a lock closes the windows of the vaults, and what was typed in the
       w.window.dispatch('pagehide');
       await settle();
       gone('not asked after a lock');
+      // a new recovery key shown, and closed in whatever way: the new key made for it is overwritten, nothing was sent
+      const wvc = w.window.DriveVaultCrypto;
+      const { newVaultKey } = wvc;
+      const made = [];
+      wvc.newVaultKey = () => { const k = newVaultKey(); made.push(k); return k; };
+      const escape = () => w.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+      for (const close of [escape, () => click(dlg(), 'Abbrechen'), () => w.window.dispatch('pagehide')]) {
+        await ask();
+        await until('the question', () => byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen'));
+        byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen').click();
+        click(dlg(), 'Erzeugen');
+        await until('the new recovery key', shown);
+        assert.ok(made.at(-1).some((x) => x));
+        close();
+        await settle();
+        gone('the new recovery key');
+        assert.ok(made.at(-1).every((x) => x === 0), 'overwritten');
+      }
+      assert.deepEqual([made.length, (await a('GET', 'vaults')).json.vaults[0].keyVersion], [3, 1]);
+      // closed while it is being sent: the answer still finds the real key
+      await ask();
+      await until('the question', () => byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen'));
+      byText(dlg(), 'button', 'Neuen Wiederherstellungsschlüssel erzeugen').click();
+      click(dlg(), 'Erzeugen');
+      await until('the new recovery key', shown);
+      text2 = textOf(shown());
+      tickBox(inputs().find((i) => i.type === 'checkbox'));
+      const { call } = w.window.GC;
+      let ends = null;
+      w.window.GC.call = async (m, ...x) => { const r = await call(m, ...x); if (/rotate$/.test(x[0])) await new Promise((ok) => { ends = ok; }); return r; };
+      click(dlg(), 'Weiter');
+      await until('sent', () => ends);
+      escape();
+      await settle();
+      assert.ok(made.at(-1).some((x) => x), 'still needed');
+      ends();
+      await until('the new key', () => textOf($('dp-toast')).includes('Der neue Schlüssel gilt jetzt'));
+      assert.ok(made.at(-1).some((x) => x));
       // opened with the recovery key: stays while it is fetched from another tab, not without end
       keys.clear();
       w.stop();
@@ -376,10 +415,10 @@ test('portal: a lock closes the windows of the vaults, and what was typed in the
         await until('the lock screen', () => byText($2('dp-main'), 'span', 'Mit Wiederherstellungsschlüssel öffnen'));
         click($2('dp-main'), 'Mit Wiederherstellungsschlüssel öffnen');
         const field = await until('the field', () => $2('dp-dialog').querySelector('textarea'));
-        field.value = text;
+        field.value = text2;
         w2.document.visibilityState = 'hidden';
         w2.document.dispatchEvent({ type: 'visibilitychange' });
-        assert.equal(field.value, text);
+        assert.equal(field.value, text2);
         c.clock.add(3 * MIN + 1000);
         $2('dp-main').click();
         assert.deepEqual([$2('dp-dialog').hidden, field.value], [true, '']);

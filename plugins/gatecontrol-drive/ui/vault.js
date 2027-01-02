@@ -792,6 +792,7 @@
       var next = v.keyVersion + 1;
       var tk = VC.newVaultKey();
       var rec = o.rec;
+      var used = false; // `tk` is with the keys here (or overwritten): not ended without it
       // the keys of now, copied before anything waits: a lock overwrites those in memory
       var held = new Map();
       // (the older ones only for a new recovery key)
@@ -810,10 +811,11 @@
             return wrapAll(all, x[0].publicRaw, v.id, x[0].privateKey).then(function (rw) { return { keyVersion: next, wraps: wraps, recovery: { pub: VC.b64u(x[0].publicRaw), auth: x[1], wraps: rw } }; });
           });
         });
-      }).then(function (body) { dropHeld(); return body; }, function (e) { dropHeld(); throw e; }).then(function (body) {
+      }).then(function (body) { dropHeld(); if (rec) VC.wipe(rec.key); return body; }, function (e) { dropHeld(); if (rec) VC.wipe(rec.key); throw e; }).then(function (body) {
         var send = function () {
           return U.api('POST', 'vaults/' + encodeURIComponent(v.id) + '/rotate', body).then(function (r) {
             var now = st.keys.get(v.id);
+            used = true;
             if (now === m) m.set(next, tk);
             else {
               VC.wipe(tk);
@@ -828,6 +830,7 @@
         if (!rec) return send();
         return showRecovery(rec.text, T('p.v.rotate_recovery_text'), send);
       }).catch(function (e) {
+        if (!used) VC.wipe(tk);
         if (e && e.code === 'conflict' && e.extra && e.extra.reason === 'recovery_required') { rotate(v, true); return; }
         if (e && e.code === 'conflict' && e.extra && e.extra.devices) { loadVaults().then(function () { rotate(st.vaults.get(v.id) || v, !!rec); }); return; }
         if (e && e.code === 'cancelled') return;
@@ -837,31 +840,35 @@
 
     // ── a new vault ────────────────────────────────────────
 
-    /** Show a recovery key once: copy, save as text, "kept" → then(onKept). */
+    /**
+     * Show a recovery key once: copy, save as text, "kept" → then(onKept). Closed in whatever way before: rejected, 'cancelled' — while
+     * onKept is under way only after its answer (what it uses is still needed).
+     */
     function showRecovery(text, hint, onKept) {
       return new Promise(function (resolve, reject) {
         var kept = h('input', { type: 'checkbox' });
+        var sending = false;
+        var closed = false;
         var errBox = h('p', { class: 'dp-err', attrs: { role: 'alert' } });
         var go = h('button', { type: 'button', class: 'dp-btn dp-btn-primary', disabled: true, on: { click: function () {
           go.disabled = true;
           if (shownWin()) st.win.stay = []; // (from now on it may count)
-          Promise.resolve(onKept()).then(function (x) { U.closeDialog(); resolve(x); }, function (e) { go.disabled = false; errBox.textContent = U.errText(e); });
+          sending = true;
+          Promise.resolve(onKept()).then(function (x) { sending = false; resolve(x); if (!closed) U.closeDialog(); }, function (e) { sending = false; if (closed) { reject(e); return; } go.disabled = false; errBox.textContent = U.errText(e); });
         } } }, h('span', { text: T('p.v.recovery_done') }));
         kept.addEventListener('change', function () { go.disabled = !kept.checked; });
         var save = function () {
           if (!window.GC || typeof window.GC.saveFile !== 'function') { U.copyText(text); return; }
           window.GC.saveFile(new Blob([T('p.v.recovery_file', { key: text }) + '\n'], { type: 'text/plain' }), T('p.v.recovery_filename')).catch(function () { U.copyText(text); });
         };
-        var box = dlg(T('p.v.recovery_title'), [
+        dlg(T('p.v.recovery_title'), [
           h('p', { class: 'dp-hint', text: hint }),
           h('p', { class: 'dp-recovery', text: text }),
           h('div', { class: 'dp-actions' }, [U.btn(T('p.v.copy'), function () { U.copyText(text); }, { icon: 'copy' }), U.btn(T('p.v.save'), save, { icon: 'download' })]),
           h('label', { class: 'dp-check' }, [kept, h('span', { text: T('p.v.recovery_kept') })]),
           errBox,
-          h('div', { class: 'dp-actions' }, [U.btn(T('p.cancel'), function () { U.closeDialog(); reject(err('cancelled')); }), go]),
-        ], { wide: true, stay: ['hidden', 'idle'] });
-        var x = box.querySelector('.dp-ib');
-        if (x) x.addEventListener('click', function () { reject(err('cancelled')); });
+          h('div', { class: 'dp-actions' }, [U.btn(T('p.cancel'), U.closeDialog), go]),
+        ], { wide: true, stay: ['hidden', 'idle'], onClose: function () { closed = true; if (!sending) reject(err('cancelled')); } });
       });
     }
 
@@ -913,6 +920,7 @@
           return Promise.all([VC.encryptName(tk, id, 1, name), VC.wrapKey(tk, kp.publicRaw, id, 1), VC.wrapKey(tk, d.publicRaw, id, 1), VC.recoveryAuth(rec.key)]).then(function (x) {
             return VC.checkWrap(x[1], tk, kp.privateKey, kp.publicRaw, id, 1).then(function () { return VC.checkWrap(x[2], tk, d.privateKey, d.publicRaw, id, 1); }).then(function () { return x; });
           }).then(function (x) {
+            VC.wipe(rec.key);
             return { id: id, tk: tk, rec: rec, body: { id: id, parentId: target.rootId, nameCipher: x[0], recoveryPub: VC.b64u(kp.publicRaw), recoveryAuth: x[3], recoveryWrap: x[1],
               device: { publicKey: VC.b64u(d.publicRaw), name: deviceName(), platform: 'web' }, wrap: x[2] } };
           });
@@ -924,6 +932,7 @@
           showRecovery(plan.rec.text, T('p.v.recovery_text'), function () {
             var epoch = st.epoch;
             return U.api('POST', 'vaults', plan.body).then(function (r) {
+              plan.used = true;
               st.state.set(plan.id, 'approved');
               st.vaults.set(plan.id, r.vault);
               // locked while it was made: there, but closed
@@ -935,7 +944,7 @@
               U.toast(T('p.v.created', { name: name }));
               U.renderNav();
             });
-          }).catch(function () { /* cancelled: nothing was made */ });
+          }).catch(function () { if (!plan.used) VC.wipe(plan.tk); /* cancelled: nothing was made */ });
         }, 0);
       });
     }
