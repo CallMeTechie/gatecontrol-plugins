@@ -1,4 +1,4 @@
-<!-- version: 1.16.1 -->
+<!-- version: 1.17.0 -->
 # Fernzugriff – Handbuch
 
 ## Was das Plugin kann {#was-das-plugin-kann}
@@ -243,6 +243,16 @@ Die Server-Adresse kommt aus `GC_BASE_URL` von GateControl. Hängt es: Nach 2 Mi
 
 Ein Linux-Rechner – mit oder ohne Desktop (Debian, Ubuntu, Raspberry Pi OS, CachyOS) – meldet sich über den Dienst **gatecontrol-agent** an (eigenes Paket, Repository `gatecontrol-linux-agent`). Im Portal steht im Tab Fernzugriff unter **„Linux-Gerät einrichten“** dieselbe Anleitung.
 
+**Am einfachsten mit einer Zeile** am Linux-Rechner, mit der Adresse deines GateControl:
+
+```
+wget -qO- https://gate.example.org/agent.sh | sh
+```
+
+Sie installiert alles und zeigt einen Code und einen QR-Code. Ein Administrator bestätigt ihn in GateControl. Auf einem Rechner, der schon verbunden ist, aktualisiert dieselbe Zeile nur den Agent ([Aktualisieren](#agent-update)).
+
+**Von Hand, in einzelnen Schritten:**
+
 1. Paket installieren – die neueste Version von der Seite [Releases](https://github.com/CallMeTechie/gatecontrol-linux-agent/releases) (dort auch ältere Versionen und `SHA256SUMS`):
    - Debian, Ubuntu, Raspberry Pi OS: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_amd64.deb && sudo apt install ./gatecontrol-agent_amd64.deb` – statt `amd64` je nach Rechner `arm64` oder `armhf` (`dpkg --print-architecture` nennt sie).
    - CachyOS, Arch: `curl -LO https://github.com/CallMeTechie/gatecontrol-linux-agent/releases/latest/download/gatecontrol-agent_x86_64.pkg.tar.zst && sudo pacman -U gatecontrol-agent_x86_64.pkg.tar.zst` (ARM: `aarch64`).
@@ -256,6 +266,18 @@ Ein Linux-Rechner – mit oder ohne Desktop (Debian, Ubuntu, Raspberry Pi OS, Ca
 - **Geräte ohne Bildschirm, an denen niemand sitzt:** Mit `sudo gatecontrol-agent confirm code` genügt der Code – wer ihn hat, verbindet sich ohne Rückfrage. Das ist eine bewusste Einstellung (die CLI warnt); zurück mit `confirm ask`.
 - **Helfen:** Im Portal **„Code eingeben“**, bei einem Gerät mit SSH und Desktop die **Verbindung** wählen (SSH oder Desktop).
 - Unter Geräte (Admin) steht ein Linux-Gerät mit „Linux“, dem Konto, tmux, dem Desktop und dem angehefteten Host-Schlüssel.
+
+### Agent aktualisieren {#agent-update}
+
+Unter **Fernzugriff › Geräte** steht bei jedem Linux-Gerät die Version des Agents. Gibt es eine neue, erscheint **„Update verfügbar“** mit **„Aktualisieren“**. Das Fenster zeigt, wie weit der Rechner ist; du kannst es schließen. Anmeldung und Freigaben bleiben, eine offene Sitzung wird getrennt (in tmux läuft sie weiter).
+
+- **Automatisch aktualisieren** (Bearbeiten › „Agent und Updates“, Vorgabe aus): nachts zwischen 3 und 5 Uhr nach der Uhr des Rechners, neue Versionen nach 3 Tagen, nie während einer Sitzung.
+- **Der Agent ist zu alt für den Knopf?** Dann zeigt das Fenster eine Zeile. Füge sie einmal am Rechner ein, zum Beispiel über „Verbinden“. Danach geht es mit dem Knopf.
+- **Am Rechner selbst:** `sudo gatecontrol-agent update`.
+- **Es hat nicht geklappt?** Das Fenster nennt den Grund. Startet die neue Version nicht, kehrt der Rechner von selbst zur vorigen zurück. Mehr zeigt dort `sudo journalctl -u gatecontrol-agent-update`.
+- **Sicherheit:** GateControl sagt dem Rechner nur, dass er nachsehen soll. Der Rechner lädt neue Versionen selbst von GitHub und installiert nur, was die Signatur des Projekts trägt.
+
+Auslösen dürfen das nur Administratoren. Am Rechner selbst lässt es sich abschalten: `sudo gatecontrol-agent update --remote off`.
 
 ### Wartung mit GateControl-Schlüssel {#agent-wartung}
 
@@ -407,6 +429,11 @@ Das Recht wird bei jedem Verbinden neu geprüft.
 **Im Browser fragt Windows nach der Anmeldung nicht:** Verlangt der PC die Anmeldung auf Netzwerkebene (NLA), braucht die Sitzung im Browser Benutzername und Passwort, die die Sitzungsseite noch nicht abfragt. Hinterlege sie unter „Bearbeiten“ › Anmeldung oder verbinde dich aus der GateControl-App. Ist NLA am PC aus, zeigt Windows ohne hinterlegte Zugangsdaten seine Anmeldemaske (GateControl mit Fernzugriff-Schnittstelle Version 10; ein älteres GateControl versucht NLA trotzdem und meldet „Anmeldung fehlgeschlagen“).
 
 **Im Browser stimmen y/z oder Sonderzeichen nicht:** Stelle unter „Bearbeiten“ › Ressourcen die **Tastaturbelegung** des PCs ein. „Wie im Browser“ nimmt Deutsch bei einem deutschen Browser, sonst Englisch (US).
+
+## Neu in 1.17.0 {#neu-1-17-0}
+
+- **Linux-Agent aktualisieren mit einem Klick** und auf Wunsch automatisch in der Nacht ([mehr](#agent-update)). Ein älterer Agent braucht davor einmal die Zeile, die GateControl dir zeigt.
+- **Linux-Gerät einrichten** im Portal beginnt mit der einen Zeile.
 
 ## Neu in 1.16.1 {#neu-1-16-1}
 

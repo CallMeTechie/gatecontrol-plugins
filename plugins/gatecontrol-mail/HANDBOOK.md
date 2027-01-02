@@ -1,4 +1,4 @@
-<!-- version: 1.24.1 -->
+<!-- version: 1.25.1 -->
 # Mail
 
 ## What the plugin does
@@ -112,6 +112,19 @@ When attachments live on a storage target that is unreachable, Mail tries again 
 **Free/busy shows “unknown”.**
 The person switched free/busy off or is not in GateControl. Colleagues in Microsoft 365 appear through your Microsoft account.
 
+## New in 1.25.1
+
+- **Empty entries go away:** some folders had entries without a sender and a subject. After the update Mail reads these mails again once, in the background. If a mail is no longer on the mail server, its entry goes. There is nothing for you to do.
+
+## New in 1.25.0
+
+- **AI search in the browser:** “With AI” and “Answer from the results” are now in the portal too, on a computer and on a phone.
+- **“With AI”:** Write a sentence into the search field and press “With AI” or Ctrl+Enter. The filters stand below it. Tap one to change it, ✕ to remove it.
+- **“Answer from the results”:** The button is above the results. You see first which mails go to whom. Only “Send mails and ask” sends them.
+- **Proof for every sentence:** The quote stands below it with name, mail address and date. A click opens the mail. The AI can be wrong, so check what matters.
+- **Fewer traces:** What you search for in the browser no longer stands in the server's access log.
+- **What it costs (for administrators):** Under Settings › Plugins › Mail › “AI” both switches say what the last sentences and questions cost. GateControl works the amounts out. Where it does not know the price of the model, it assumes a deliberately high one. Before the first question there is no number, because the price depends on the AI model and on how long the mails are. An AI at home costs nothing per question.
+
 ## New in 1.24.1
 
 - **Folders no longer get stuck:** when more than 500 mails in a folder changed at once, for example in the trash after deleting very many mails, Mail stopped syncing it with some providers. Mail now catches up by itself.
@@ -120,7 +133,7 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 
 ## New in 1.24.0
 
-- **“Answer from the results”:** Ask a question about the mails found, for example “When does my contract end?”. The AI answers and names the mail and the place in it for every statement. The apps show the button after their next update, the portal does not have it yet.
+- **“Answer from the results”:** Ask a question about the mails found, for example “When does my contract end?”. The AI answers and names the mail and the place in it for every statement. The apps show the button after their next update, the portal from version 1.25.0.
 - **You decide what goes out:** Before anything is sent you see which mails go to whom and can untick them. Five at most, advertising is unticked already. The sender's name, subject, date and text go along. Recipients and attachments stay here.
 - **If the AI runs in your home**, nothing leaves it, and the app says so.
 - **No answer without proof:** Every sentence needs a word-for-word quote from the mail it names, or it is left out. Links, phone and account numbers are removed, you find them in the mail itself. The AI can still be wrong, so check what matters.
@@ -135,7 +148,7 @@ The person switched free/busy off or is not in GateControl. Colleagues in Micros
 
 ## New in 1.22.0
 
-- **Search “With AI”:** Describe in one sentence what you are looking for, for example “bill from the electricity company in summer with attachment”. The AI turns it into search filters you can change or remove. The apps show the button after their next update, the portal does not have it yet.
+- **Search “With AI”:** Describe in one sentence what you are looking for, for example “bill from the electricity company in summer with attachment”. The AI turns it into search filters you can change or remove. The apps show the button after their next update, the portal from version 1.25.0.
 - **Only the sentence goes to the AI**, with today's date and the language. No mail, no address, no account name. It is asked only when you press the button.
 - **If nothing is found from the guessed sender**, the app searches on without it and says so.
 - **For administrators:** The switch “AI in the search” is under Settings › Plugins › Mail › “AI”. It is on, unless the summaries and the sorting with AI were both off before the update. The monthly limit and accounts excluded from AI apply as well. A person can ask 20 sentences an hour at most.

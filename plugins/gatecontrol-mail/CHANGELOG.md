@@ -2,6 +2,31 @@
 
 Alle E-Mail-Konten an einem Ort – im eigenen Tab der GateControl-Apps und im Portal.
 
+## 1.25.1
+
+Leere Einträge ohne Absender, Betreff und Größe werden zu den richtigen Mails (IMAP). Keine neue Berechtigung, keine Migration.
+
+- **Woher sie kamen:** Bis 1.24.0 legte eine geänderte Markierung auf dem Mailserver einen leeren Eintrag an, wenn die Mail hier nicht gespeichert war.
+  Solange er da war, kam die Mail selbst nie.
+- **Was geschieht:** Einmal nach dem Update liest Mail im Hintergrund die Köpfe dieser Mails neu (`server/empties.js`) und speichert sie wie jede andere,
+  ohne Push. Was es auf dem Server nicht mehr gibt oder älter ist als die Aufbewahrung, verschwindet hier. Auf dem Mailserver ändert sich nichts.
+- **Konto nicht erreichbar:** Der Lauf versucht es bis zu 24 Mal, jeweils nach einer Stunde.
+- **Kein Ordner geöffnet** (`ERR_INVALID` mit „mailbox“) gilt nicht mehr als Fehler einer einzelnen Mail, sie wird beim nächsten Abgleich gelesen.
+
+## 1.25.0
+
+KI-Suche in der Weboberfläche: „Mit KI“ und „Antwort aus den Treffern“ (`ui/searchai.js`), mit denselben Regeln wie in der Windows-App.
+
+- An die KI geht nur etwas, wenn die Person einen der beiden Knöpfe drückt (oder Strg+Enter). Tippen, Enter und das Ändern der Filter fragen sie nicht.
+- Vor dem Senden steht da, welche Mails an wen gehen. Wechselt der Empfänger, geht nichts hinaus.
+- Unter jedem Satz der Antwort steht das Zitat mit Name, Mailadresse und Datum, immer sichtbar und ungekürzt. Ein Test hält das fest.
+- Zeichen, die die Schreibrichtung umdrehen oder unsichtbar sind, werden in Treffern, Filtern und Antwort entfernt.
+- Entf auf einem Filter nimmt den Filter weg, nie eine angehakte Mail.
+- Unter 1000 Pixeln Breite füllt die Frage die Seite, die Knöpfe sind für Finger groß genug. Geprüft bis 390 Pixel.
+- `POST search` (Merkmal `searchPost`): Suchworte und Filter stehen im Body statt in der Adresse, also nicht mehr im Zugriffsprotokoll. Die Weboberfläche nutzt es, `GET search` bleibt für ältere Apps.
+- „1 Konto“ statt „1 Konten“.
+- Beim Schalter steht, was die letzten höchstens 20 Sätze und Fragen laut GateControl gekostet haben (`server/aicosts.js`, `ai.costs` in `GET admin/settings`). Gespeichert werden nur Betrag und Modell. Bei einem anderen Modell beginnt die Spanne von vorn.
+
 ## 1.24.1
 
 Ordner bleiben beim Abgleich nicht mehr stehen, langsame Mailserver kommen mit (IMAP). Keine neue Berechtigung, keine Migration.

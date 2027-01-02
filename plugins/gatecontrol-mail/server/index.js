@@ -128,9 +128,9 @@ async function parts(gc, run) {
   // per run (search.js); off and nothing there: no statement
   if (left() > 0) await part('search index', async () => searchIndex.tick(gc, (await config.get(gc)).search.fulltext, left), 'search index failed');
   if (left() > 0) await part('ai', () => ai.tick(gc, left), 'ai sorting failed');
-  // 1.20.3: once after the update, a few mails a run
   // 1.25.1: once after the update
   if (left() > 0) await part('empties', () => empties.tick(gc, Date.now(), left, skip), 'empties failed');
+  // 1.20.3: once after the update, a few mails a run
   if (left() > 0) await part('recheck', () => recheck.tick(gc, Date.now(), left, skip), 'recheck failed');
   if (left() > 0) await part('filing', () => drive.tick(gc, Date.now(), left), 'filing failed');
   // since 1.5.0 (Speicherorte, storage.js): the prefetch that waited for room at GateControl; the attachments of 1.4

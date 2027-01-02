@@ -330,8 +330,8 @@
     if (old) old.remove();
     if (!S.rights || !S.rights.share) return;
     var cmd = function (t) { return el('pre', { class: 'rm-cmd' }, [el('code', { text: t })]); };
-    var box = el('details', { class: 'rm-linux', id: 'rm-linux' }, [
-      el('summary', { text: T('linux.enroll') }),
+    // 1.17: one line first (GateControl's /agent.sh); the single steps stay below it
+    var steps = [
       el('p', { class: 'rm-hint', text: T('linux.step1') }),
       cmd('# Debian, Ubuntu, Raspberry Pi OS (amd64, arm64, armhf)\n' +
         'curl -LO ' + AGENT_DL + '/gatecontrol-agent_$(dpkg --print-architecture).deb\n' +
@@ -345,7 +345,11 @@
       cmd('sudo gatecontrol-agent share ssh --as <konto> --tmux\nsudo gatecontrol-agent share desktop\nsudo gatecontrol-agent code'),
       el('p', { class: 'rm-hint', text: T('linux.step4') }),
       cmd('sudo gatecontrol-agent requests\nsudo gatecontrol-agent allow <id>    # oder: deny <id>'),
-    ]);
+    ];
+    var box = el('details', { class: 'rm-linux', id: 'rm-linux' }, [el('summary', { text: T('linux.enroll') })].concat(S.agentLine
+      ? [el('p', { class: 'rm-hint', text: T('linux.one') }), cmd(S.agentLine), el('p', { class: 'rm-hint', text: T('linux.one_more') }),
+        el('details', { class: 'rm-linux', id: 'rm-linux-hand' }, [el('summary', { text: T('linux.by_hand') })].concat(steps))]
+      : steps));
     var list = $('#rm-list');
     list.parentNode.insertBefore(box, list.nextSibling);
   }

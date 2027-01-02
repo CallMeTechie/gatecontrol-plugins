@@ -42,8 +42,11 @@ async function repair(gc, a, f, rows, since) {
       // nothing better came, or the server does not say: it stays
       if (h ? !(Number(h.size) > 0) : (there.has(r.uid) || !missing.includes(r))) continue;
       const head = h ? imap.headerOf(h) : null;
-      await mailstore.remove(gc, [r.id]);
-      if (head && head.date >= since) await mailstore.upsert(gc, a, f, head, { arrival: false });
+      // both or nothing: without the entry and without the mail the sync would not look for it again
+      await store.tx(gc, async () => {
+        await mailstore.remove(gc, [r.id]);
+        if (head && head.date >= since) await mailstore.upsert(gc, a, f, head, { arrival: false });
+      });
     }
   });
   await push.changed(gc, a.user_id, a.id, f.id);
