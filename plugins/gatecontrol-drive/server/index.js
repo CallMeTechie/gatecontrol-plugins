@@ -448,7 +448,7 @@ async function route(ctx, req, seg) {
         // ?after=<seconds>: into the trash later (0: now); `everywhere` only with a delete now
         const after = q.after == null || q.after === '' ? 0 : marks.afterArg(q.after);
         if (after > 0) return ok(await marks.after(ctx, idArg(b), after, q.device == null ? null : String(q.device)));
-        return ok(await nodes.trash(ctx, idArg(b), flag(q.everywhere)));
+        return ok(await nodes.trash(ctx, idArg(b), flag(q.everywhere), body && typeof body === 'object' ? body.expect : null));
       }
     }
     if (seg.length === 3 && m === 'GET') {

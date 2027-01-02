@@ -2,6 +2,17 @@
 
 Dateien der Familie und des Teams auf dem eigenen Speicher – auf diesem Server, einer NAS oder in S3.
 
+## 1.38.0
+
+- **Nicht bestätigte Inhalte in Tresoren erkennen und neu schützen:** Lässt sich ein Name oder eine Datei nicht mit dem Schlüssel des
+  Tresors bestätigen, zeigt das Portal sie als „Nicht bestätigt“. Du siehst sie dir an und wählst „Reparieren“ (neu verschlüsseln)
+  oder „Endgültig löschen“. Von selbst ändert sich nichts. Wer nur lesen darf, sieht die Kennzeichnung ohne diese Knöpfe.
+- **Beschädigter Schlüssel in diesem Browser:** Die Seite sagt es und hilft mit dem Wiederherstellungsschlüssel oder einer neuen
+  Freigabe durch ein anderes Gerät (`POST vaults/<id>/devices` mit `again: true`, nur solange ein anderes Gerät freigegeben ist).
+- **Neuer Wiederherstellungsschlüssel:** im Menü ⋯ eines offenen Tresors. Der bisherige gilt, bis du den neuen gesichert hast.
+- **API:** `expect: { nameCipher, rev }` bei `PATCH` und `DELETE nodes/<id>` und bei `uploads/commit` in einen Tresor: Hat sich der
+  Eintrag inzwischen geändert, antwortet Drive mit `409 conflict`.
+
 ## 1.37.9
 
 - **Gesperrt bleibt gesperrt:** Wird ein Tresor im Portal gesperrt, während er gerade öffnet, bleibt er zu, bis du „Entsperren“ wählst.

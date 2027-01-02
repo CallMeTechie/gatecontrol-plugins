@@ -191,6 +191,7 @@ async function commit(ctx, body, opts = {}) {
     const enc = await vaults.forNewNode(ctx, parent, b, { needName: false });
     if (enc) name = enc.name;
     let existing = await nodes.taken(ctx.gc, area.id, parent.id, name);
+    if (enc && b.expect != null) { if (!existing) throw fail('conflict', { reason: 'changed' }); nodes.asSeen(existing, b.expect); }
     if (existing && (existing.is_dir === 1 || !((baseRev != null && baseRev === existing.rev) || onConflict === 'version'))) {
       if (onConflict !== 'rename') throw fail(existing.is_dir === 1 ? 'exists' : 'conflict', { current: nodes.view(existing) });
       name = enc ? vaults.opaqueName() : await nodes.freeName(ctx.gc, area.id, parent.id, name);

@@ -289,12 +289,23 @@ async function ask(ctx, id, body) {
   const dev = deviceArg(body);
   const have = await store.one(ctx.gc, 'SELECT * FROM vault_devices WHERE vault_id = ? AND device_id = ?', [vault.id, dev.id]);
   if (have && have.user_id !== ctx.viewer) throw fail('conflict');
-  if (have && have.state !== 'revoked') return { device: deviceView(have) };
+  // `again` (since 1.38.0): one's own approved device whose keys came damaged asks anew — only while another one can approve it
+  const again = !!have && have.state === 'approved' && !!body && body.again === true;
+  if (have && have.state !== 'revoked' && !again) return { device: deviceView(have) };
   const count = await store.one(ctx.gc, 'SELECT COUNT(*) AS n FROM vault_devices WHERE vault_id = ?', [vault.id]);
   if (!have && count.n >= DEVICES_MAX) throw fail('device_limit');
-  await store.run(ctx.gc, `INSERT INTO vault_devices (vault_id, device_id, user_id, public_key, name, platform, state, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
-    ON CONFLICT(vault_id, device_id) DO UPDATE SET state = 'pending', name = excluded.name, platform = excluded.platform, created_at = excluded.created_at,
-      approved_at = NULL, approved_by = NULL, via = NULL, revoked_at = NULL`, [vault.id, dev.id, ctx.viewer, dev.publicKey, dev.name, dev.platform, ctx.now]);
+  await store.tx(ctx.gc, async () => {
+    if (again) {
+      // asked here, where nothing else runs beside it: two devices asking at once, or one being removed, leave no vault without an approved one
+      const now = await store.all(ctx.gc, "SELECT device_id FROM vault_devices WHERE vault_id = ? AND state = 'approved'", [vault.id]);
+      if (!now.some((d) => d.device_id === dev.id)) throw fail('conflict', { reason: 'changed' });
+      if (now.length < 2) throw fail('conflict', { reason: 'only_device' });
+      await store.run(ctx.gc, 'DELETE FROM vault_wraps WHERE vault_id = ? AND device_id = ?', [vault.id, dev.id]);
+    }
+    await store.run(ctx.gc, `INSERT INTO vault_devices (vault_id, device_id, user_id, public_key, name, platform, state, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)
+      ON CONFLICT(vault_id, device_id) DO UPDATE SET state = 'pending', name = excluded.name, platform = excluded.platform, created_at = excluded.created_at,
+        approved_at = NULL, approved_by = NULL, via = NULL, revoked_at = NULL`, [vault.id, dev.id, ctx.viewer, dev.publicKey, dev.name, dev.platform, ctx.now]);
+  });
   (ctx.vaultNotes || (ctx.vaultNotes = [])).push({ vault: vault.id, node: vault.node_id, area: area.id, device: dev.id, name: dev.name });
   return { device: deviceView(await store.one(ctx.gc, 'SELECT * FROM vault_devices WHERE vault_id = ? AND device_id = ?', [vault.id, dev.id])) };
 }
