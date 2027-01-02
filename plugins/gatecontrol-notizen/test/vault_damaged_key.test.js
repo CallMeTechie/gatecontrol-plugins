@@ -30,10 +30,7 @@ test('portal: a damaged key is said; approved anew by another device; a new reco
     const made = await h.ok(ANNA, 'POST', 'vaults', { id, area: 'private', nameCipher: await VC.encryptName(tk, id, 1, 'Privates'), recoveryPub: VC.b64u(rk.publicRaw), recoveryAuth: await VC.recoveryAuth(rec.key),
       recoveryWrap: await VC.wrapKey(tk, rk.publicRaw, id, 1), device: { publicKey: VC.b64u(raw), name: 'Browser', platform: 'web' }, wrap: await VC.wrapKey(tk, raw, id, 1) });
     await h.ok(ANNA, 'POST', 'notes', { notebookId: made.notebook.id, titleCipher: await VC.encryptName(tk, id, 1, 'Gut'), cipher: VC.b64u(Buffer.concat((await VC.encryptContent(tk, id, 1, Buffer.from('x'))).map((x) => Buffer.from(x)))), keyVersion: 1 });
-    // another device of Anna's, approved
-    const pc = await VC.recoveryKeyPair(VC.newRecoveryKey().key);
-    const two = (await h.ok(ANNA, 'POST', `vaults/${id}/devices`, { publicKey: VC.b64u(pc.publicRaw), name: 'PC', platform: 'windows' })).device;
-    await h.ok(ANNA, 'POST', `vaults/${id}/devices/${two.deviceId}/approve`, { wraps: [{ keyVersion: 1, wrap: await VC.wrapKey(tk, pc.publicRaw, id, 1) }] });
+    let two = { deviceId: null };
     f = createWindow(ui.render({ view: 'portal', lang: 'de', user: { id: ANNA.id, loggedIn: true } }), {
       async call(method, p, body) {
         const [pth, qs] = String(p).split('?');
@@ -65,6 +62,14 @@ test('portal: a damaged key is said; approved anew by another device; a new reco
     await until('said', () => main().includes('Ein Schlüssel dieses Tresors ist in diesem Browser beschädigt.'));
     assert.equal((await state()).state, 'approved', 'nothing by itself');
     button('Beheben').click();
+    // the only device: nobody could approve it — said, and the window goes on
+    inDlg('Neu freigeben lassen').click();
+    await until('said', () => textOf(dlg()).includes('Kein anderes Gerät ist für diesen Tresor freigegeben. Nimm den Wiederherstellungsschlüssel.'));
+    assert.deepEqual([dlg().hidden, !!inDlg('Neu freigeben lassen').disabled, (await state()).state], [false, false, 'approved']);
+    // another device of Anna's, approved: now it works, with the same button
+    const pc = await VC.recoveryKeyPair(VC.newRecoveryKey().key);
+    two = (await h.ok(ANNA, 'POST', `vaults/${id}/devices`, { publicKey: VC.b64u(pc.publicRaw), name: 'PC', platform: 'windows' })).device;
+    await h.ok(ANNA, 'POST', `vaults/${id}/devices/${two.deviceId}/approve`, { wraps: [{ keyVersion: 1, wrap: await VC.wrapKey(tk, pc.publicRaw, id, 1) }] });
     inDlg('Neu freigeben lassen').click();
     const me = await until('the request', async () => { const d = await state(); return d.state === 'pending' && d; });
     bad = false;
