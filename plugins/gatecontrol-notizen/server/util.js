@@ -59,7 +59,7 @@ const same = (a, b) => canon(a) === canon(b);
  * meanwhile to something else than this change — `now[f]` differs from `base[f]` and from `next[f]`. Every value in
  * the same form (`norm(field, value)`); a field missing from `base` is not checked (the change wins).
  */
-function stale(base, now, next, norm) {
+function stale(base, now, next, norm, after) {
   if (base === undefined || base === null) return [];
   if (typeof base !== 'object' || Array.isArray(base)) throw fail('invalid', { field: 'base' });
   const out = [];
@@ -67,7 +67,9 @@ function stale(base, now, next, norm) {
     if (!Object.prototype.hasOwnProperty.call(base, f)) continue;
     let b;
     try { b = norm(f, base[f]); } catch { throw fail('invalid', { field: 'base' }); }
-    if (!same(b, now[f]) && !same(next[f], now[f])) out.push(f);
+    if (same(b, now[f]) || same(next[f], now[f])) continue;
+    if (after && Object.prototype.hasOwnProperty.call(after, f) && after[f].some((x) => same(norm(f, x), now[f]))) continue;
+    out.push(f);
   }
   return out;
 }

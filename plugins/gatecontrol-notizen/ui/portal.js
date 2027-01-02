@@ -197,7 +197,7 @@
 
   var S = {
     me: null, area: 'private', nav: null, view: { kind: 'smart', id: 'myday' }, data: null, detail: null, detailData: null,
-    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, odd: {}, damaged: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, patching: [], lost: [], shown: false, going: null, drafts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
+    pane: 'list', people: [], vault: { device: null, keys: {}, state: {}, names: {}, odd: {}, damaged: {}, vaults: {}, locks: 0, shut: false, opened: {} }, editing: false, editor: null, leaving: {}, leavers: {}, patching: [], lost: [], shown: false, going: null, drafts: {}, texts: {}, nbGone: {}, stuck: {}, told: false, notesFilter: {},
     navOpen: false, folded: {}, listFilter: {}, popAnchor: null,
   };
   var app = function () { return document.getElementById('na-app'); };
@@ -1390,6 +1390,9 @@
     // what is under way by now: also what was typed, left or changed while this waited
     var round = function () {
       var wait = S.patching.concat(Object.keys(S.leaving).map(function (k) { return S.leaving[k]; }));
+      Object.keys(S.texts).forEach(function (id) {
+        if (textChange(id) && !failed['t' + id]) wait.push(saveTexts(Number(id), true).then(function (r) { if (r !== true) failed['t' + id] = true; }));
+      });
       var ed = S.editor;
       if (ed && ed.open() && !failed[ed.id]) wait.push(ed.save(true).then(function () {}, function () { failed[ed.id] = true; }));
       if (wait.length) {
@@ -1404,7 +1407,7 @@
       S.going = null;
       unsavedDialog(left, go);
     };
-    if (S.patching.length || Object.keys(S.leaving).length || (S.editor && S.editor.open())) toast(T('p.saving_first'));
+    if (S.patching.length || Object.keys(S.texts).some(textChange) || Object.keys(S.leaving).length || (S.editor && S.editor.open())) toast(T('p.saving_first'));
     round();
   }
   /** GC.openPortal; GateControl may refuse it (too soon after another one, the tap too long ago): said. */
@@ -1415,12 +1418,17 @@
   /** The notes whose text is only here → [{ id, title, body }]: in the editor, or kept since it was closed. */
   function unsaved() {
     var out = Object.keys(S.drafts).filter(function (k) { return !S.nbGone[S.drafts[k].notebook]; }).map(function (k) { return { id: Number(k), title: S.drafts[k].title, body: S.drafts[k].body, vault: S.drafts[k].vault }; });
+    Object.keys(S.texts).forEach(function (id) {
+      if (!textChange(id)) return;
+      var of = S.texts[id];
+      out.push({ id: 't' + id, title: of.title ? of.title.value : '', body: of.note ? of.note.value : '' });
+    });
     var now = S.editor && S.editor.open();
     if (now) out.push({ id: S.editor.id, title: now.title, body: now.body, vault: S.editor.vault });
     return out;
   }
   function unsavedDialog(left, go) {
-    var kids = [h('p', { class: 'dp-hint', text: T('p.save_first') })];
+    var kids = [h('p', { class: 'dp-hint', text: T(left.every(function (x) { return String(x.id).charAt(0) === 't'; }) ? 'p.save_first_task' : 'p.save_first') })];
     left.forEach(function (x) {
       var ta = h('textarea', { class: 'dp-input', rows: '5', attrs: { readonly: true, 'aria-label': x.title || T('p.untitled') } });
       ta.value = (x.title ? x.title + '\n\n' : '') + x.body;
@@ -1433,7 +1441,7 @@
     kids.push(h('div', { class: 'dp-actions' }, [btn(T('p.stay'), closeDialog, { primary: true }), btn(T('p.discard_go'), function () {
       closeDialog();
       if (S.editor && left.some(function (x) { return x.id === S.editor.id; })) { S.editor.drop(); S.editor = null; S.editing = false; }
-      left.forEach(function (x) { dropDraft(x.id); });
+      left.forEach(function (x) { if (String(x.id).charAt(0) === 't') dropTexts(Number(String(x.id).slice(1))); else dropDraft(x.id); });
       reloadDetail();
       go();
     }, { danger: true })]));
@@ -1506,12 +1514,161 @@
     return p;
   }
 
+  /**
+   * Title and note of a task as they are typed: S.texts[id][field] = { value, base (what it was made from), sent: [what may be at the server] }
+   * until the server has it. Saved when the field is left, the page is put away or closed; it goes with its base, so nothing somebody
+   * else wrote is written over unseen. What could not be saved stays in the field, is tried again and asked about (GC.unsaved).
+   */
+  function taskText(t, field, el) {
+    var x = S.texts[t.id] && S.texts[t.id][field];
+    el.value = x ? x.value : t[field] || '';
+    el.setAttribute('data-text', field);
+    if (TEXT_BASE[t.id]) delete TEXT_BASE[t.id][field]; // (drawn anew: t is what the server has)
+    var typed = function () {
+      var of = S.texts[t.id] = S.texts[t.id] || {};
+      var e = of[field] = of[field] || { base: TEXT_BASE[t.id] && TEXT_BASE[t.id][field] !== undefined ? TEXT_BASE[t.id][field] : t[field] || '', sent: [] };
+      e.value = el.value;
+    };
+    el.addEventListener('input', typed);
+    el.addEventListener('change', function () { typed(); saveTexts(t.id); });
+    return el;
+  }
+  var TEXT_TIMERS = {}, TEXT_RUNS = {}, TEXT_BASE = {}; // TEXT_BASE: saved while the field stayed on the page
+  function textValue(field, x) { return field === 'title' ? x.value.replace(/\s+/g, ' ').trim() : x.value; }
+  /** What of task `id` is to be saved → { body, base, fields } or null. An empty title is none. */
+  function textChange(id) {
+    var of = S.texts[id] || {};
+    var c = { body: { base: {}, after: {} }, fields: [] };
+    Object.keys(of).forEach(function (f) {
+      var v = textValue(f, of[f]);
+      if ((f === 'title' && !v) || (v === of[f].base && !of[f].sent.length)) return;
+      c.body[f] = v;
+      c.body.base[f] = of[f].base;
+      if (of[f].sent.length) c.body.after[f] = of[f].sent.slice(-5); // (may be there by now, or not yet)
+      c.fields.push(f);
+    });
+    return c.fields.length ? c : null;
+  }
+  function dropTexts(id) { clearTimeout(TEXT_TIMERS[id]); delete S.texts[id]; stuck('t' + id, false); }
+  /** → true: saved (or nothing to save); 'text': it is still only here, or was shown to be copied. `quiet`: tried again by itself. */
+  function saveTexts(id, quiet) {
+    clearTimeout(TEXT_TIMERS[id]);
+    if (TEXT_RUNS[id]) return TEXT_RUNS[id].then(function () { return saveTexts(id, quiet); });
+    var c = textChange(id);
+    if (!c) { dropTexts(id); return Promise.resolve(true); }
+    var of = S.texts[id];
+    c.fields.forEach(function (f) { of[f].sent.push(c.body[f]); });
+    var slow = setTimeout(function () { if (S.texts[id] === of) stuck('t' + id, true); }, 5000);
+    var p = TEXT_RUNS[id] = within(api('PATCH', 'tasks/' + id, c.body), 30000).then(function (r) {
+      var on = false; // (typed on meanwhile)
+      c.fields.forEach(function (f) {
+        (TEXT_BASE[id] = TEXT_BASE[id] || {})[f] = c.body[f];
+        if (!of[f]) return;
+        if (textValue(f, of[f]) === c.body[f]) delete of[f]; else { of[f].base = c.body[f]; of[f].sent = []; on = true; }
+      });
+      if (!on) { if (S.texts[id] === of) dropTexts(id); } else stuck('t' + id, false);
+      if (S.detail && S.detail.type === 'task' && S.detail.id === id) {
+        S.detailData = r;
+        var at = document.activeElement;
+        if (!on && !(at && at.getAttribute && at.getAttribute('data-text'))) renderSide();
+      }
+      soon();
+      return true;
+    }, function (e) {
+      // (another window is open, with something typed in it perhaps: asked once that is closed)
+      var busy = function () { return !document.getElementById('na-dialog').hidden; };
+      var waits = function () {
+        stuck('t' + id, true);
+        clearTimeout(TEXT_TIMERS[id]);
+        TEXT_TIMERS[id] = setTimeout(function () { saveTexts(id, true); }, 2000);
+        return 'text';
+      };
+      var failed = function (x) {
+        if (S.texts[id] !== of) return true; // (deleted, or thrown away)
+        if (['not_found', 'forbidden', 'invalid', 'too_large'].indexOf(x && x.code) >= 0) { if (busy()) return waits(); textRefused(id, x); return 'text'; }
+        stuck('t' + id, true);
+        if (!quiet) fail(x);
+        clearTimeout(TEXT_TIMERS[id]);
+        TEXT_TIMERS[id] = setTimeout(function () { saveTexts(id, true); }, 5000);
+        return 'text';
+      };
+      if (!e || e.code !== 'conflict') return failed(e);
+      return within(api('GET', 'tasks/' + id), 30000).then(function (x) { // (the answer's own task has no whole note)
+        if (S.texts[id] !== of) return true;
+        var foreign = c.fields.filter(function (f) {
+          var now = x.task[f] || '';
+          if (!of[f] || [of[f].base].concat(of[f].sent).indexOf(now) < 0) return !!of[f];
+          of[f].base = now; // (as it was, or our own whose answer was lost)
+          of[f].sent = [];
+          return false;
+        });
+        if (!foreign.length) return 'again';
+        if (busy()) return waits();
+        stuck('t' + id, true);
+        textConflict(id, foreign, x.task);
+        return 'text';
+      }, failed);
+    }).then(function (r) {
+      clearTimeout(slow);
+      delete TEXT_RUNS[id];
+      return r === 'again' ? saveTexts(id, quiet) : r;
+    });
+    return p;
+  }
+  function textBox(label, value) {
+    var ta = h('textarea', { class: 'dp-input', rows: '5', attrs: { readonly: true, 'aria-label': label } });
+    ta.value = value;
+    return ta;
+  }
+  /** Somebody else changed the same field: shown, and the person says which one stays. */
+  function textConflict(id, fields, task) {
+    var kids = [h('p', { class: 'dp-hint', text: T('p.text_conflict') })];
+    fields.forEach(function (f) { kids.push(h('div', { class: 'na-lb', text: T(f === 'title' ? 'p.title_field' : 'p.note') }), textBox(T(f === 'title' ? 'p.title_field' : 'p.note'), task[f] || '')); });
+    kids.push(h('div', { class: 'dp-actions' }, [btn(T('p.text_theirs'), function () {
+      closeDialog();
+      fields.forEach(function (f) { if (S.texts[id]) delete S.texts[id][f]; });
+      saveTexts(id).then(function () { reloadDetail(); });
+    }), btn(T('p.text_mine'), function () {
+      closeDialog();
+      fields.forEach(function (f) { var x = S.texts[id] && S.texts[id][f]; if (x) { x.base = task[f] || ''; x.sent = []; } });
+      saveTexts(id);
+    }, { primary: true })]));
+    dialog(T('p.text_conflict_title'), kids);
+  }
+  /** The server takes it in no case (the task is gone, may not be changed any more): shown once, to be copied. */
+  function textRefused(id, e) {
+    var of = S.texts[id];
+    var kids = [h('p', { class: 'dp-hint', text: errText(e) + ' ' + T('p.text_refused') })];
+    Object.keys(of).forEach(function (f) { kids.push(textBox(T(f === 'title' ? 'p.title_field' : 'p.note'), of[f].value)); });
+    kids.push(h('div', { class: 'dp-actions' }, [btn(T('p.close'), closeDialog, { primary: true })]));
+    dropTexts(id);
+    dialog(T('p.save_first_title'), kids);
+    reloadDetail();
+  }
+  /** The page may be gone in a moment: what is typed goes out at once, also behind a request under way. */
+  function lastTexts() {
+    Object.keys(S.texts).forEach(function (id) {
+      var c = textChange(id);
+      if (!c) return;
+      var of = S.texts[id];
+      c.fields = c.fields.filter(function (f) {
+        var under = TEXT_RUNS[id] && of[f].sent.length ? of[f].sent[of[f].sent.length - 1] : null;
+        if (under === c.body[f]) { delete c.body[f]; delete c.body.base[f]; delete c.body.after[f]; return false; } // (on its way already)
+        of[f].sent.push(c.body[f]);
+        return true;
+      });
+      if (!c.fields.length) return;
+      within(api('PATCH', 'tasks/' + id, c.body), 30000).catch(function () {});
+      clearTimeout(TEXT_TIMERS[id]);
+      TEXT_TIMERS[id] = setTimeout(function () { saveTexts(Number(id), true); }, 1000); // (the page stayed)
+    });
+  }
+
   function taskDetail(t) {
     var card = h('div', { class: 'na-card' });
     card.appendChild(closeRow());
     var title = h('textarea', { class: 'na-d-title', rows: '2', attrs: { 'aria-label': T('p.title_field'), maxlength: '300' } });
-    title.value = t.title;
-    title.addEventListener('change', function () { if (title.value.trim() && title.value.trim() !== t.title) patchTask(t, { title: title.value }); });
+    taskText(t, 'title', title);
     card.appendChild(h('div', { class: 'na-set-h' }, [h('button', { type: 'button', class: 'na-ck' + (t.done ? ' is-on' : ''), attrs: { 'aria-label': T('p.complete'), 'data-keep': t.canComplete !== false ? '' : null }, on: { click: function () { complete(t, !t.done); setTimeout(reloadDetail, 600); } } }, icon('check', 14)), title,
       h('button', { type: 'button', class: 'na-star' + (t.important ? ' is-on' : ''), attrs: { 'aria-label': T('p.important') }, on: { click: function () { patchTask(t, { important: !t.important }); } } }, icon('star', 20))]));
     if (t.sourceItem) {
@@ -1613,12 +1770,11 @@
     // note
     card.appendChild(h('div', { class: 'na-lb', text: T('p.note') }));
     var note = h('textarea', { class: 'dp-input', rows: '4', attrs: { 'aria-label': T('p.note'), placeholder: T('p.note_ph') } });
-    note.value = t.note || '';
-    note.addEventListener('change', function () { patchTask(t, { note: note.value }); });
+    taskText(t, 'note', note);
     card.appendChild(note);
     if (t.sourceItem) card.appendChild(h('p', { class: 'dp-hint', text: T('p.done_here_there', { source: t.sourceItem.source.label }) }));
     card.appendChild(h('div', { class: 'na-d-foot' }, [h('span', { text: T('p.made', { when: new Date(t.updatedAt).toLocaleString(S.me.lang) }) }),
-      btn(T('p.delete'), function () { api('DELETE', 'tasks/' + t.id).then(function () { closeDetail(); soon(); toast(T('p.deleted')); }, fail); }, { small: true, danger: true, icon: 'trash' })]));
+      btn(T('p.delete'), function () { api('DELETE', 'tasks/' + t.id).then(function () { dropTexts(t.id); closeDetail(); soon(); toast(T('p.deleted')); }, fail); }, { small: true, danger: true, icon: 'trash' })]));
     // 1.2.0: a member who may only look changes nothing here (only their „Mein Tag“ and, if it is theirs, done)
     if (t.canEdit === false) {
       card.querySelectorAll('input,select,textarea,button').forEach(function (el) { if (!el.hasAttribute('data-keep')) el.disabled = true; });
@@ -2437,6 +2593,7 @@
     return self;
   }
   window.addEventListener('beforeunload', function () {
+    lastTexts();
     if (S.editor) S.editor.last();
     Object.keys(S.leavers).forEach(function (k) { S.leavers[k].last(); });
   });
@@ -3429,7 +3586,7 @@
       if (ev.type === 'vault' && ev.data && ev.data.event === 'approved') soon();
     });
   }
-  document.addEventListener('visibilitychange', function () { if (document.hidden && S.editor) S.editor.save(false).catch(function () {}); /* another tab, the phone put away */ });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) return; Object.keys(S.texts).forEach(function (id) { saveTexts(Number(id), true); }); if (S.editor) S.editor.save(false).catch(function () {}); /* another tab, the phone put away */ });
   window.addEventListener('pagehide', lockAll);
   PL.init({ h: h, T: T, icon: icon, btn: btn, ib: ib, clear: clear, api: api, fail: fail, toast: toast, dialog: dialog, closeDialog: closeDialog, state: function () { return S; }, rerender: function () { renderMain(); } });
   app().setAttribute('data-pane', 'list');

@@ -1,5 +1,10 @@
-<!-- version: 1.10.0 -->
+<!-- version: 1.10.1 -->
 # Notizen & Aufgaben
+
+## Neu in 1.10.1
+
+- Titel und Notiz einer Aufgabe werden auch gespeichert, wenn du die Seite gleich nach dem Tippen schließt. Klappt das Speichern nicht,
+  bleibt dein Text im Feld. Hat jemand anderes dasselbe Feld geändert, fragt die Seite, welcher Text bleiben soll.
 
 ## Neu in 1.10.0
 

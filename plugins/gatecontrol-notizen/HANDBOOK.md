@@ -1,5 +1,10 @@
-<!-- version: 1.10.0 -->
+<!-- version: 1.10.1 -->
 # Notes & Tasks
+
+## New in 1.10.1
+
+- Title and note of a task are saved also when you close the page right after typing. If saving fails, your text stays in the field. If
+  someone else changed the same field, the page asks which text stays.
 
 ## New in 1.10.0
 

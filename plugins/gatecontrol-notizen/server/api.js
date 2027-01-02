@@ -248,7 +248,7 @@ async function handle(gc, ctx, req) {
   // tasks
   if (is('POST', 1, 'tasks')) return ok(await tasks.create(gc, ctx, b, taskOpts));
   if (m === 'GET' && n === 2 && a === 'tasks') return ok(await tasks.get(gc, ctx, x, taskOpts));
-  if (m === 'PATCH' && n === 2 && a === 'tasks') { await tasks.update(gc, ctx, x, b); return ok(await tasks.get(gc, ctx, x, taskOpts)); }
+  if (m === 'PATCH' && n === 2 && a === 'tasks') { await tasks.patch(gc, ctx, x, b); return ok(await tasks.get(gc, ctx, x, taskOpts)); }
   if (m === 'DELETE' && n === 2 && a === 'tasks') return ok(await tasks.remove(gc, ctx, x));
   if (m === 'POST' && n === 3 && a === 'tasks' && y === 'complete') return ok(await tasks.complete(gc, ctx, x, b, taskOpts));
   // 1.3.0: „Später“, „Heute“ / „Verschieben“, „Gestern offen geblieben“, the reminders to come (for a device's own alarms)

@@ -23,7 +23,8 @@ const textOf = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(textOf).join
 function portal(host, user) {
   const calls = [];
   const opened = [];
-  const net = { before: null };
+  const told = [];
+  const net = { before: null, after: null };
   const gc = {
     async call(method, p, body) {
       const [pth, qs] = String(p).split('?');
@@ -31,9 +32,11 @@ function portal(host, user) {
       calls.push({ method, path: pth, query, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
       if (net.before) await net.before(method, pth);
       const r = await host.request({ method, path: pth, body: body === undefined ? null : body, query, user: { ...user, portal: true, loggedIn: true }, lang: 'de' });
+      if (net.after) await net.after(method, pth);
       if (r.status !== 200) throw Object.assign(new Error('http ' + r.status), { status: r.status, data: r.json });
       return r.json;
     },
+    unsaved: (x) => told.push(x),
     on() {},
     upload: async () => ({ mediaId: 'x' }),
     keys: { get: async () => null, put: async () => true },
@@ -49,7 +52,7 @@ function portal(host, user) {
   const quick = () => doc.getElementById('na-quick');
   const box = () => quick().parentNode.parentNode;
   const type = (v) => { quick().value = v; quick().dispatchEvent({ type: 'input' }); };
-  return { f, doc, calls, opened, net, all, byText, quick, box, type, chips: () => textOf(box()), text: (id) => textOf(doc.getElementById(id)), stop: () => f.stop() };
+  return { f, doc, calls, opened, told, net, all, byText, quick, box, type, chips: () => textOf(box()), text: (id) => textOf(doc.getElementById(id)), stop: () => f.stop() };
 }
 const sourcesWith = (mail) => PLUGINS.map((p) => (p === MAIL && mail ? mail : fakeSource(p)));
 
@@ -343,7 +346,7 @@ test('portal: what happens while this page still saves before another one is ope
   } finally { if (p) p.stop(); await h.close(); }
 });
 
-test('portal: a task changed just before is saved first; failed: this page stays, and the next tap goes', async () => {
+test('portal: a task changed just before is saved first; failed: its text is shown, the person stays or throws it away', async () => {
   const { source } = fakeMail();
   const h = await withHost({ sources: sourcesWith(source) });
   let p;
@@ -369,9 +372,182 @@ test('portal: a task changed just before is saved first; failed: this page stays
       if (!fails) { await until('opened', () => p.opened.length === n + 1); assert.equal(await note(), 'Abholnummer 7'); continue; }
       await tick();
       await tick();
-      assert.deepEqual([p.opened.length, field().value], [n, 'Zweiter']);
+      const dlg = () => p.doc.getElementById('na-dialog');
+      await until('asked', () => !dlg().hidden);
+      assert.match(textOf(dlg()), /Der Text einer Aufgabe ist noch nicht gespeichert/);
+      assert.equal(dlg().all().find((x) => x.localName === 'textarea').value, 'Zweiter');
+      assert.deepEqual([p.opened.length, p.told.at(-1)], [n, true]);
+      p.byText('button', 'Hier bleiben', dlg()).click();
+      assert.equal(field().value, 'Zweiter');
       row('Zahnarzt').dispatchEvent({ type: 'click' });
-      assert.equal(p.opened.length, n + 1);
+      await until('asked again', () => !dlg().hidden);
+      p.byText('button', 'Verwerfen und wechseln', dlg()).click();
+      assert.deepEqual([p.opened.length, p.told.at(-1)], [n + 1, false]);
+      await until('as it is there', () => field().value === 'Abholnummer 7');
     }
   } finally { if (p) p.stop(); await h.close(); }
+});
+
+/** A task open in the portal → fn({ p, h, task, ta, type, leave, note, dlg, button }). */
+async function taskOpen(fn) {
+  const h = await withHost();
+  let p;
+  try {
+    const { task } = await h.ok(ANNA, 'POST', 'tasks', { title: 'Paket abholen', note: 'Anfang', myDay: true });
+    p = portal(h.host, ANNA);
+    const row = () => p.all().find((x) => /^na-item/.test(x.className) && textOf(x).includes('Paket abholen'));
+    (await until('the task', row)).dispatchEvent({ type: 'click' });
+    const ta = () => p.all().find((x) => x.localName === 'textarea' && x.getAttribute('aria-label') === 'Notiz' && x.getAttribute('readonly') === null);
+    const dlg = () => p.doc.getElementById('na-dialog');
+    await until('the field', ta);
+    await fn({
+      p, h, task, ta, dlg, row,
+      type: (v) => { ta().value = v; ta().dispatchEvent({ type: 'input' }); },
+      leave: () => ta().dispatchEvent({ type: 'change' }),
+      note: async () => (await h.ok(ANNA, 'GET', 'tasks/' + task.id)).task.note,
+      button: (t) => p.byText('button', t, dlg()),
+    });
+  } finally { if (p) p.stop(); await h.close(); }
+}
+const gone = () => Object.assign(new Error('network'), { status: 0 });
+const isPatch = (m, pth) => m === 'PATCH' && /^tasks\//.test(pth);
+
+test('portal: the note of a task as the page closes — what is typed goes out at once, also behind a request under way; merely typing asks nothing', () => taskOpen(async ({ p, type, leave, note }) => {
+  type('Gleich weg');
+  assert.deepEqual(p.told, []);
+  p.f.window.dispatch('beforeunload');
+  await until('there', async () => (await note()) === 'Gleich weg');
+  await new Promise((r) => setTimeout(r, 1200));
+  let go;
+  let first = true;
+  const gate = new Promise((ok) => { go = ok; });
+  p.net.after = (m, pth) => { if (isPatch(m, pth) && first) { first = false; return gate; } return null; };
+  type('Erster');
+  leave();
+  await until('there', async () => (await note()) === 'Erster');
+  type('Erster und letzter');
+  p.f.window.dispatch('beforeunload');
+  await until('there', async () => (await note()) === 'Erster und letzter');
+  go();
+  await new Promise((r) => setTimeout(r, 1300)); // (the page stayed: nothing older over it, nobody is asked)
+  assert.equal(await note(), 'Erster und letzter');
+  assert.deepEqual([p.told.at(-1) || false, p.doc.getElementById('na-dialog').hidden], [false, true]);
+}));
+
+test('portal: the note of a task that could not be saved stays in the field, GateControl asks, and it is tried again', () => taskOpen(async ({ p, type, leave, note, ta, row }) => {
+  let down = true;
+  p.net.before = async (m, pth) => { if (isPatch(m, pth) && down) throw gone(); };
+  type('Ohne Netz');
+  leave();
+  await until('told', () => p.told.at(-1) === true);
+  // closed and opened again: the text is still there
+  p.all().filter((x) => x.localName === 'button' && x.getAttribute('aria-label') === 'Schließen').pop().click();
+  row().dispatchEvent({ type: 'click' });
+  assert.equal((await until('the field', ta)).value, 'Ohne Netz');
+  down = false;
+  leave();
+  await until('there', async () => (await note()) === 'Ohne Netz');
+  await until('told', () => p.told.at(-1) === false);
+  // the answer was lost: our own text is no conflict
+  let lose = true;
+  p.net.after = async (m, pth) => { if (isPatch(m, pth) && lose) { lose = false; throw gone(); } };
+  type('Kam an');
+  leave();
+  await until('told', () => p.told.at(-1) === true);
+  type('Kam an, und weiter');
+  leave();
+  await until('there', async () => (await note()) === 'Kam an, und weiter');
+  await until('told', () => p.told.at(-1) === false);
+  assert.equal(p.doc.getElementById('na-dialog').hidden, true);
+}));
+
+test('portal: the note of a task changed elsewhere meanwhile: asked, nothing written over unseen; a task that is gone: the text can be copied', () => taskOpen(async ({ p, h, task, type, leave, note, ta, dlg, button }) => {
+  for (const mine of [true, false]) {
+    type('Von hier ' + mine);
+    await h.ok(ANNA, 'PATCH', 'tasks/' + task.id, { note: 'Vom Handy ' + mine });
+    leave();
+    await until('asked', () => !dlg().hidden);
+    assert.equal(dlg().all().find((x) => x.localName === 'textarea').value, 'Vom Handy ' + mine);
+    assert.equal(await note(), 'Vom Handy ' + mine);
+    button(mine ? 'Meinen Text behalten' : 'Den anderen nehmen').click();
+    const want = mine ? 'Von hier true' : 'Vom Handy false';
+    await until('there', async () => (await note()) === want && ta() && ta().value === want);
+    await until('told', () => p.told.at(-1) === false);
+  }
+  type('Zu spät');
+  await h.ok(ANNA, 'DELETE', 'tasks/' + task.id);
+  leave();
+  await until('shown', () => !dlg().hidden);
+  assert.match(textOf(dlg()), /Dein Text wurde nicht gespeichert/);
+  assert.equal(dlg().all().find((x) => x.localName === 'textarea').value, 'Zu spät');
+  assert.equal(p.told.at(-1) || false, false);
+}));
+
+test('portal: typed on in the field after it was saved (another tab, back again): nobody else changed it, nobody is asked', () => taskOpen(async ({ p, type, note, ta, leave }) => {
+  p.doc.activeElement = ta();
+  type('Eins');
+  Object.defineProperty(p.doc, 'hidden', { value: true, configurable: true });
+  p.doc._bubble({ type: 'visibilitychange' });
+  await until('there', async () => (await note()) === 'Eins');
+  Object.defineProperty(p.doc, 'hidden', { value: false, configurable: true });
+  await new Promise((r) => setTimeout(r, 30));
+  type('Eins und zwei');
+  leave();
+  await until('there', async () => (await note()) === 'Eins und zwei');
+  assert.equal(p.doc.getElementById('na-dialog').hidden, true);
+}));
+
+test('portal: a task deleted while its text hangs: nothing is asked about it any more', () => taskOpen(async ({ p, type, leave }) => {
+  let go;
+  const gate = new Promise((ok) => { go = ok; });
+  p.net.before = (m, pth) => (isPatch(m, pth) ? gate : null);
+  type('Hängt');
+  leave();
+  await tick();
+  p.byText('button', 'Löschen').click();
+  await until('deleted', () => /Gelöscht/i.test(textOf(p.doc.getElementById('na-toast'))));
+  await new Promise((r) => setTimeout(r, 5300));
+  assert.equal(p.told.at(-1) || false, false);
+  go();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(p.told.at(-1) || false, false);
+}));
+
+test('portal: the page closes while the change before is still under way, arrives later or never: the last text counts', async () => {
+  for (const how of ['slow', 'after the last one', 'never']) {
+    await taskOpen(async ({ p, type, leave, note }) => {
+      let first = true;
+      let go;
+      const gate = new Promise((ok, no) => { go = how === 'never' ? () => no(gone()) : ok; });
+      p.net.before = (m, pth) => { if (isPatch(m, pth) && first) { first = false; return gate; } return null; };
+      type('Erster');
+      leave();
+      await tick();
+      type('Erster und letzter');
+      if (how === 'slow') go();
+      p.f.window.dispatch('beforeunload');
+      await until('there', async () => (await note()) === 'Erster und letzter');
+      go();
+      await new Promise((r) => setTimeout(r, 1300));
+      assert.equal(await note(), 'Erster und letzter', how);
+      assert.equal(p.doc.getElementById('na-dialog').hidden, true, how);
+    });
+  }
+});
+
+test('PATCH tasks/<id> with `after`: behind the one before, at once or instead of it; a change of somebody else stays a conflict', async () => {
+  const h = await withHost();
+  try {
+    for (let i = 0; i < 10; i++) {
+      const { task } = await h.ok(ANNA, 'POST', 'tasks', { title: 'x', note: 'Alt' });
+      const a = { note: 'Erster', base: { note: 'Alt' } };
+      const b = { note: 'Letzter', base: { note: 'Alt' }, after: { note: ['Erster'] } };
+      const r = await Promise.all((i % 2 ? [b, a] : [a, b]).map((x) => h.call(ANNA, 'PATCH', 'tasks/' + task.id, x)));
+      assert.deepEqual(r.map((x) => x.status), i % 2 ? [200, 409] : [200, 200]);
+      assert.equal((await h.ok(ANNA, 'GET', 'tasks/' + task.id)).task.note, 'Letzter');
+      await h.ok(ANNA, 'PATCH', 'tasks/' + task.id, { note: 'Von jemand anderem' });
+      assert.equal((await h.call(ANNA, 'PATCH', 'tasks/' + task.id, b)).status, 409);
+      for (const after of ['x', { note: 'x' }, { note: [5] }, { note: Array(6).fill('x') }]) assert.equal((await h.call(ANNA, 'PATCH', 'tasks/' + task.id, { ...b, after })).status, 400);
+    }
+  } finally { await h.close(); }
 });
